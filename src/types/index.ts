@@ -322,12 +322,23 @@ export interface HistoricalContext {
 /** News-activity tier the SVG map derives for a hotspot; MapPopup renders its label. */
 export type HotspotActivity = 'breaking' | 'high' | 'elevated' | 'recent' | 'monitoring';
 
+/** Names that locate a map pulse, most specific tier first. */
+export interface FlashKeywords {
+  places: string[];
+  capitals: string[];
+  fallback: string[];
+  actors: string[];
+}
+
 export interface Hotspot {
   id: string;
   name: string;
   lat: number;
   lon: number;
   keywords: string[];
+  contextKeywords?: string[];
+  ignorePhrases?: string[];
+  flashKeywords?: FlashKeywords;
   subtext?: string;
   location?: string;  // Human-readable location (e.g., "Sahel Region, West Africa")
   agencies?: string[];
@@ -434,6 +445,8 @@ export interface ConflictZone {
   casualties?: ConflictFigure;
   displaced?: ConflictFigure;
   keywords?: string[];
+  contextKeywords?: string[];
+  flashKeywords?: FlashKeywords;
   headlineKeywords?: string[];
   actorKeywords?: (string | string[])[];
   ignorePhrases?: string[];

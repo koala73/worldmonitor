@@ -176,7 +176,8 @@ describe('trigger chokepoint_disruption (REST hook)', () => {
     const rows = await appTester(trigger.performList, { authData: AUTH, inputData: { chokepoint: 'hormuz_strait', alert_threshold: '50' } });
     assert.equal(rows.length, 1);
     assert.equal(rows[0].id, 'sample:hormuz_strait:2026-10-17T12:15:26.890Z');
-    assert.equal(rows[0].reason, 'ais_congestion_spike');
+    // AIS congestion is not a score input (#13158), so it never names the reason.
+    assert.equal(rows[0].reason, 'score_threshold');
     assert.equal(rows[0].details.wowChangePct, 52.6);
     assert.deepEqual(Object.keys(rows[0]).sort(), Object.keys(trigger.sample).sort(), 'sample rows and deliveries share one field set');
 

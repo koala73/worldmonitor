@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import Module, { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { evalCommand } from './helpers/redis-lua.mjs';
+import { SEED_LOCK_RENEW_SCRIPT } from '../scripts/_seed-utils.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -19,6 +21,7 @@ process.env.CONVEX_URL ??= 'https://stub.convex.cloud';
 process.env.CONVEX_NOTIFICATION_RELAY_SECRET ??= 'stub-secret';
 process.env.TELEGRAM_BOT_TOKEN ??= 'stub-bot-token';
 process.env.RESEND_API_KEY ??= 're_stub_key';
+process.env.QUIET_HOURS_BATCH_ENABLED = '1';
 
 const resendSent = [];
 const originalLoad = Module._load;
@@ -65,7 +68,7 @@ const titleOf = (n) => reservoirEvent(n).payload.title;
 
 /** Runs one drain. `failTelegramSend` lists 1-based send numbers that Telegram rejects. */
 /** `lremFails(raw)` answers 'status' (the command errors), 'throw' (its request rejects), 'body-timeout' (its body read times out), 'bad-json' (its body is not JSON), 'short' (its response lacks a result), 'non-numeric' (its result is not a count) or 'http' (its request is non-OK). */
-async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTelegramSend = null, lremFails = null, logs = null, removals = null, entitlement = 1 } = {}) {
+async function drain(held, { failTelegramSend = [], throwTelegramSend = [], unconfirmed = false, onTelegramSend = null, lremFails = null, logs = null, removals = null, entitlement = 1 } = {}) {
   const sent = [];
   const silence = [console.log, console.warn, console.error];
   console.log = console.warn = console.error = (...args) => { logs?.push(args.join(' ')); };
@@ -97,7 +100,8 @@ async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTe
       // The real Bot API refuses text over 4096 characters, and nothing is delivered then.
       if ((body?.text ?? '').length > 4096) return { status: 400, ok: false, json: async () => ({ description: 'Bad Request: message is too long' }) };
       sent.push(body?.text ?? '');
-      return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      if (unconfirmed) return new Response('<html>');
+      return { status: 200, ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
     }
     if (path.startsWith('/RPUSH/')) { held.push(decodeURIComponent(path.split('/')[3])); return { ok: true, json: async () => ({ result: held.length }) }; }
     if (path.startsWith('/LLEN/')) return { ok: true, json: async () => ({ result: held.length }) };
@@ -133,7 +137,41 @@ async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTe
 }
 const safeJson = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const asHeld = (events) => events.map((e) => JSON.stringify(e));
+
+it('retires an uncertain Telegram part without logging a confirmed delivery', async () => {
+  const held = asHeld(heldEvents(2));
+  const logs = [];
+  await drain(held, { unconfirmed: true, logs });
+  assert.deepEqual(held, []);
+  assert.ok(logs.some(line => line.includes('delivery uncertain for 2')));
+  assert.ok(!logs.some(line => line.includes('delivered 2')));
+});
 const countOf = (texts, title) => texts.filter((t) => t.includes(title)).length;
+
+it('only the scheduled drain requests batch rules and still filters an older server response in local time', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-01-01T20:00:00Z'));
+  const rule = { quietHoursEnabled: true, quietHoursOverride: 'batch_on_wake', variant: 'tech' };
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    const { pathname, search } = new URL(url);
+    requests.push(decodeURIComponent(pathname + search));
+    if (pathname === '/relay/enabled-rules') return Response.json([
+      { ...rule, userId: 'off', quietHoursEnabled: false, channels: ['telegram'] },
+      { ...rule, userId: 'other', quietHoursOverride: 'critical_only' },
+      { ...rule, userId: 'asleep', quietHoursTimezone: 'Asia/Dubai' },
+      { ...rule, userId: 'awake', quietHoursTimezone: 'UTC' },
+    ]);
+    return Response.json({ result: 0 });
+  };
+  await relay.drainBatchOnWake();
+  await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'off', variant: 'tech' });
+  assert.deepEqual(requests, [
+    '/relay/enabled-rules?enabled=true&mode=batch_on_wake',
+    '/LLEN/digest:quiet-held:awake:tech',
+    '/relay/enabled-rules?enabled=true',
+    '/LLEN/digest:quiet-held:off:tech',
+  ]);
+});
 
 describe('quiet-hours drain with a long held batch', () => {
   it('splits 60 held reservoir alerts into Telegram messages of at most 4096 characters and delivers every alert once', async () => {
@@ -460,4 +498,313 @@ describe('free-tier horizontal beat gate — live delivery & quiet-hours drain (
       else process.env.RESEND_API_KEY = prevKey;
     }
   });
+});
+
+describe('one drain per user and edition at a time (#12997)', () => {
+  const CLAIM = 'digest:quiet-held-drain:user-1:full';
+  const flush = { eventType: 'flush_quiet_held', userId: 'user-1', variant: 'full' };
+
+  // A Redis that keeps claims and runs the relay's real Lua, and a Telegram whose first send waits for `release`.
+  // `fault(command)` answers 'http' (non-OK) or 'throw' (the request rejects).
+  function world({ firstSendFails = false, retryAfter, retryPart = 1, count = 2, users = ['user-1'], webhook = false, fault = () => null } = {}) {
+    const held = asHeld(heldEvents(count));
+    const keys = new Map();
+    const queue = [];
+    const sent = [];
+    const renewals = [];
+    let release;
+    const released = new Promise((done) => { release = done; });
+    let started;
+    const sending = new Promise((done) => { started = done; });
+    const redis = ([name, key, ...args]) => {
+      switch (name) {
+        case 'LLEN': return held.length;
+        case 'LRANGE': return [...held];
+        case 'LPUSH': return key === 'wm:events:queue' ? queue.unshift(args[0]) : 1;
+        case 'GET': return keys.get(key) ?? null;
+        case 'INCR': case 'DECR': {
+          const value = (keys.get(key) ?? 0) + (name === 'INCR' ? 1 : -1);
+          keys.set(key, value);
+          return value;
+        }
+        case 'DEL': return keys.delete(key) ? 1 : 0;
+        case 'PEXPIRE': renewals.push([key, ...args]); return 1;
+        case 'SET':
+          if (args.includes('NX') && keys.has(key)) return null;
+          keys.set(key, args[0]);
+          return 'OK';
+        case 'LREM': {
+          const at = held.indexOf(args[1]);
+          if (at >= 0) held.splice(at, 1);
+          return at >= 0 ? 1 : 0;
+        }
+        case 'EVAL': return evalCommand([name, key, ...args], (verb, rest) => redis([verb, ...rest]));
+        default: return null;
+      }
+    };
+    globalThis.fetch = async (url, init) => {
+      const { hostname, pathname } = new URL(String(url));
+      if (hostname === 'api.telegram.org') {
+        const first = !sent.length;
+        sent.push(JSON.parse(init.body).text);
+        if (first) {
+          started();
+          await released;
+          if (firstSendFails) return Response.json({}, { status: 500 });
+        }
+        if (retryAfter != null && sent.length === retryPart) return Response.json({ parameters: { retry_after: retryAfter } }, { status: 429 });
+        return Response.json({ ok: true, result: { message_id: 1 } });
+      }
+      if (pathname === '/relay/enabled-rules') {
+        if (fault(['rules']) === 'http') return new Response('down', { status: 503 });
+        return Response.json(users.map(userId => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'critical', channels: [webhook ? 'webhook' : 'telegram'], variant: 'full', quietHoursEnabled: true, quietHoursStart: 0, quietHoursEnd: 0, quietHoursOverride: 'batch_on_wake' })));
+      }
+      if (pathname === '/relay/channels' && webhook) return Response.json([{ channelType: 'webhook', verified: true, webhookEnvelope: 'test' }]);
+      if (pathname === '/relay/channels') return Response.json([{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: 'chat-1' }]);
+      if (pathname === '/relay/entitlement') return Response.json({ tier: 1 });
+      if (hostname !== new URL(process.env.UPSTASH_REDIS_REST_URL).hostname) return Response.json({ ok: true });
+      const command = init?.body ? JSON.parse(init.body) : pathname.slice(1).split('/').map(decodeURIComponent);
+      const broken = fault(command);
+      if (broken === 'throw') throw new TypeError('fetch failed');
+      if (broken === 'http') return new Response('down', { status: 503 });
+      if (Array.isArray(command[0])) return Response.json(command.map((one) => ({ result: redis(one) })));
+      return Response.json({ result: redis(command) });
+    };
+    return { held, keys, queue, sent, renewals, sending, release };
+  }
+
+  const quietly = async (run) => {
+    const loud = [console.log, console.warn, console.error];
+    console.log = console.warn = console.error = () => {};
+    try { await run(); } finally { [console.log, console.warn, console.error] = loud; }
+  };
+
+  it('retires the confirmed prefix after a failed renewal and retries only unfinished alerts', (t) => quietly(async () => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { held, sent, queue, release } = world({
+      count: 60, retryPart: 2, retryAfter: 1,
+      fault: ([verb, script]) => verb === 'EVAL' && script === SEED_LOCK_RENEW_SCRIPT ? 'http' : null,
+    });
+    release();
+    const draining = relay.processEvent(flush);
+    await new Promise(setImmediate);
+    t.mock.timers.tick(2000);
+    await draining;
+    assert.equal(sent.length, 2);
+    assert.ok(held.length > 0 && held.length < 60);
+    await relay.processEvent(JSON.parse(queue.pop()));
+    assert.equal(held.length, 0);
+    const delivered = sent.filter((_, i) => i !== 1); // exclude the 429
+    for (let i = 0; i < 60; i++) assert.equal(countOf(delivered, titleOf(i)), 1);
+  }));
+
+  it('returns an unused webhook slot if ownership expires during reservation', (t) => quietly(async () => {
+    t.mock.timers.enable({ apis: ['Date'] });
+    let counter;
+    const { keys, held } = world({ webhook: true, fault: ([verb, script, , key]) => {
+      if (verb === 'EVAL' && script.includes("'INCR'")) {
+        counter = key;
+        t.mock.timers.tick(121_000);
+      }
+    } });
+    await relay.drainBatchOnWake();
+    assert.ok(counter);
+    assert.equal(keys.get(counter), 0);
+    assert.equal(held.length, 2);
+  }));
+
+  it('keeps a requeued flush pending through a rule outage', () => quietly(async () => {
+    let failing = 'LRANGE';
+    const { queue, held, release, sent } = world({ fault: ([verb]) => verb === failing ? 'http' : null });
+    await relay.processEvent(flush);
+    await relay.requeuePendingFlushes();
+    failing = 'rules';
+    await relay.processEvent(JSON.parse(queue.pop()));
+    assert.equal(sent.length, 0);
+    await relay.requeuePendingFlushes();
+    assert.deepEqual(queue.map(raw => JSON.parse(raw)), [flush]);
+    assert.equal(held.length, 2);
+    failing = null;
+    release();
+    await relay.processEvent(JSON.parse(queue.pop()));
+    assert.equal(sent.length, 1);
+    assert.equal(held.length, 0);
+  }));
+
+  it('does not start a claim after the list read uses the entire flush budget', (t) => quietly(async () => {
+    t.mock.timers.enable({ apis: ['Date'] });
+    let claims = 0;
+    const { queue, sent, release } = world({ fault: ([verb, key]) => {
+      if (verb === 'LLEN') t.mock.timers.tick(5000);
+      if (verb === 'SET' && key === CLAIM) claims++;
+    } });
+    release();
+    await relay.processEvent(flush);
+    assert.equal(claims, 0);
+    assert.equal(sent.length, 0);
+    assert.deepEqual(queue.map(raw => JSON.parse(raw)), [flush]);
+  }));
+
+  it('continues the wake sweep after a failed held-list read for one user', () => quietly(async () => {
+    const { sent, release } = world({
+      users: ['user-1', 'user-2'],
+      fault: ([verb, key]) => verb === 'LRANGE' && key === 'digest:quiet-held:user-1:full' ? 'http' : null,
+    });
+    release();
+    await relay.drainBatchOnWake();
+    assert.equal(sent.length, 1);
+  }));
+
+  it('leaves cleanup to the new owner when a heartbeat detects takeover mid-send', (t) => quietly(async () => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const { keys, held, sending, release } = world();
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    keys.set(CLAIM, 'other-relay');
+    t.mock.timers.tick(30_000);
+    await new Promise(setImmediate);
+    release();
+    await wake;
+    assert.equal(held.length, 2);
+    assert.equal(keys.get(CLAIM), 'other-relay');
+  }));
+
+  it('does not retry a 429 after a new owner has delivered the batch', (t) => quietly(async () => {
+    t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+    let down = true;
+    const { keys, held, sent, sending, release } = world({
+      retryAfter: 159,
+      fault: ([verb]) => down && verb === 'EVAL' ? 'http' : null,
+    });
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    release();
+    await new Promise(setImmediate);
+    t.mock.timers.tick(121_000);
+    await new Promise(setImmediate);
+    keys.delete(CLAIM); // Simulate Redis expiring the unrenewed 120-second claim.
+    down = false;
+    await relay.processEvent(flush);
+    assert.equal(held.length, 0);
+    t.mock.timers.tick(40_000);
+    await wake;
+    assert.equal(sent.length, 2, 'one 429 and one successful send');
+  }));
+
+  for (const owner of ['same', 'changed', 'unreachable']) {
+    it(`rechecks ownership after a short 429 wait: ${owner}`, (t) => quietly(async () => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const { keys, held, sent, sending, release, queue } = world({
+        retryAfter: 1,
+        fault: ([verb, script]) => owner === 'unreachable' && verb === 'EVAL' && script === SEED_LOCK_RENEW_SCRIPT ? 'http' : null,
+      });
+      const draining = relay.processEvent(flush);
+      await sending;
+      if (owner === 'changed') keys.set(CLAIM, 'other-relay');
+      release();
+      await new Promise(setImmediate);
+      t.mock.timers.tick(2000);
+      await draining;
+      assert.equal(sent.length, owner === 'same' ? 2 : 1);
+      assert.equal(held.length, owner === 'same' ? 0 : 2);
+      assert.deepEqual(queue.map(raw => JSON.parse(raw)), owner === 'same' ? [] : [flush]);
+      if (owner === 'changed') assert.equal(keys.get(CLAIM), 'other-relay');
+    }));
+  }
+
+  it('a settings flush during a wake drain sends each held alert once', () => quietly(async () => {
+    const { held, keys, queue, sent, sending, release } = world();
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    const flushed = relay.processEvent(flush);
+    setTimeout(release, 50);
+    await Promise.all([wake, flushed]);
+    for (const n of [0, 1]) assert.equal(countOf(sent, titleOf(n)), 1);
+    assert.deepEqual(held, []);
+    assert.deepEqual(queue, []);
+    assert.ok(!keys.has(CLAIM), 'the claim is released');
+  }));
+
+  it('a second wake drain skips a user whose batch is still being sent', () => quietly(async () => {
+    const { sent, sending, release } = world();
+    const slow = relay.drainBatchOnWake();
+    await sending;
+    await relay.drainBatchOnWake();
+    assert.equal(sent.length, 1);
+    release();
+    await slow;
+    assert.equal(sent.length, 1);
+  }));
+
+  it('a failed send leaves the alerts held, and the waiting flush delivers them', () => quietly(async () => {
+    const { held, sent, sending, release } = world({ firstSendFails: true });
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    const flushed = relay.processEvent(flush);
+    release();
+    await wake;
+    assert.equal(held.length, 2, 'nothing is removed after a failed send');
+    await flushed;
+    assert.equal(sent.length, 2);
+    assert.deepEqual(held, []);
+  }));
+
+  it('a flush blocked by another relay goes back to the queue and leaves that claim alone', () => quietly(async () => {
+    const { held, keys, queue, sent } = world();
+    keys.set(CLAIM, 'other-relay');
+    await relay.processEvent(flush);
+    assert.deepEqual(sent, []);
+    assert.equal(held.length, 2);
+    assert.deepEqual(queue.map((raw) => JSON.parse(raw)), [flush]);
+    assert.equal(keys.get(CLAIM), 'other-relay');
+  }));
+
+  it('renews the claim during a long send, with a script the self-hosted Redis proxy pins', (t) => quietly(async () => {
+    const scripts = [];
+    const { renewals, sending, release } = world({ fault: (command) => { if (command[0] === 'EVAL') scripts.push(command[1]); return null; } });
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    t.mock.timers.tick(30_000);
+    await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual(renewals, [[CLAIM, '120000']]);
+    assert.deepEqual(scripts, [SEED_LOCK_RENEW_SCRIPT]);
+    release();
+    await wake;
+  }));
+
+  for (const [name, verb, how] of [
+    ['a held-list length that cannot be read', 'LLEN', 'http'],
+    ['a claim request that times out', 'SET', 'throw'],
+    ['a held list that cannot be read', 'LRANGE', 'http'],
+  ]) {
+    it(`${name} does not lose the flush`, () => quietly(async () => {
+      let down = true;
+      const { held, keys, queue, sent, release } = world({ fault: (command) => (down && command[0] === verb && String(command[1]).startsWith('digest:quiet-held') ? how : null) });
+      release();
+      await relay.processEvent(flush);
+      assert.deepEqual(sent, []);
+      assert.equal(held.length, 2);
+      assert.ok(!keys.has(CLAIM));
+      down = false;
+      await relay.requeuePendingFlushes();
+      assert.deepEqual(queue.map((raw) => JSON.parse(raw)), [flush]);
+      await relay.processEvent(JSON.parse(queue.pop()));
+      assert.equal(sent.length, 1);
+      assert.deepEqual(held, []);
+    }));
+  }
+
+  it('a flush whose re-queue fails is kept until the queue takes it, then only once', () => quietly(async () => {
+    let down = true;
+    const { keys, queue } = world({ fault: (command) => (down && command[0] === 'LPUSH' ? 'http' : null) });
+    keys.set(CLAIM, 'other-relay');
+    await relay.processEvent(flush);
+    await relay.requeuePendingFlushes();
+    assert.deepEqual(queue, []);
+    down = false;
+    await relay.requeuePendingFlushes();
+    await relay.requeuePendingFlushes();
+    assert.deepEqual(queue.map((raw) => JSON.parse(raw)), [flush]);
+  }));
 });

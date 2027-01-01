@@ -412,6 +412,17 @@ export function parseCountryBriefSources(contextSnapshot: string): CountryIntelB
   return out;
 }
 
+async function readCountryEnergyMix(countryCode: string): Promise<Record<string, unknown> | null> {
+  const spine = await getCachedJson(`${ENERGY_SPINE_KEY_PREFIX}${countryCode}`, true).catch(() => null);
+  if (spine && typeof spine === 'object' && 'mix' in spine && spine.mix != null) {
+    const src = 'sources' in spine ? spine.sources as Record<string, unknown> | undefined : undefined;
+    return { ...(spine.mix as Record<string, unknown>), year: src?.mixYear ?? null };
+  }
+  // Only a spine miss needs the direct mix. Don't wait for the other cache inputs.
+  const raw = await getCachedJson(`energy:mix:v1:${countryCode}`, true);
+  return raw && typeof raw === 'object' ? raw as Record<string, unknown> : null;
+}
+
 export async function getCountryIntelBrief(
   ctx: ServerContext,
   req: GetCountryIntelBriefRequest,
@@ -484,37 +495,17 @@ export async function getCountryIntelBrief(
   const frameworkRaw = isPremium && typeof req.framework === 'string' ? req.framework.slice(0, 2000) : '';
   const sharedDefault = isPremium && !contextSnapshot && !frameworkRaw;
 
-  // Read energy data early so both source years can invalidate cached briefs.
-  // Prefer the spine for the OWID mix and use the direct mix key on a miss.
-  let energyMixData: Record<string, unknown> | null = null;
-  let importDependency = UNAVAILABLE_ENERGY_IMPORT_DEPENDENCY;
-  try {
-    const countryCode = req.countryCode.toUpperCase();
-    const [spineResult, staticRecordResult] = await Promise.allSettled([
-      getCachedJson(`${ENERGY_SPINE_KEY_PREFIX}${countryCode}`, true),
-      getCachedJson(`resilience:static:${countryCode}`, true),
-    ]);
-    const spine = spineResult.status === 'fulfilled'
-      ? spineResult.value as Record<string, unknown> | null
-      : null;
-    importDependency = resolveEnergyImportDependency(
-      staticRecordResult.status === 'fulfilled' ? staticRecordResult.value : null,
-    );
-    if (spine != null && typeof spine === 'object' && spine.mix != null) {
-      const src = spine.sources as Record<string, unknown> | undefined;
-      energyMixData = {
-        ...(spine.mix as Record<string, unknown>),
-        year: src?.mixYear ?? null,
-      };
-    } else {
-      const raw = await getCachedJson(`energy:mix:v1:${countryCode}`, true);
-      if (raw && typeof raw === 'object') energyMixData = raw as Record<string, unknown>;
-    }
-  } catch { /* graceful omit */ }
+  const countryCode = req.countryCode.toUpperCase();
+  const [energyMixData, importDependency, airportNotams, imageryFlags] = await Promise.all([
+    readCountryEnergyMix(countryCode).catch(() => null),
+    getCachedJson(`resilience:static:${countryCode}`, true)
+      .then(resolveEnergyImportDependency)
+      .catch(() => UNAVAILABLE_ENERGY_IMPORT_DEPENDENCY),
+    readCountryAirportNotams(countryCode),
+    lang === 'en' ? readCountryImageryFlags(countryCode) : [],
+  ]);
   const energyYear = typeof energyMixData?.year === 'number' ? String(energyMixData.year) : '';
-  const airportNotams = await readCountryAirportNotams(req.countryCode.toUpperCase());
   const airportTag = airportNotams.map((notam) => `${notam.icao}:${notam.status}`).join(',');
-  const imageryFlags = lang === 'en' ? await readCountryImageryFlags(req.countryCode.toUpperCase()) : [];
   const energyImportYear = importDependency.available ? String(importDependency.year) : '';
 
   // The caller sources a brief can cite.
@@ -535,7 +526,7 @@ export async function getCountryIntelBrief(
     resolveAiRouting(ctx.request),
   ]);
   const cacheKey = deriveCountryIntelCacheKey({
-    countryCode: req.countryCode.toUpperCase(),
+    countryCode,
     lang,
     isPremium,
     contextHash: cacheContext ? contextHashFull.slice(0, 16) : 'base',
@@ -547,7 +538,6 @@ export async function getCountryIntelBrief(
     airportTag,
     imageryTag: confirmedFlagsTag(imageryFlags),
   }) + aiRoutingCacheSuffix(aiRouting);
-  const countryCode = req.countryCode.toUpperCase();
   const countryName = TIER1_COUNTRIES[countryCode]
     || displayNameForIso2(countryCode)
     || countryDisplayName(countryCode)

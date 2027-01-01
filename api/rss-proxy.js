@@ -155,7 +155,7 @@ async function fetchRssResponse(url, options, timeoutMs) {
     }, timeoutMs);
   });
   try {
-    return await Promise.race([deadline, (async () => {
+    const work = (async () => {
       const response = await fetch(url, { ...options, signal: controller.signal });
       // A late fetch must not leave a body alive after the deadline won.
       if (controller.signal.aborted) {
@@ -231,7 +231,9 @@ async function fetchRssResponse(url, options, timeoutMs) {
       }
       if (bounded) result.data += closeOpenElements(result.data);
       return result;
-    })()]);
+    })();
+    work.catch(() => {});
+    return await Promise.race([deadline, work]);
   } catch (error) {
     controller.abort();
     // Cancellation can itself stall. Request it, but never extend the deadline.

@@ -136,7 +136,7 @@ test('missing and unreadable seeds never fetch UNHCR or write negative query key
     assert.equal(redis.redis.size, 0);
   }
   assert.deepEqual(upstream, []);
-  assert.ok(keys.every(k => k === seedKey || k === metaKey));
+  assert.ok(keys.every(k => k === seedKey || k === `displacement:summary:v1:${year - 1}` || k === metaKey));
   install({ [seedKey]: snapshot, [metaKey]: { fetchedAt } });
   assert.equal((await (await request()).json()).dataAvailable, true);
 });
@@ -189,7 +189,7 @@ test('published year example is accepted by the real generated route', async () 
   assert.equal(example, 0);
   assert.deepEqual(yearSchema.oneOf, [
     { const: 0, type: 'integer' },
-    { type: 'integer', format: 'int32', minimum: 1951, maximum: year },
+    { type: 'integer', format: 'int32', minimum: 1951 },
   ]);
   assert.deepEqual(yearParameter.schema, { oneOf: yearSchema.oneOf });
   assert.equal(responseExample.dataAvailable, true);
@@ -198,4 +198,15 @@ test('published year example is accepted by the real generated route', async () 
   const response = await request(`?year=${example}`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ...snapshot, fetchedAt, dataAvailable: true });
+});
+
+// #13237: the seeder runs daily, so between 00:00 UTC on Jan 1 and its first
+// tick only last year's key exists. Serve it rather than an empty panel.
+test('default RPC falls back to the prior-year key until the new-year seed lands', async () => {
+  const prevKey = `displacement:summary:v1:${year - 1}`;
+  install({ [prevKey]: snapshot, [metaKey]: { fetchedAt } });
+  const result = await getDisplacementSummary({} as never, { year: 0, countryLimit: 0, flowLimit: 0 });
+  assert.equal(result.dataAvailable, true);
+  assert.deepEqual(result.summary, snapshot.summary);
+  assert.deepEqual(keys.filter(k => k.startsWith('displacement:summary:')), [seedKey, prevKey]);
 });

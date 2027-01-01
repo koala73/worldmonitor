@@ -217,8 +217,65 @@ export async function fetchGdeltArticles(
   return articles;
 }
 
+const HOTSPOT_COUNTRY_CODES: Readonly<Record<string, readonly string[]>> = {
+  sahel: ['ML', 'BF', 'NE'],
+  haiti: ['HT'],
+  horn_africa: ['SO', 'ET', 'DJ'],
+  pak_afghan: ['PK', 'AF'],
+  dc: ['US'],
+  silicon_valley: ['US'],
+  wall_street: ['US'],
+  houston: ['US'],
+  moscow: ['RU'],
+  beijing: ['CN'],
+  kyiv: ['UA'],
+  taipei: ['TW'],
+  tehran: ['IR'],
+  telaviv: ['IL'],
+  pyongyang: ['KP'],
+  london: ['GB'],
+  brussels: ['BE'],
+  caracas: ['VE'],
+  mexico: ['MX'],
+  nuuk: ['GL', 'DK'],
+  riyadh: ['SA'],
+  cairo: ['EG'],
+  baghdad: ['IQ'],
+  damascus: ['SY'],
+  doha: ['QA'],
+  ankara: ['TR'],
+  beirut: ['LB'],
+  sanaa: ['YE'],
+  abudhabi: ['AE'],
+};
+
+export function selectHotspotCountryCodes(hotspot: Pick<Hotspot, 'id'>): readonly string[] {
+  return HOTSPOT_COUNTRY_CODES[hotspot.id] ?? [];
+}
+
 export async function fetchHotspotContext(hotspot: Hotspot): Promise<GdeltArticle[]> {
-  return fetchGdeltArticles(selectHotspotTopicId(hotspot), 8, '48h');
+  const countryCodes = selectHotspotCountryCodes(hotspot);
+  if (countryCodes.length === 0) {
+    return fetchGdeltArticles(selectHotspotTopicId(hotspot), 8, '48h');
+  }
+  const results = await Promise.allSettled(
+    countryCodes.map((code) => fetchGdeltArticles(`country:${code}`, 8, '48h')),
+  );
+  const seen = new Set<string>();
+  const merged: GdeltArticle[] = [];
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue;
+    for (const article of result.value) {
+      if (!article.url || seen.has(article.url)) continue;
+      seen.add(article.url);
+      merged.push(article);
+    }
+  }
+  if (merged.length === 0) {
+    return fetchGdeltArticles(selectHotspotTopicId(hotspot), 8, '48h');
+  }
+  merged.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  return merged.slice(0, 8);
 }
 
 /**

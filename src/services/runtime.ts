@@ -339,12 +339,12 @@ function isKeyFreeApiTarget(target: string): boolean {
     || target.startsWith('/api/version');
 }
 
-// Key issuance (API and embed) asks Clerk whether the caller's session is live.
-// It needs the caller's standard session token (it carries `sid`). The desktop
-// cloud credential is a template token without one.
+// Checkout needs the caller's bearer even before the user has Pro.
+// API and embed key issuance also need the session ID (`sid`) to check
+// the live Clerk session. The desktop cloud template token lacks it.
 function isSessionBoundApiTarget(target: string): boolean {
   const path = target.split('?')[0];
-  return path === '/api/user-api-keys' || path === '/api/user-embed-keys';
+  return path === '/api/user-api-keys' || path === '/api/user-embed-keys' || path === '/api/create-checkout';
 }
 
 function callerBearer(input: RequestInfo | URL, init?: RequestInit): string | undefined {

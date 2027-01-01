@@ -178,8 +178,8 @@
       "ccfiSource": "Şanghay Denizcilik Borsası",
       "comtradeSource": "UN Comtrade, raporlayan 156",
       "sourceUnavailable": "Kaynak yok",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Kullanılamıyor",
+      "policyPartial": "Kısıtlı: {{count}}",
       "status": {
         "loading": "Yükleniyor",
         "available": "Kullanılabilir",
@@ -686,7 +686,10 @@
       "searchAllIntel": "Tüm verilerde ara",
       "countryBrief": "Ülke özeti",
       "oilEnergy": "Petrol ve enerji",
-      "popularSearches": "Popüler aramalar"
+      "popularSearches": "Popüler aramalar",
+      "historyUnavailable": "Haber başlığı geçmişi kullanılamıyor. Diğer sonuçlar gösterilmeye devam ediyor.",
+      "historyLimited": "Başlık geçmişi son {{hours}} saatle sınırlı.",
+      "noPartialMatches": "Mevcut sonuçlarda eşleşme yok"
     },
     "signal": {
       "title": "İSTİHBARAT BULGULARI",
@@ -1004,7 +1007,8 @@
       "flowVsNormal": "~{{current}} milyon varil/gün (normal düzey {{baseline}} milyon varil/gün; oran %{{pct}})",
       "coverageTransits": "geçişler {{date}}",
       "coverageFlow": "akış {{date}}",
-      "coverageStatus": "durum {{date}}"
+      "coverageStatus": "durum {{date}}",
+      "noAisCoverage": "AIS kapsaması yok"
     },
     "tradePolicy": {
       "tariffs": "Gümrük Tarifeleri",
@@ -2036,7 +2040,7 @@
         "hoursAgo": "{{count}}sa önce",
         "daysAgo": "{{count}}g önce"
       },
-      "breakingAlertsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolamayı boşaltın, ardından tekrar deneyin."
+      "breakingAlertsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin."
     },
     "countryTimeline": {
       "now": "şimdi",
@@ -2235,7 +2239,10 @@
       "showMap": "Haritayı Göster",
       "hideMap": "Haritayı Gizle",
       "clearTrails": "İzleri Temizle",
-      "locate": "Konumumu göster"
+      "locate": "Konumumu göster",
+      "aisNotice": "Gemi konumları eksik veya gecikmeli olabilir. Navigasyon, güvenlik veya uyum için kullanılmaz.",
+      "aisNoCoverage": "AIS kapsaması yok: {{names}}",
+      "aisCredits": "Gemi verileri:"
     },
     "mapLocate": {
       "locating": "Konum bulunuyor…",
@@ -4723,6 +4730,8 @@
   "common": {
     "loading": "Yükleniyor...",
     "error": "Hata",
+    "openFailed": "Açılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+    "openFailedOther": "Açılamadı.",
     "noData": "Veri mevcut değil",
     "noDataAvailable": "Veri mevcut değil",
     "retrying": "Tekrar deneniyor...",
@@ -4916,6 +4925,11 @@
       "tabbedComparison": "Çatışma olaylarının bölgeye göre sekmeli karşılaştırması"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram bildirimleri",
+    "message": "Telegram bildirimleri duraklatıldı. Bildirim ayarlarında sohbetinizi onaylayın.",
+    "action": "Telegram’ı yeniden bağla"
+  },
   "connectivity": {
     "offlineCached": "Çevrimdışı — {{freshness}} tarihli önbelleğe alınan veriler gösteriliyor.",
     "offlineUnavailable": "Çevrimdışı — canlı veriler şu anda kullanılamıyor.",
@@ -4931,8 +4945,8 @@
     "features": {
       "orefSirens1": "Gerçek zamanlı İsrail füze ve roket uyarıları",
       "orefSirens2": "Tehdit sınıflandırması ile siren bölgesi haritalaması",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Seçilmiş X haber hesapları",
+      "xIntel2": "API’den güncel gönderiler ve kalıcı bağlantılar",
       "ukraineSirens1": "Gerçek zamanlı oblast başına Ukrayna hava saldırısı uyarıları",
       "ukraineSirens2": "DST'ye duyarlı Kyiv beslemesi eski veri ve donmuş upstream korumaları ile"
     }
@@ -4994,7 +5008,7 @@
     "newTabOptionsHint": "Zaten sahip olduğunuz sekmeler değişmez.",
     "useThisTabPanels": "Bu sekmenin panellerini kullan",
     "useDefaultPanels": "Varsayılan panelleri kullan",
-    "newTabPanelsNotSaved": "Kaydedilemedi. Bu tarayıcı site depolamayı engelliyor.",
+    "newTabPanelsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin.",
     "team": "Takım",
     "teamDashboards": "Takım panoları"
   },
@@ -5483,7 +5497,7 @@
     "cancel": "İptal",
     "saved": "Bu sekme {{countries}} üzerinde odaklanmıştır.",
     "cleared": "Odak temizlendi. Bu sekme tüm dünyayı göstermektedir.",
-    "notSaved": "Kaydedilemedi. Bu tarayıcı site depolamasını engelliyor.",
+    "notSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin.",
     "plusNeighbours_one": "+ {{count}} komşu",
     "plusNeighbours_other": "+ {{count}} komşu",
     "filter": {
@@ -6297,5 +6311,10 @@
       "loadFailed": "Yükleme başarısız",
       "saveFailed": "Kaydedilemedi. Lütfen tekrar deneyin."
     }
+  },
+  "emailReconnect": {
+    "label": "E-posta bildirimleri",
+    "message": "E-posta bildirimleri duraklatıldı. Bildirim ayarlarında hesap e-postanızı bağlayın.",
+    "action": "E-postayı yeniden bağla"
   }
 }

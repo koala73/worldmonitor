@@ -180,19 +180,23 @@ jobs:
         # pass verify and fail unit-shards instead.
         if: steps.reconcile.outputs.skip != 'true'
         env:
-          PULSE_CONSUMERS: 'crawlable-live-pulse|resolveLatestLivePulseSnapshotPath|livePulse|build-crawlable-corpus|buildCorpus\(|crawlable-corpus|crawlable-chokepoint-live|chokepoint-hub-live|crawlable-developments|crawlable-live-tools|country-mention|brief-relevance|answer-facts|crisis-map|llms-full|llms\.txt|sitemap|welcome-teasers|teasers\.json|public/home\.md|country-corpus-slugs'
+          PULSE_CONSUMERS: 'crawlable-live-pulse|resolveLatestLivePulseSnapshotPath|livePulse|build-crawlable-corpus|buildCorpus\(|crawlable-corpus|crawlable-chokepoint-live|chokepoint-hub-live|crawlable-developments|crawlable-live-tools|country-mention|brief-relevance|answer-facts|crisis-map|llms-full|llms\.txt|sitemap|welcome-teasers|teasers\.json|public/pro/|pro-welcome|public/home\.md|country-corpus-slugs'
         run: |
           # `npm ci --ignore-scripts` above skips the postinstall that writes
           # the gitignored inventory-facts boot artifacts, and run-data-tests.mjs
           # skips npm's pretest:data hook (docs:dates). Generate both explicitly.
           npm run inventory:facts
           npm run docs:dates
+          # The /pro welcome page prerenders the committed teaser strip, and its
+          # tests skip without a build. Before this ran here, a capture that
+          # broke one of them passed verify and failed on the weekly PR.
+          npm run build:pro
           suites=()
           while IFS= read -r suite; do
             suites+=("$suite")
           done < <(grep -lE "$PULSE_CONSUMERS" tests/*.test.mjs tests/*.test.mts)
           # No built-output filter: it drops whole suites such as
-          # public-product-facts, which skip only their build-only cases here.
+          # public-product-facts, which skip only their dist/ cases here.
           node scripts/run-data-tests.mjs "${suites[@]}"
       - name: Open the weekly pulse PR
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

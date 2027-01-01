@@ -1,6 +1,8 @@
 import { Panel } from './Panel';
+import { reportOpenFailure } from '@/services/open-failure';
 import { isDesktopRuntime } from '@/services/runtime';
 import { t } from '../services/i18n';
+import { showToast } from '@/utils/toast';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { createFocusTrap } from '@/utils/focus-trap';
 import { loadFromStorage, saveToStorage } from '@/utils';
@@ -378,7 +380,7 @@ export class LiveNewsPanel extends Panel {
   }
 
   private saveChannels(): void {
-    saveChannelsToStorage(this.channels);
+    if (!saveChannelsToStorage(this.channels)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
   }
 
   /** Restart, at the live edge, the stream the viewer had playing when the tab was hidden. */
@@ -638,11 +640,18 @@ export class LiveNewsPanel extends Panel {
 
     requestAnimationFrame(() => overlay.classList.add('active'));
 
+    const modalAbort = new AbortController();
     import('@/live-channels-window').then(async ({ initLiveChannelsWindow }) => {
-      await initLiveChannelsWindow(container);
-    }).catch(console.error);
+      if (modalAbort.signal.aborted || !overlay.isConnected) return;
+      await initLiveChannelsWindow(container, modalAbort.signal);
+    }).catch((error: unknown) => {
+      if (modalAbort.signal.aborted || !overlay.isConnected) return;
+      dismiss();
+      reportOpenFailure('live-channels')(error);
+    });
 
     const dismiss = () => {
+      modalAbort.abort();
       focusTrap.deactivate();
       overlay.remove();
       document.removeEventListener('keydown', onKey);

@@ -1,5 +1,12 @@
-import { readChunkModule } from '@/bootstrap/chunk-reload';
+import {
+  isChunkReloadSpent,
+  readChunkModule,
+  reloadIfServerAnswers,
+  restoreFailedStylesheets,
+  serverAnswers,
+} from '@/bootstrap/chunk-reload';
 import { fillDeferredHeadlines } from '@/bootstrap/shell-headlines';
+import { reportOpenFailure } from '@/services/open-failure';
 import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import { whenDashboardStylesReady } from '@/bootstrap/dashboard-styles';
 import { launchWidgetBuilder, type WidgetBuilderLaunchOutcome } from '@/app/widget-builder-launch';
@@ -49,6 +56,7 @@ import {
 } from '@/config/dashboard-reference-links';
 import { dashboardReferenceAnchorsHtml } from '@/utils/dashboard-site-links';
 import { safeStorageGet } from '@/utils/safe-storage';
+import { LIVE_LAYOUT_TAB_KEY } from '@/utils/sync-keys';
 import {
   STORAGE_KEYS,
   SITE_VARIANT,
@@ -67,6 +75,7 @@ import {
   PANEL_NATURAL_FOOTPRINTS,
 } from '@/config/panel-footprints';
 import { NQ_PULSE_DISCLOSURE } from '@/config/nq-context';
+import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { getCurrentLanguage, t } from '@/services/i18n';
 import { protoItemToNewsItem } from '@/services/news-digest-items';
 import { getPanelDisplayName } from '@/services/panel-display-name';
@@ -98,7 +107,7 @@ import {
   resolveCheckoutReturnRouting,
 } from '@/services/checkout-return';
 import { consumePostCheckoutFlag } from '@/services/checkout-boot-state';
-import { showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
+import { createCheckoutAccessCheck, showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
 import { clearCheckoutAttempt, loadCheckoutAttempt } from '@/services/checkout-attempt';
 import {
   markProActivationPending,
@@ -122,7 +131,10 @@ import {
 import { planPanelFilterApply, setPanelFilter, type PanelFilters } from '@/services/panel-filters';
 import {
   loadTabsState,
+  readStoredTabs,
   saveTabsState as storeTabsState,
+  storeTabLayout,
+  TABS_STORAGE_KEY,
   generateTabId,
   buildNewTabPanels,
   clearNewTabPanels,
@@ -184,7 +196,9 @@ import type { TabCapVerdict } from '@/services/gates/export-resolver';
 import { markLcpDebug } from '@/utils/lcp-debug';
 import type { Panel } from '@/components/Panel';
 import type { SupplyChainPanel } from '@/components/SupplyChainPanel';
-import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { h, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { panelErrorState } from '@/utils/panel-error-state';
+import { retryBackoffSeconds } from '@/utils/retry-backoff';
 import {
   clearPanelColSpanEntry,
   clearPanelSpanEntry,
@@ -210,14 +224,22 @@ import {
   settleCheckoutReturnFocus,
 } from '@/services/checkout-return-state';
 import { resolveCheckoutContext, type CheckoutContext } from '../../shared/checkout-attribution';
-import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, type TabSyncHost } from '@/services/tab-cloud-sync-lazy';
+import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, tabsBelongToAccount, type TabSyncHost } from '@/services/tab-cloud-sync-lazy';
+import { LiveLayout, saveLiveLayout, saveLivePanels } from './live-layout';
+
+/** The last save was refused: this window's tabs are newer than the stored ones. */
+let tabsUnsaved = false;
 
 /** Every tab save is a possible edit to push to the account's synced tabs (#11141). */
 function saveTabsState(state: TabsState): TabsPersistReceipt {
   const receipt = storeTabsState(state);
+  tabsUnsaved = !receipt.persisted;
   notifyTabsChangedLocally();
   return receipt;
 }
+
+const tabLayoutJson = ({ panelSettings, panelOrder, bottomSet }: PanelTab): string =>
+  JSON.stringify([panelSettings, panelOrder, bottomSet]);
 
 function readSessionStorageValue(key: string): string | null {
   try {
@@ -338,6 +360,19 @@ function scrollElementTo(element: HTMLElement, top: number): void {
   } else {
     element.scrollTop = top;
   }
+}
+
+/** The desktop app reads its code from disk, so it needs no connection. */
+function browserReportsNoPanelCode(): boolean {
+  return navigator.onLine === false && !isDesktopRuntime();
+}
+
+/** The browser can report offline by mistake, so a server that answers overrules it. */
+async function canDownloadPanelCode(): Promise<boolean> {
+  return !browserReportsNoPanelCode()
+    || await serverAnswers()
+    // The connection can return while the server is being asked.
+    || !browserReportsNoPanelCode();
 }
 
 function readRowSpanClass(element: HTMLElement): number {
@@ -479,6 +514,10 @@ interface DeferredPanelMount {
   retryTimer: ReturnType<typeof setTimeout> | null;
   onlineListener?: (() => void) | null;
   retryAttempts: number;
+  /** Times the quick retries ran out; sets the wait before the next try. */
+  failures: number;
+  /** The code loaded and chose to show nothing, such as Live News without channels. */
+  empty?: boolean;
   failed: boolean;
 }
 
@@ -539,6 +578,8 @@ export class PanelLayoutManager implements AppModule {
   private panelDragCleanupHandlers: Array<() => void> = [];
   private variantPlacementCleanup: (() => void) | null = null;
   private deferredPanelMounts: Map<string, DeferredPanelMount> = new Map();
+  private dashboardScrolled = false;
+  private loadsAhead = false;
   private lazyPanelRegistrations: Map<string, LazyPanelRegistration> = new Map();
   private observedHydrationPanels = new WeakSet<Panel>();
   private initiallyMountedEnabledPanelCount = 0;
@@ -575,6 +616,7 @@ export class PanelLayoutManager implements AppModule {
   // without its constructor (test harnesses) still dispatches scopes.
   private focusMapSync: FocusMapSync | null = null;
   private unregisterExportFlush: (() => void) | null = null;
+  private boundTabsStorageHandler: ((event: StorageEvent) => void) | null = null;
   private aviationCommandBar: AviationCommandBar | null = null;
   private readonly applyTimeRangeFilterDebounced: (() => void) & { cancel(): void };
   private unsubscribeRuntimeConfig: (() => void) | null = null;
@@ -650,8 +692,16 @@ export class PanelLayoutManager implements AppModule {
     // Boot shim only — the controller, prompt, and passkey services load on
     // demand, keeping ~12 KB out of the first-paint chunk (see #7353 follow-up).
     this.passkeyOfferController = new PasskeyOfferBoot(ctx);
+    let purchaseActive: (() => boolean) | undefined;
+    let checkoutAccountKey: string | undefined;
     if (returnedFromCheckout) {
       const attempt = loadCheckoutAttempt();
+      if (returnedFromAccountCheckout && attempt?.buyerKey) {
+        checkoutAccountKey = attempt.buyerKey;
+        purchaseActive = createCheckoutAccessCheck(attempt.productId, checkoutAccountKey, userId => {
+          if (!this.ctx.isDestroyed) entitlementReloadController.handleSnapshot(true, userId);
+        });
+      }
       const pendingAttribution = peekPendingMissionAttribution();
       const checkoutContext: CheckoutContext | null = attempt?.context ?? (
         pendingAttribution
@@ -694,8 +744,7 @@ export class PanelLayoutManager implements AppModule {
         // carry no attempt record → the marker omits productId and the boot
         // hook falls back to the live entitlement snapshot for plan identity
         // (never a write-time frozen fallback — see decideActivationMount).
-        const activationProductId = loadCheckoutAttempt()?.productId ?? null;
-        markProActivationPending(activationProductId);
+        markProActivationPending(attempt?.productId ?? null, Date.now(), checkoutAccountKey);
         // Full-page return cleared its URL params; belt-and-braces clear
         // of the attempt record here catches the success path where the
         // overlay handler never ran (direct Dodo redirect).
@@ -717,6 +766,8 @@ export class PanelLayoutManager implements AppModule {
           // account. Keep that path informational instead of waiting on (or
           // displaying) another browser identity's entitlement.
           waitForEntitlement: !returnedFromDesktopBrowser,
+          productId: returnedFromDesktopBrowser ? undefined : attempt?.productId,
+          buyerKey: checkoutAccountKey,
           accountAgnostic: returnedFromDesktopBrowser,
           email: returnedFromDesktopBrowser ? null : currentEmail,
           returnTrigger: returnResult.kind === 'success' ? returnResult.trigger : 'overlay-flag',
@@ -725,15 +776,16 @@ export class PanelLayoutManager implements AppModule {
         isDestroyed: () => this.ctx.isDestroyed,
         showFallbackToast: (message) => showToast(message),
       });
-    } else if (returnResult.kind === 'failed') {
-      trackCheckoutFailed(returnResult.rawStatus);
+    } else if (returnResult.kind === 'failed' || returnResult.kind === 'pending') {
+      // A new checkout can start while the banner chunk is loading.
+      const attempt = returnResult.unmatchedAttempt ? null : loadCheckoutAttempt();
+      if (returnResult.kind === 'failed') trackCheckoutFailed(returnResult.rawStatus);
       void import('@/components/checkout-failure-banner')
-        .then(({ showCheckoutFailureBanner }) => showCheckoutFailureBanner(returnResult.rawStatus))
-        .catch(() => {});
-    } else if (returnResult.kind === 'pending') {
-      void import('@/components/checkout-failure-banner')
-        .then(({ showCheckoutPendingBanner }) => showCheckoutPendingBanner())
-        .catch(() => {});
+        .then(banners => {
+          if (returnResult.kind === 'failed') banners.showCheckoutFailureBanner(returnResult.rawStatus, attempt);
+          else banners.showCheckoutPendingBanner(returnResult.missingAttempt || returnResult.unmatchedAttempt, attempt);
+        })
+        .catch(() => showToast(t('components.checkoutPendingBanner.message')));
     }
     if (!returnedFromCheckout) {
       // #4934 round-2 F2: the entitlement watcher reloads the page the
@@ -819,6 +871,8 @@ export class PanelLayoutManager implements AppModule {
     // one-navigation invariant from the daypesta customer recording.
     const entitlementReloadController = createEntitlementReloadController({
       returnedFromCheckout: returnedFromAccountCheckout,
+      checkoutAccountKey,
+      purchaseActive,
       onSnapshot: () => this.updatePanelGating(getAuthState()),
       reload: () => {
         console.log('[entitlements] Subscription activated — reloading once to unlock panels');
@@ -1048,6 +1102,7 @@ export class PanelLayoutManager implements AppModule {
       }
     };
 
+    let hudLoadError: unknown;
     const loadHud = (): Promise<AnalystFloatingHud | null> => {
       if (this.analystFloatingHud) return Promise.resolve(this.analystFloatingHud);
       if (this.analystHudReadyPromise) return this.analystHudReadyPromise;
@@ -1127,6 +1182,7 @@ export class PanelLayoutManager implements AppModule {
             this.analystHudReadyPromise = null;
           }
           console.warn('[AnalystFloatingHud] Failed to initialize:', err);
+          hudLoadError = err;
           return null;
         });
       this.analystHudReadyPromise = loadPromise;
@@ -1148,6 +1204,10 @@ export class PanelLayoutManager implements AppModule {
       const ready = this.analystFloatingHud
         ? null
         : (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration ? null : loadHud());
+      void ready?.then((hud) => {
+        if (hud || this.ctx.isDestroyed || generation !== this.analystHudInitGeneration || openEpoch !== this.analystHudOpenEpoch) return;
+        reportOpenFailure('analyst')(hudLoadError);
+      });
       const presentation = this.analystFloatingHud
         ? this.analystFloatingHud.open({ surface, angle: 'open', signal: detail?.signal })
         : (ready?.then((hud) => (
@@ -1320,19 +1380,34 @@ export class PanelLayoutManager implements AppModule {
       deferred.failed = false;
       deferred.retryAttempts = 0;
     }
-    if (!deferred.placeholder) {
-      const grid = this.getPanelMountGrid(key);
-      if (grid) {
-        const placeholder = createDeferredPanelShell(
-          key,
-          this.ctx.panelSettings[key]?.name ?? key,
-          this.getDeferredPanelShellFootprint(key),
-        );
-        applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
-        this.insertByOrder(grid, placeholder, key);
-        deferred.placeholder = placeholder;
-      }
+    this.ensureDeferredPanelShell(key, deferred);
+  }
+
+  private ensureDeferredPanelShell(key: string, deferred: DeferredPanelMount): void {
+    if (deferred.placeholder) return;
+    const grid = this.getPanelMountGrid(key);
+    if (!grid) return;
+    deferred.placeholder = this.insertDeferredPanelShell(key, grid);
+  }
+
+  private insertDeferredPanelShell(key: string, grid: HTMLElement): HTMLElement {
+    const placeholder = createDeferredPanelShell(
+      key,
+      this.ctx.panelSettings[key]?.name ?? key,
+      this.getDeferredPanelShellFootprint(key),
+    );
+    // Match the lock footprint the panel will mount with: a static lock, or
+    // the verdict of the last gating pass.
+    if (this.staticallyLockedPanels.has(key)) {
+      placeholder.classList.add('panel-is-locked');
+    } else if (this.gatingPrincipal !== undefined) {
+      const { reason } = this.gateReasonFor(key, getAuthState(), resolveBillingAwareGateReason(PanelGateReason.FREE_TIER));
+      placeholder.classList.toggle('panel-is-locked', reason !== PanelGateReason.NONE);
     }
+    applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
+    this.insertByOrder(grid, placeholder, key);
+    this.mobilePanelNav?.applyToNewPanel(placeholder);
+    return placeholder;
   }
 
   private renderDeferredWarRoomFailureRecovery(key: string, deferred: DeferredPanelMount): void {
@@ -1345,7 +1420,8 @@ export class PanelLayoutManager implements AppModule {
     content.replaceChildren();
     const wrap = document.createElement('div');
     wrap.className = 'wm-war-room-load-error';
-    wrap.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:10px;';
+    // The shell around it ignores the pointer.
+    wrap.style.cssText = 'pointer-events:auto;padding:16px;display:flex;flex-direction:column;gap:10px;';
     const msg = document.createElement('p');
     msg.textContent = 'Unable to load the Investigation War Room module. Check your connection and retry, or exit back to your workspace.';
     msg.style.cssText = 'margin:0;font-size:12px;opacity:0.85;';
@@ -1372,6 +1448,7 @@ export class PanelLayoutManager implements AppModule {
     actions.append(retryBtn, exitBtn);
     wrap.append(msg, actions);
     content.append(wrap);
+    this.offerReload(actions);
   }
 
   public getActiveTabId(): string | null {
@@ -1540,7 +1617,8 @@ export class PanelLayoutManager implements AppModule {
     for (const deferred of this.deferredPanelMounts.values()) {
       deferred.observer?.disconnect();
       if (deferred.retryTimer !== null) {
-        clearTimeout(deferred.retryTimer);
+        clearInterval(deferred.retryTimer);
+        deferred.retryTimer = null;
       }
       this.clearDeferredOnlineListener(deferred);
     }
@@ -1587,6 +1665,10 @@ export class PanelLayoutManager implements AppModule {
     this.focusBar = null;
     this.unregisterExportFlush?.();
     this.unregisterExportFlush = null;
+    if (this.boundTabsStorageHandler) {
+      window.removeEventListener('storage', this.boundTabsStorageHandler);
+      this.boundTabsStorageHandler = null;
+    }
     // Clean up happy variant panels
     destroyOnce(this.ctx.tvMode);
     this.ctx.tvMode = null;
@@ -1660,6 +1742,11 @@ export class PanelLayoutManager implements AppModule {
     this.responsiveZoneListener = null;
   }
 
+  /** Ask again at once: this tab just joined a team. */
+  reloadTeamDashboards(): void {
+    void this.team.reload({ fresh: true });
+  }
+
   /** Reactively update premium panel gating based on auth state. */
   private updatePanelGating(state: AuthSession): void {
     // Also invalidate requests and queued calls when Telegram has not mounted yet.
@@ -1711,7 +1798,7 @@ export class PanelLayoutManager implements AppModule {
     }
     this.gatingPrincipal = state.user?.id ?? null;
     // Also retries a failed team load for the same user.
-    this.team.setPrincipal(state.user?.id ?? null);
+    this.team.setPrincipal(state.user?.id ?? null, getEntitlementState()?.planKey ?? null);
 
     // KTD8: the tab cap rides the SAME pass, so it re-evaluates on both
     // subscribeAuthState and onEntitlementChange (plus onSubscriptionChange).
@@ -2162,11 +2249,139 @@ export class PanelLayoutManager implements AppModule {
     return stored?.tabs.length ?? 1;
   }
 
+  /**
+   * The stored tabs, opened on the tab the live panel keys describe. Another
+   * window can have written those keys last, for a tab other than the one
+   * stored as active; showing them under the stored tab would save one tab's
+   * layout as another's.
+   */
+  private loadInitialTabs(): TabsState | null {
+    const state = loadTabsState();
+    const owner = safeStorageGet(LIVE_LAYOUT_TAB_KEY);
+    if (state && owner && state.tabs.some((tab) => tab.id === owner)) state.activeTabId = owner;
+    return state;
+  }
+
+  /** Another window wrote a key this one also keeps in memory. */
+  private handleTabsStorage(event: Pick<StorageEvent, 'key' | 'newValue' | 'oldValue'>): void {
+    if (this.ctx.isDestroyed || !this.tabsState || !event.newValue) return;
+    if (event.key === TABS_STORAGE_KEY) {
+      this.adoptStoredTabs();
+      return;
+    }
+    const isPanels = event.key === STORAGE_KEYS.panels;
+    if (!isPanels && event.key !== this.ctx.PANEL_ORDER_KEY && event.key !== `${this.ctx.PANEL_ORDER_KEY}-bottom-set`) return;
+    this.ctx.liveLayout?.noteOtherWindowWrote(event.key, event.oldValue);
+    if (this.ctx.liveLayout?.isForeign()) {
+      this.adoptStoredTabs();
+      // Account sync carries the layouts; a copy from here could be the older one.
+      if (tabsBelongToAccount()) return;
+      // The stored tab did not change, so this window's layout is the latest.
+      const active = this.captureTabsForSync()?.tabs.find((tab) => tab.id === this.tabsState!.activeTabId);
+      if (active) {
+        const { panelSettings, panelOrder, bottomSet } = active;
+        storeTabLayout(active.id, { panelSettings, panelOrder, bottomSet });
+      }
+      return;
+    }
+    if (!isPanels) {
+      this.applySavedPanelOrder();
+      return;
+    }
+    // Not the event's value: a delayed event can carry another tab's panels.
+    const panels = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    if (Object.keys(panels).length === 0) return;
+    this.ctx.panelSettings = panels;
+    this.applyPanelSettings();
+    this.ctx.unifiedSettings?.refreshPanelToggles();
+  }
+
+  /**
+   * Take the tabs another window stored. Every save writes all tabs, so a
+   * window that kept its own copy would erase the other's new tabs and bring
+   * back its deleted ones. Also called before each change here, because a
+   * frozen window gets no storage events.
+   *
+   * While the live keys hold another tab, this window's stored tab is newer
+   * than its screen if it changed since this window last read it.
+   *
+   * Not while account sync runs: it merges the windows, and a delete taken
+   * from storage without its record would read as a tab lost.
+   */
+  private adoptStoredTabs(): void {
+    const mine = this.tabsState;
+    if (!mine || tabsUnsaved || tabsBelongToAccount()) return;
+    const read = readStoredTabs();
+    if (!read.ok || !read.state) return;
+    const next = read.state;
+    const before = mine.tabs.find((tab) => tab.id === mine.activeTabId);
+    let active = next.tabs.find((tab) => tab.id === mine.activeTabId);
+    const removed = !active;
+    if (!active) {
+      const index = mine.tabs.findIndex((tab) => tab.id === mine.activeTabId);
+      const left = mine.tabs.slice(0, Math.max(0, index)).reverse();
+      active = left.map((tab) => next.tabs.find((candidate) => candidate.id === tab.id)).find(Boolean) ?? next.tabs[0]!;
+      if (this.ctx.activeInvestigationOverlayId) this.exitInvestigationOverlay();
+    }
+    next.activeTabId = active.id;
+    if (removed) this.readLiveLayoutInto(active);
+    this.tabsState = next;
+    if (removed || JSON.stringify(before?.scope) !== JSON.stringify(active.scope)) restoreActiveScope(active.scope ?? null);
+    if (removed || JSON.stringify(before?.panelFilters) !== JSON.stringify(active.panelFilters)) this.applyTabPanelFilters(active.panelFilters);
+    if (removed) {
+      this.applyTabPanelState(active.panelSettings, active.panelOrder, active.bottomSet);
+      if (before) showToast(t('dashboardTabs.tabDeleted', { name: before.name }));
+    } else if (this.ctx.liveLayout?.isForeign() && before && tabLayoutJson(before) !== tabLayoutJson(active)) {
+      this.applyTabPanelState(active.panelSettings, active.panelOrder, active.bottomSet, false);
+    }
+    this.panelTabBar?.refresh();
+    this.updateTabCapLock();
+  }
+
+  /** A tab another window has open is newer in the live keys than in its snapshot. */
+  private readLiveLayoutInto(tab: PanelTab): void {
+    if (this.ctx.liveLayout?.owner() !== tab.id) return;
+    const panelSettings = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    if (Object.keys(panelSettings).length === 0) return;
+    const [panelsStale, orderStale, bottomSetStale] = this.ctx.liveLayout.stale(tab.id);
+    if (!panelsStale) tab.panelSettings = panelSettings;
+    if (!orderStale) tab.panelOrder = this.getSavedPanelOrder();
+    if (!bottomSetStale) tab.bottomSet = [...this.getSavedBottomSet()];
+  }
+
+  private createLiveLayout(): LiveLayout {
+    return new LiveLayout(
+      () => this.tabsState?.activeTabId ?? null,
+      this.ctx.PANEL_ORDER_KEY,
+      () => ({
+        panels: this.ctx.panelSettings,
+        order: this.livePanelOrder() ?? this.resolvedPanelOrder,
+        bottomSet: Array.from(this.bottomSetMemory),
+      }),
+      (tabId) => {
+        const stored = readStoredTabs();
+        const tab = stored.ok ? stored.state?.tabs.find((candidate) => candidate.id === tabId) : undefined;
+        if (!tab) return stored.ok;
+        // This window's next save writes every tab from memory.
+        const mine = this.tabsState?.tabs.find((candidate) => candidate.id === tabId);
+        const [panelsStale, orderStale, bottomSetStale] = this.ctx.liveLayout!.stale(tabId);
+        if (mine && panelsStale) tab.panelSettings = mine.panelSettings;
+        if (mine && orderStale) tab.panelOrder = mine.panelOrder;
+        if (mine && bottomSetStale) tab.bottomSet = mine.bottomSet;
+        this.readLiveLayoutInto(tab);
+        const { panelSettings, panelOrder, bottomSet } = tab;
+        const layout = { panelSettings, panelOrder, bottomSet };
+        if (mine) Object.assign(mine, structuredClone(layout));
+        return storeTabLayout(tabId, layout);
+      },
+    );
+  }
+
   private initPanelTabs(): void {
     const mount = document.getElementById('panelTabsMount');
     if (!mount) return;
 
-    let state = loadTabsState();
+    let state = this.loadInitialTabs();
     // Tab sync tells this page's tabs from another account's work by the
     // account they were loaded under; a first-run tab is no account's.
     const loadedFromStorage = state !== null;
@@ -2182,6 +2397,11 @@ export class PanelLayoutManager implements AppModule {
       saveTabsState(state);
     }
     this.tabsState = state;
+    this.ctx.liveLayout = this.createLiveLayout();
+    if (!this.boundTabsStorageHandler) {
+      this.boundTabsStorageHandler = (event) => this.handleTabsStorage(event);
+      window.addEventListener('storage', this.boundTabsStorageHandler);
+    }
     if (loadedFromStorage) notePageTabsLoaded(this.captureTabsForSync());
     // A settings export reads storage, where the active tab's snapshot is only
     // refreshed on switch-away. Write the live layout into it first so the
@@ -2189,6 +2409,7 @@ export class PanelLayoutManager implements AppModule {
     this.unregisterExportFlush?.();
     this.unregisterExportFlush = registerSettingsExportFlush(() => {
       if (!this.tabsState) return;
+      this.adoptStoredTabs();
       if (!this.snapshotActiveTab().persisted || !saveTabsState(this.tabsState).persisted) {
         throw new Error('Settings export could not save the current dashboard layout');
       }
@@ -2206,10 +2427,10 @@ export class PanelLayoutManager implements AppModule {
     this.healStoredTabSnapshots();
 
     this.panelTabBar = new PanelTabBar(() => this.tabsState!, {
-      onSelect: (id) => this.switchToTab(id),
+      onSelect: (id) => { if (!this.switchToTab(id).persisted) this.reportNotSaved(); },
       onAdd: () => this.addTab(),
-      onRename: (id, name) => this.renameTab(id, name),
-      onDelete: (id) => this.deleteTab(id),
+      onRename: (id, name) => { if (!this.renameTab(id, name).persisted) this.reportNotSaved(); },
+      onDelete: (id) => { if (!this.deleteTab(id).persisted) this.reportNotSaved(); },
       hasNewTabPanels,
       onSaveNewTabPanels: () => this.saveActiveTabAsNewTabPanels(),
       onClearNewTabPanels: () => this.useDefaultNewTabPanels(),
@@ -2343,15 +2564,12 @@ export class PanelLayoutManager implements AppModule {
       ? resolveBillingAwareGateReason(PanelGateReason.FREE_TIER)
       : PanelGateReason.ANONYMOUS;
     const onAction = resolveGateAction(reason, { openAuthModal: () => this.ctx.authModal?.open() });
-    loadFocusUi().then(
-      (ui) => {
-        if (this.ctx.isDestroyed) return;
-        const copy = ui.focusGateCopy(reason);
-        if (from === 'bar' && this.focusBar) this.focusBar.showGate(copy, onAction);
-        else this.panelTabBar?.showFocusGateNotice(copy, onAction);
-      },
-      (err: unknown) => console.error('[focus] focus UI failed to load', err),
-    );
+    loadFocusUi().then((ui) => {
+      if (this.ctx.isDestroyed) return;
+      const copy = ui.focusGateCopy(reason);
+      if (from === 'bar' && this.focusBar) this.focusBar.showGate(copy, onAction);
+      else this.panelTabBar?.showFocusGateNotice(copy, onAction);
+    }).catch(reportOpenFailure('focus'));
   }
 
   private openFocusEditor(from: 'tabs' | 'bar', onComplete?: () => void): void {
@@ -2402,11 +2620,11 @@ export class PanelLayoutManager implements AppModule {
         },
       });
     }).catch((err) => {
-      console.error('[focus] editor failed to load', err);
       if (onComplete) {
+        console.error('[focus] editor failed to load', err);
         if (!this.ctx.isDestroyed) finish();
       } else {
-        showToast(t('teamDashboards.failed'));
+        reportOpenFailure('focus')(err);
       }
     });
   }
@@ -2448,8 +2666,11 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private onPanelFilterChanged(key: string, value: string | null): void {
+    this.adoptStoredTabs();
     const tab = this.activeTab();
     if (!tab || !this.tabsState) return;
+    // Taking another window's filters puts the stored choice on screen over this newer one.
+    this.ctx.panels?.[key]?.setFilterChoice?.(value);
     const next = setPanelFilter(tab.panelFilters, key, value);
     if (next) tab.panelFilters = next;
     else delete tab.panelFilters;
@@ -2459,6 +2680,7 @@ export class PanelLayoutManager implements AppModule {
 
   /** Set (or with null, clear) the active tab's focus and persist it with the tab. */
   private setActiveTabFocus(scope: TabScope | null, options?: { suppressSuccessToast?: boolean }): void {
+    this.adoptStoredTabs();
     const tab = this.activeTab();
     if (!tab || !this.tabsState) return;
     if (!setActiveScope(scope, scope === null || this.focusAllowed())) {
@@ -2541,24 +2763,27 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
     // A stored map view wins over the focus fit; the outline still draws.
+    let persisted = false;
     const open = () => {
-      this.createAndActivateTab(dashboard.name, {
+      ({ persisted } = this.createAndActivateTab(dashboard.name, {
         panelSettings: built.panelSettings,
         panelOrder: built.panelOrder,
         bottomSet: built.bottomSet,
         team: { id: dashboard.id, version: dashboard.version },
         ...(built.scope ? { scope: built.scope } : {}),
         ...(built.panelFilters ? { panelFilters: built.panelFilters } : {}),
-      });
+      }));
       this.applyTeamPanelSizes(built.sizes);
       this.applyTeamMap(built.map);
     };
     if (built.map) this.focusMap().keepMapView(open);
     else open();
-    showToast(t('teamDashboards.opened', { name: dashboard.name }));
+    if (persisted) showToast(t('teamDashboards.opened', { name: dashboard.name }));
+    else this.reportNotSaved();
   }
 
   private updateActiveTabFromTeam(): void {
+    this.adoptStoredTabs();
     const tab = this.activeTab();
     const dashboard = tab?.team && this.team.dashboards?.dashboards.find((d) => d.id === tab.team!.id);
     if (!tab || !dashboard || !this.tabsState) return;
@@ -2577,14 +2802,15 @@ export class PanelLayoutManager implements AppModule {
     // A stored map view wins over the focus fit; the outline still draws.
     if (built.map) this.focusMap().keepMapView(() => restoreActiveScope(built.scope));
     else restoreActiveScope(built.scope);
-    this.applyTabPanelState(built.panelSettings, built.panelOrder, built.bottomSet);
+    const panelsSaved = this.applyTabPanelState(built.panelSettings, built.panelOrder, built.bottomSet);
     this.applyTeamPanelSizes(built.sizes);
     this.applyTeamMap(built.map);
-    this.snapshotActiveTab();
+    const { persisted: layoutSaved } = this.snapshotActiveTab();
     tab.team = { id: dashboard.id, version: dashboard.version };
-    saveTabsState(this.tabsState);
+    const { persisted: tabSaved } = saveTabsState(this.tabsState);
     this.panelTabBar?.refresh();
-    showToast(t('teamDashboards.updated'));
+    if (panelsSaved && layoutSaved && tabSaved) showToast(t('teamDashboards.updated'));
+    else this.reportNotSaved();
   }
 
   private async shareActiveTabWithTeam(): Promise<void> {
@@ -2632,11 +2858,13 @@ export class PanelLayoutManager implements AppModule {
         { name: tab.name, layout, dashboardId: linkedId, baseVersion },
       );
       if (this.team.userId !== userId || this.ctx.isDestroyed) return;
-      // Tab sync can replace the tab objects during the round trip.
+      // Tab sync or another window can replace the tab objects during the round trip.
+      this.adoptStoredTabs();
       const current = this.tabsState?.tabs.find((candidate) => candidate.id === tab.id);
       if (current) current.team = link;
-      if (this.tabsState) saveTabsState(this.tabsState);
-      showToast(t('teamDashboards.shared', { name: tab.name }));
+      const saved = this.tabsState ? saveTabsState(this.tabsState).persisted : true;
+      if (saved) showToast(t('teamDashboards.shared', { name: tab.name }));
+      else this.reportNotSaved();
       await this.team.reload({ fresh: true });
     } catch (err) {
       const kind = teamDashboardErrorKind(err);
@@ -2667,14 +2895,16 @@ export class PanelLayoutManager implements AppModule {
       await removeTeamDashboard(userId, id);
       if (this.team.userId !== userId || this.ctx.isDestroyed) return;
       // Tabs opened from it keep their panels; they are just no longer linked.
+      this.adoptStoredTabs();
       let unlinked = false;
       for (const tab of this.tabsState?.tabs ?? []) {
         if (tab.team?.id !== id) continue;
         delete tab.team;
         unlinked = true;
       }
-      if (unlinked && this.tabsState) saveTabsState(this.tabsState);
-      showToast(t('teamDashboards.stopped', { name: dashboard.name }));
+      const saved = unlinked && this.tabsState ? saveTabsState(this.tabsState).persisted : true;
+      if (saved) showToast(t('teamDashboards.stopped', { name: dashboard.name }));
+      else this.reportNotSaved();
       await this.team.reload({ fresh: true });
     } catch {
       showToast(t('teamDashboards.failed'));
@@ -3196,6 +3426,7 @@ export class PanelLayoutManager implements AppModule {
     if (this.ctx.activeInvestigationOverlayId) {
       this.exitInvestigationOverlay();
     }
+    this.adoptStoredTabs();
     this.snapshotActiveTab();
     const defaults = preset ?? buildNewTabPanels(this.ctx.panelSettings);
     const tab: PanelTab = {
@@ -3219,10 +3450,10 @@ export class PanelLayoutManager implements AppModule {
     const persist = saveTabsState(this.tabsState);
     restoreActiveScope(tab.scope ?? null);
     this.applyTabPanelFilters(tab.panelFilters);
-    this.applyTabPanelState(tab.panelSettings, tab.panelOrder, tab.bottomSet);
+    const panelsStored = this.applyTabPanelState(tab.panelSettings, tab.panelOrder, tab.bottomSet);
     this.panelTabBar?.refresh();
     this.updateTabCapLock();
-    return { tab, persisted: persist.persisted };
+    return { tab, persisted: persist.persisted && panelsStored };
   }
 
   /**
@@ -3236,6 +3467,7 @@ export class PanelLayoutManager implements AppModule {
    * applyTabPanelState re-clamps on switch.
    */
   public healStoredTabSnapshots(): void {
+    this.adoptStoredTabs();
     const state = this.tabsState;
     if (!state || !this.isProTierResolvedOrFallback()) return;
 
@@ -3359,6 +3591,7 @@ export class PanelLayoutManager implements AppModule {
   private applySyncedTabs(next: TabsState, activeChanged: boolean): boolean {
     if (!this.tabsState || this.ctx.isDestroyed) return false;
     if (!storeTabsState(next).persisted) return false;
+    tabsUnsaved = false;
     this.tabsState = next;
     let panelsStored = true;
     if (activeChanged) {
@@ -3434,6 +3667,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private switchToTab(tabId: string): TabsPersistReceipt {
+    this.adoptStoredTabs();
     if (!this.tabsState || tabId === this.tabsState.activeTabId) return { persisted: true };
     const target = this.tabsState.tabs.find((t) => t.id === tabId);
     if (!target) return { persisted: true };
@@ -3441,15 +3675,17 @@ export class PanelLayoutManager implements AppModule {
     if (this.ctx.activeInvestigationOverlayId) {
       this.exitInvestigationOverlay();
     }
+    // Before the snapshot below writes this window's tab over the live keys.
+    this.readLiveLayoutInto(target);
     this.snapshotActiveTab();
     this.tabsState.activeTabId = tabId;
     const persist = saveTabsState(this.tabsState);
 
     restoreActiveScope(target.scope ?? null);
     this.applyTabPanelFilters(target.panelFilters);
-    this.applyTabPanelState(target.panelSettings, target.panelOrder, target.bottomSet);
+    const panelsStored = this.applyTabPanelState(target.panelSettings, target.panelOrder, target.bottomSet);
     this.panelTabBar?.refresh();
-    return persist;
+    return { persisted: persist.persisted && panelsStored };
   }
 
   /**
@@ -3495,11 +3731,12 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
 
-    this.createAndActivateTab(t('dashboardTabs.newTabName'));
-    showToast(t('dashboardTabs.newTabCreated'));
+    if (this.createAndActivateTab(t('dashboardTabs.newTabName')).persisted) showToast(t('dashboardTabs.newTabCreated'));
+    else this.reportNotSaved();
   }
 
   private renameTab(tabId: string, name: string): TabsPersistReceipt {
+    this.adoptStoredTabs();
     if (!this.tabsState) return { persisted: true };
     const tab = this.tabsState.tabs.find((t) => t.id === tabId);
     if (!tab) return { persisted: true };
@@ -3510,6 +3747,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private deleteTab(tabId: string): TabsPersistReceipt {
+    this.adoptStoredTabs();
     if (!this.tabsState || this.tabsState.tabs.length <= 1) return { persisted: true };
     const idx = this.tabsState.tabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return { persisted: true };
@@ -3522,22 +3760,24 @@ export class PanelLayoutManager implements AppModule {
     }
     const [removed] = this.tabsState.tabs.splice(idx, 1);
 
-    let persist: TabsPersistReceipt;
+    let persisted: boolean;
     if (wasActive) {
       const fallback = this.tabsState.tabs[Math.max(0, idx - 1)]!;
+      this.readLiveLayoutInto(fallback);
       this.tabsState.activeTabId = fallback.id;
-      persist = saveTabsState(this.tabsState);
+      const persist = saveTabsState(this.tabsState);
       restoreActiveScope(fallback.scope ?? null);
       this.applyTabPanelFilters(fallback.panelFilters);
-      this.applyTabPanelState(fallback.panelSettings, fallback.panelOrder, fallback.bottomSet);
+      const panelsStored = this.applyTabPanelState(fallback.panelSettings, fallback.panelOrder, fallback.bottomSet);
+      persisted = persist.persisted && panelsStored;
     } else {
-      persist = saveTabsState(this.tabsState);
+      persisted = saveTabsState(this.tabsState).persisted;
     }
     this.panelTabBar?.refresh();
     // Deleting frees a slot: a capped user drops back under the limit.
     this.updateTabCapLock();
-    showToast(t('dashboardTabs.tabDeleted', { name: removed!.name }));
-    return persist;
+    if (persisted) showToast(t('dashboardTabs.tabDeleted', { name: removed!.name }));
+    return { persisted };
   }
 
   /**
@@ -3549,6 +3789,7 @@ export class PanelLayoutManager implements AppModule {
     panelSettings: Record<string, PanelConfig>,
     panelOrder: string[],
     bottomSet: string[],
+    store = true,
   ): boolean {
     this.analystHudOpenEpoch += 1;
     this.analystFloatingHud?.close('control');
@@ -3590,12 +3831,8 @@ export class PanelLayoutManager implements AppModule {
       : next;
 
     this.ctx.panelSettings = capped;
-    // Each write is attempted; the result says whether the next load builds this layout.
-    const stored = [
-      saveToStorage(STORAGE_KEYS.panels, capped),
-      saveToStorage(this.ctx.PANEL_ORDER_KEY, panelOrder),
-      saveToStorage(this.ctx.PANEL_ORDER_KEY + '-bottom-set', bottomSet),
-    ].every(Boolean);
+    // Whether the next load builds this layout.
+    const stored = !store || saveLiveLayout(this.ctx, { panels: capped, order: panelOrder, bottomSet });
 
     this.applyPanelSettings();
     // The tab's own order, not a read-back: a failed write must not leave the old order on screen.
@@ -3802,8 +4039,7 @@ export class PanelLayoutManager implements AppModule {
         }
         return;
       }
-      const effectiveEnabled = config.enabled
-        || (key === INVESTIGATION_WAR_ROOM_PANEL_KEY && Boolean(this.ctx.activeInvestigationOverlayId));
+      const effectiveEnabled = this.isPanelEffectivelyEnabled(key);
       const deferred = this.deferredPanelMounts.get(key);
       const placeholderWasHidden = deferred?.placeholder?.classList.contains('hidden') ?? false;
       let mountedFromDeferred = false;
@@ -3863,6 +4099,14 @@ export class PanelLayoutManager implements AppModule {
    */
   mountLiveNewsIfReady(): void {
     if (this.ctx.panels['live-news']) return;
+    // The deferred mount owns the retries, so a failed download is not dropped here.
+    const deferred = this.deferredPanelMounts.get('live-news');
+    if (deferred) {
+      deferred.failed = false;
+      deferred.retryAttempts = 0;
+      this.mountDeferredPanel('live-news');
+      return;
+    }
     const grid = document.getElementById('panelsGrid');
     if (this.lazyPanelRegistrations.has('live-news') && grid) {
       this.mountLazyPanel('live-news', grid);
@@ -4165,21 +4409,8 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private deferPanelMount(key: string, panel: Panel | null, grid: HTMLElement | null, withShell: boolean): void {
-    const placeholder = withShell && grid
-      ? createDeferredPanelShell(key, this.ctx.panelSettings[key]?.name ?? key, this.getDeferredPanelShellFootprint(key))
-      : null;
-    if (placeholder && grid) {
-      // Match the lock footprint the panel will mount with: a static lock, or
-      // the verdict of the last gating pass.
-      if (this.staticallyLockedPanels.has(key)) {
-        placeholder.classList.add('panel-is-locked');
-      } else if (this.gatingPrincipal !== undefined) {
-        const { reason } = this.gateReasonFor(key, getAuthState(), resolveBillingAwareGateReason(PanelGateReason.FREE_TIER));
-        placeholder.classList.toggle('panel-is-locked', reason !== PanelGateReason.NONE);
-      }
-      applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
-      this.insertByOrder(grid, placeholder, key);
-      this.mobilePanelNav?.applyToNewPanel(placeholder);
+    const placeholder = withShell && grid ? this.insertDeferredPanelShell(key, grid) : null;
+    if (placeholder) {
       // Keep the headlines the boot skeleton was showing on screen until
       // NewsPanel mounts, narrowed to the sources it will show: the category's
       // feeds the visitor has not turned off (as loadNewsCategory filters).
@@ -4205,6 +4436,7 @@ export class PanelLayoutManager implements AppModule {
       retryTimer: null,
       onlineListener: null,
       retryAttempts: 0,
+      failures: 0,
       failed: false,
     };
     this.deferredPanelMounts.set(key, deferred);
@@ -4216,8 +4448,9 @@ export class PanelLayoutManager implements AppModule {
   private observeDeferredPanelShell(key: string, deferred: DeferredPanelMount): void {
     const { placeholder } = deferred;
     if (!placeholder) return;
+    deferred.observer?.disconnect();
     if (deferred.retryTimer !== null) {
-      clearTimeout(deferred.retryTimer);
+      clearInterval(deferred.retryTimer);
       deferred.retryTimer = null;
     }
     if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
@@ -4229,13 +4462,33 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
 
+    // rootMargin grows only the viewport, but the dashboard scrolls inside an
+    // element that clips the shell first; scrollMargin grows that element. It
+    // waits for the first scroll so start-up mounts and requests nothing extra.
+    // 450px, not 900: more panels at once made each load later on a cold cache.
     const rootMargin = this.ctx.isMobile ? '700px 0px' : '900px 0px';
     deferred.observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         this.mountDeferredPanel(key);
       }
-    }, { rootMargin });
+    }, this.loadsAhead ? { rootMargin, scrollMargin: '450px 0px' } : { rootMargin });
     deferred.observer.observe(placeholder);
+  }
+
+  /**
+   * Load shells before they are on screen, from the first dashboard scroll on.
+   * Offline a panel cannot load, so only one on screen needs to say so.
+   */
+  updatePanelLookahead(scrolled = false): void {
+    this.dashboardScrolled ||= scrolled;
+    const ahead = this.dashboardScrolled && navigator.onLine;
+    if (this.loadsAhead === ahead) return;
+    this.loadsAhead = ahead;
+    for (const [key, deferred] of this.deferredPanelMounts) {
+      // No observer means the panel is loading, waiting to retry or given up.
+      if (!deferred.observer) continue;
+      this.observeDeferredPanelShell(key, deferred);
+    }
   }
 
   private getPanelMountGrid(key: string): HTMLElement | null {
@@ -4253,18 +4506,29 @@ export class PanelLayoutManager implements AppModule {
     deferred.onlineListener = null;
   }
 
+  /** On in the settings, or the War Room of an open investigation. */
+  private isPanelEffectivelyEnabled(key: string): boolean {
+    return Boolean(this.ctx.panelSettings[key]?.enabled)
+      || (key === INVESTIGATION_WAR_ROOM_PANEL_KEY && Boolean(this.ctx.activeInvestigationOverlayId));
+  }
+
   private scheduleDeferredPanelRetry(key: string, deferred: DeferredPanelMount): void {
     if (this.ctx.isDestroyed || deferred.mounted || deferred.failed || deferred.retryTimer !== null) return;
-    if (!deferred.placeholder?.parentNode) return;
     if (!deferred.panel && !this.lazyPanelRegistrations.has(key)) return;
+    // A panel turned on after start-up has no shell to show the error or to retry from.
+    if (this.ctx.panelSettings[key]?.enabled) this.ensureDeferredPanelShell(key, deferred);
+    if (!deferred.placeholder?.parentNode) return;
+    // A panel turned off and on again can still have a hidden shell here. A hidden
+    // shell never intersects, so its retries would never run.
+    if (this.isPanelEffectivelyEnabled(key)) deferred.placeholder.classList.remove('hidden');
     if (deferred.retryAttempts >= DEFERRED_PANEL_MAX_RETRY_ATTEMPTS) {
-      // Give up after a bounded number of attempts so a permanently failing
-      // dynamic import (offline, stale chunk) cannot spin a 1s retry loop forever.
-      // The shell stays in place as a quiet fallback, and a one-shot 'online'
-      // listener re-arms the retry budget so a connectivity blip during boot
-      // doesn't strand the skeleton until a manual reload — a genuinely broken
-      // chunk fails its retries again and lands back here.
+      // Stop the 1s retries after a bounded number of attempts, so a permanently
+      // failing dynamic import (offline, stale chunk) cannot spin forever. The
+      // shell shows the panel error with a growing countdown to the next try,
+      // which also covers a connection that returns without an 'online' event.
+      // An 'online' event re-arms the retry budget at once.
       deferred.failed = true;
+      this.renderDeferredPanelFailure(key, deferred);
       this.renderDeferredWarRoomFailureRecovery(key, deferred);
       if (typeof window !== 'undefined') {
         this.clearDeferredOnlineListener(deferred);
@@ -4275,6 +4539,7 @@ export class PanelLayoutManager implements AppModule {
           if (this.deferredPanelMounts.get(key) !== deferred || deferred.mounted || this.ctx.isDestroyed) return;
           deferred.failed = false;
           deferred.retryAttempts = 0;
+          deferred.failures = 0;
           this.observeDeferredPanelShell(key, deferred);
         };
         deferred.onlineListener = onOnline;
@@ -4290,13 +4555,68 @@ export class PanelLayoutManager implements AppModule {
     }, DEFERRED_PANEL_RETRY_DELAY_MS);
   }
 
+  /** Panel.showError(), for a panel whose code never arrived. */
+  private renderDeferredPanelFailure(key: string, deferred: DeferredPanelMount): void {
+    const { placeholder } = deferred;
+    const content = placeholder?.querySelector<HTMLElement>('.panel-content');
+    if (!placeholder || !content) return;
+    let remaining = retryBackoffSeconds(deferred.failures);
+    deferred.failures += 1;
+    const countdown = h('div', { className: 'panel-error-countdown' });
+    const showRemaining = () => { countdown.textContent = `${t('common.retrying')} (${remaining}s)`; };
+    // Headlines carried over from the boot skeleton are worth more than an error.
+    if (content.dataset.shellHeadlines === undefined) {
+      placeholder.removeAttribute('aria-hidden');
+      showRemaining();
+      const state = panelErrorState(t('common.failedToLoad'), countdown);
+      content.replaceChildren(state);
+      this.offerReload(state);
+    }
+    if (deferred.retryTimer !== null) {
+      clearInterval(deferred.retryTimer);
+      deferred.retryTimer = null;
+    }
+    deferred.retryTimer = setInterval(() => {
+      if (this.ctx.isDestroyed) {
+        if (deferred.retryTimer !== null) {
+          clearInterval(deferred.retryTimer);
+          deferred.retryTimer = null;
+        }
+        return;
+      }
+      remaining -= 1;
+      showRemaining();
+      if (remaining > 0) return;
+      deferred.failed = false;
+      deferred.retryAttempts = 0;
+      this.observeDeferredPanelShell(key, deferred);
+    }, 1_000);
+  }
+
+  /**
+   * Older Chromium cannot request a failed file again until the page reloads, and
+   * the automatic reload runs once per build. After that, only the user can
+   * reload, and only while the server answers: offline it would lose the page.
+   */
+  private offerReload(container: HTMLElement): void {
+    if (!isChunkReloadSpent()) return;
+    void serverAnswers().then((answers) => {
+      if (!answers || !container.isConnected || this.ctx.isDestroyed) return;
+      const button = h('button', { type: 'button', className: 'panel-error-reload' }, t('components.settings.reloadNow'));
+      button.addEventListener('click', () => {
+        void reloadIfServerAnswers().then((reloading) => { if (!reloading) button.remove(); });
+      });
+      // A short panel has no room for both.
+      container.querySelector('.panel-error-radar')?.remove();
+      container.append(button);
+    });
+  }
+
   private mountDeferredPanel(key: string): boolean {
     const deferred = this.deferredPanelMounts.get(key);
     if (!deferred || deferred.mounted || deferred.loading || deferred.failed) return false;
     const grid = this.getPanelMountGrid(key);
     if (!grid && !deferred.placeholder?.parentNode) return false;
-
-    markLcpDebug('wm:panel:deferred-mount-start', { panel: key });
 
     deferred.observer?.disconnect();
     deferred.observer = null;
@@ -4306,10 +4626,36 @@ export class PanelLayoutManager implements AppModule {
     }
     this.clearDeferredOnlineListener(deferred);
     const targetGrid = grid ?? (deferred.placeholder!.parentNode as HTMLElement);
+    // Older Chromium never requests a module again once its import failed, so an
+    // import that cannot succeed would cost this panel until the next page load.
+    if (!deferred.panel && browserReportsNoPanelCode()) {
+      deferred.loading = canDownloadPanelCode().then((can) => {
+        if (this.deferredPanelMounts.get(key) !== deferred || deferred.mounted || this.ctx.isDestroyed) return;
+        if (can) return this.loadDeferredPanel(key, deferred, targetGrid);
+        deferred.loading = null;
+        deferred.retryAttempts = DEFERRED_PANEL_MAX_RETRY_ATTEMPTS;
+        this.scheduleDeferredPanelRetry(key, deferred);
+      });
+      return false;
+    }
+    void this.loadDeferredPanel(key, deferred, targetGrid);
+    return true;
+  }
+
+  private loadDeferredPanel(key: string, deferred: DeferredPanelMount, targetGrid: HTMLElement): Promise<void> {
+    markLcpDebug('wm:panel:deferred-mount-start', { panel: key });
     const finish = (panel: Panel | null): void => {
       const current = this.deferredPanelMounts.get(key);
       if (current !== deferred || deferred.mounted) return;
       deferred.loading = null;
+      if (deferred.empty) {
+        // Not a failed download: no error and no retries. mountLiveNewsIfReady() asks again.
+        deferred.empty = false;
+        deferred.failed = true;
+        deferred.placeholder?.remove();
+        deferred.placeholder = null;
+        return;
+      }
       if (!panel || this.ctx.isDestroyed) {
         markLcpDebug('wm:panel:deferred-mount-unavailable', { panel: key });
         this.scheduleDeferredPanelRetry(key, deferred);
@@ -4328,10 +4674,10 @@ export class PanelLayoutManager implements AppModule {
 
     if (deferred.panel) {
       finish(deferred.panel);
-      return true;
+      return Promise.resolve();
     }
     deferred.loading = this.loadRegisteredPanel(key).then(finish, () => finish(null));
-    return true;
+    return deferred.loading;
   }
 
   private mountLazyPanel(key: string, grid: HTMLElement): void {
@@ -4449,8 +4795,9 @@ export class PanelLayoutManager implements AppModule {
       const monitorPanel = new MonitorPanel(this.ctx.monitors);
       monitorPanel.onChanged((monitors) => {
         this.ctx.monitors = monitors;
-        saveToStorage(STORAGE_KEYS.monitors, monitors);
+        const saved = saveToStorage(STORAGE_KEYS.monitors, monitors);
         this.callbacks.updateMonitorResults();
+        return saved;
       });
       return monitorPanel;
     });
@@ -4861,7 +5208,7 @@ export class PanelLayoutManager implements AppModule {
     );
 
     this.lazyPanel('gcc-investments', async () => {
-      const { focusInvestmentOnMap } = await import('@/services/investments-focus');
+      const { focusInvestmentOnMap } = await readChunkModule(import('@/services/investments-focus'), { retries: true });
       return this.importPanel('gcc-investments', () => import('@/components/InvestmentsPanel'), 'InvestmentsPanel', (InvestmentsPanel) =>
         new InvestmentsPanel((inv) => {
           focusInvestmentOnMap(this.ctx.map, this.ctx.mapLayers, inv.lat, inv.lon);
@@ -5213,7 +5560,7 @@ export class PanelLayoutManager implements AppModule {
     mcpBlock.addEventListener('click', () => {
       void import('@/components/McpConnectModal').then((m) => m.openMcpConnectModal({
         onComplete: (spec) => this.addMcpPanel(spec),
-      })).catch((err) => console.error('[mcp-connect] failed to lazy-load McpConnectModal', err));
+      })).catch(reportOpenFailure('mcp-connect'));
     });
     panelsGrid.appendChild(mcpBlock);
 
@@ -5508,7 +5855,7 @@ export class PanelLayoutManager implements AppModule {
   async addCustomWidget(spec: CustomWidgetSpec): Promise<void> {
     await saveWidget(spec);
     this.ctx.panelSettings[spec.id] = { name: spec.title, enabled: true, priority: 3 };
-    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+    if (!saveLivePanels(this.ctx, this.ctx.panelSettings)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
     void this.importPanel(
       spec.id,
       () => import('@/components/CustomWidgetPanel'),
@@ -5520,9 +5867,10 @@ export class PanelLayoutManager implements AppModule {
   }
 
   addMcpPanel(spec: McpPanelSpec): void {
-    saveMcpPanel(spec);
+    const specSaved = saveMcpPanel(spec);
     this.ctx.panelSettings[spec.id] = { name: spec.title, enabled: true, priority: 3 };
-    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+    const panelsSaved = saveLivePanels(this.ctx, this.ctx.panelSettings);
+    if (!specSaved || !panelsSaved) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
     void this.importPanel(
       spec.id,
       () => import('@/components/McpDataPanel'),
@@ -5612,9 +5960,17 @@ export class PanelLayoutManager implements AppModule {
     const allOrder = this.livePanelOrder();
     if (!allOrder) return { persisted: false };
     this.resolvedPanelOrder = allOrder;
-    const orderPersisted = saveToStorage(this.ctx.PANEL_ORDER_KEY, allOrder);
-    const bottomPersisted = saveToStorage(this.ctx.PANEL_ORDER_KEY + '-bottom-set', Array.from(this.bottomSetMemory));
-    return { persisted: orderPersisted && bottomPersisted };
+    return { persisted: saveLiveLayout(this.ctx, { order: allOrder, bottomSet: Array.from(this.bottomSetMemory) }) };
+  }
+
+  /** Saves the order after a visitor moved a panel, and says so when the browser refuses. */
+  private savePanelMove(): void {
+    if (!this.savePanelOrder().persisted) this.reportNotSaved();
+  }
+
+  /** Leaves an Undo that is already on screen in place. */
+  private reportNotSaved(): void {
+    showToast(t('dashboardTabs.newTabPanelsNotSaved'), undefined, undefined, true);
   }
 
   private buildUnifiedOrder(sidebarIds: string[], bottomIds: string[]): string[] {
@@ -5833,13 +6189,19 @@ export class PanelLayoutManager implements AppModule {
     exportName: K,
     createPanel: (PanelClass: PanelExport<M, K>, module: M) => ImportedPanel<M, K> | null,
   ): Promise<ImportedPanel<M, K> | null> {
-    return readChunkModule(importer()).then((module) => {
+    // Only a panel with a deferred shell, or one that gets a shell when it fails,
+    // retries. A widget or MCP panel is added once.
+    const deferred = this.deferredPanelMounts.get(key);
+    const retries = Boolean(deferred && (deferred.placeholder || this.ctx.panelSettings[key]?.enabled));
+    return readChunkModule(importer(), { retries }).then((module) => {
       const PanelClass = module[exportName];
       if (typeof PanelClass !== 'function') {
         console.error(`[panel] ${exportName} export unavailable for "${key}"`);
         return null;
       }
-      return createPanel(PanelClass as PanelExport<M, K>, module);
+      const panel = createPanel(PanelClass as PanelExport<M, K>, module);
+      if (!panel && deferred) deferred.empty = true;
+      return panel;
     }, (err) => {
       console.error(`[panel] failed to lazy-load "${key}"`, err);
       return null;
@@ -5926,7 +6288,11 @@ export class PanelLayoutManager implements AppModule {
     const registration = this.lazyPanelRegistrations.get(key);
     if (!registration) return null;
     if (!registration.loading) {
-      registration.loading = registration.load()
+      const restoredStyles = restoreFailedStylesheets();
+      registration.loading = (restoredStyles
+        // The connection can drop during the wait.
+        ? restoredStyles.then(canDownloadPanelCode).then((can) => (can ? registration.load() : null))
+        : registration.load())
         .then((panel) => {
           if (panel) {
             this.lazyPanelRegistrations.delete(key);
@@ -5970,7 +6336,9 @@ export class PanelLayoutManager implements AppModule {
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
       if (el.classList.contains('analyst-panel-docked')) return;
-      const target = e.target as HTMLElement;
+      // A script can dispatch on a Text node, which has no closest().
+      const target = e.target instanceof Element ? e.target : (e.target instanceof Node ? e.target.parentElement : null);
+      if (!target) return;
       if (el.dataset.resizing === 'true') return;
       if (
         target.classList?.contains('panel-resize-handle') ||
@@ -6294,7 +6662,7 @@ export class PanelLayoutManager implements AppModule {
           } else {
             this.bottomSetMemory.delete(key);
           }
-          this.savePanelOrder();
+          this.savePanelMove();
           trackLayoutCustomized('panel-reorder');
         }
       }
@@ -6354,7 +6722,7 @@ export class PanelLayoutManager implements AppModule {
             bottomSet: this.bottomSetMemory,
           });
           if (moved) {
-            this.savePanelOrder();
+            this.savePanelMove();
             trackLayoutCustomized('panel-reorder');
           }
           moveBtn.focus();
@@ -6372,7 +6740,7 @@ export class PanelLayoutManager implements AppModule {
         if (!(sibling instanceof HTMLElement) || !sibling.classList.contains('panel')) return;
         if (back) parent.insertBefore(el, sibling);
         else parent.insertBefore(el, sibling.nextElementSibling);
-        this.savePanelOrder();
+        this.savePanelMove();
         trackLayoutCustomized('panel-reorder');
         // The button travels with the panel; keep focus on it so repeated
         // presses keep moving the same panel.

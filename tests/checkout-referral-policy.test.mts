@@ -122,7 +122,6 @@ const stubSources: Record<string, string> = {
   `,
   './analytics': `
     export const trackCheckoutHandoff = () => {};
-    export const isAnalyticsHeldForAccountRestore = () => false;
     export const trackCheckoutStart = () => {};
     export const trackCheckoutUnavailable = () => {};
     export const trackCheckoutEntitlementTimeout = () => {};
@@ -164,7 +163,7 @@ const stubSources: Record<string, string> = {
   // assertion below vacuous.
   './referral-capture': `
     export const loadActiveReferral = () => globalThis.__referralPolicyHarness.storedReferral;
-    export { isAffiliateCode } from './src/services/referral-capture.ts';
+    export { isAffiliateCode, clearReferralOnAttribution } from './src/services/referral-capture.ts';
   `,
   './checkout-duplicate-dialog': `
     export const showDuplicateSubscriptionDialog = () => {};

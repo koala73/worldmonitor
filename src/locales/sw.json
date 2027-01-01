@@ -378,7 +378,7 @@
       "unavailable": "Kumbukumbu la habari za mitaala zilizopita haipatikani kwa sasa.",
       "retry": "Jaribu tena",
       "empty": "Hakuna matukio ya habari za mitaala yaliyohifadhiwa yanayolingana na nchi hii na kikoa katika dirisha la siku 180.",
-      "partial": "Kغطية ya hifadhidata haijafuzu kabisa kwa utaftaji huu; rekodi inayopatikana inabaki kuonekana.",
+      "partial": "Utafutaji huu unashughulikia sehemu tu ya kumbukumbu; rekodi zinazopatikana bado zinaonekana.",
       "domainFilterLabel": "Chuja habari za mitaala zilizopita kwa kikoa",
       "domains": {
         "all": "Zote",
@@ -709,6 +709,9 @@
       "recent": "Utafutaji wa Hivi Karibuni",
       "empty": "Tafuta data au endesha amri",
       "noResults": "Hakuna matokeo",
+      "historyUnavailable": "Historia ya vichwa vya habari haipatikani. Matokeo mengine bado yanaonyeshwa.",
+      "historyLimited": "Historia ya vichwa vya habari inaonyesha saa {{hours}} zilizopita pekee.",
+      "noPartialMatches": "Hakuna matokeo yanayolingana kati ya yale yanayopatikana",
       "resultAnnouncement_one": "{{count}} tokeo la {{query}}",
       "resultAnnouncement_other": "{{count}} matokeo ya {{query}}",
       "commands": "Amri",
@@ -1111,7 +1114,8 @@
       "flowVsNormal": "~mapipa milioni {{current}}/siku ({{pct}}% ya kawaida ya mapipa milioni {{baseline}}/siku)",
       "coverageTransits": "mapito {{date}}",
       "coverageFlow": "mtiririko {{date}}",
-      "coverageStatus": "hali {{date}}"
+      "coverageStatus": "hali {{date}}",
+      "noAisCoverage": "Hakuna kufuatilia AIS"
     },
     "tradePolicy": {
       "overview": "Muhtasari",
@@ -2187,7 +2191,7 @@
         "hoursAgo": "Saa {{count}} zilizopita",
         "daysAgo": "Siku {{count}} zilizopita"
       },
-      "breakingAlertsNotSaved": "Haikuweza kuhifadhi. Ruhusu data ya tovuti kwa tovuti hii au futa baadhi ya data ili kupata nafasi kwenye kivinjari, kisha jaribu tena."
+      "breakingAlertsNotSaved": "Haikuweza kuhifadhi. Ruhusu data ya tovuti kwa tovuti hii au ongeza nafasi ya hifadhi kwenye kivinjari, kisha jaribu tena."
     },
     "countryTimeline": {
       "now": "sasa",
@@ -2608,7 +2612,10 @@
       "showMap": "Onyesha Ramani",
       "hideMap": "Ficha Ramani",
       "clearTrails": "Njia wazi",
-      "locate": "Onyesha mahali nilipo"
+      "locate": "Onyesha mahali nilipo",
+      "aisNotice": "Nafasi za meli zinaweza kuwa hazijakamilika au zimechelewa. Usitumie kwa urambazaji, usalama au kufuata sheria.",
+      "aisNoCoverage": "Hakuna kufuatilia AIS: {{names}}",
+      "aisCredits": "Data ya meli:"
     },
     "mapLocate": {
       "locating": "Inatafuta mahali…",
@@ -4792,6 +4799,8 @@
   "common": {
     "loading": "Inapakia...",
     "error": "Hitilafu",
+    "openFailed": "Imeshindwa kufungua. Angalia muunganisho wako na ujaribu tena.",
+    "openFailedOther": "Imeshindwa kufungua.",
     "noData": "Hakuna data inayopatikana",
     "noDataAvailable": "Hakuna data inayopatikana",
     "retrying": "Inajaribu tena...",
@@ -4846,6 +4855,11 @@
     "refresh": "Onyesha upya",
     "all": "Wote",
     "dismiss": "Funga"
+  },
+  "telegramReconnect": {
+    "label": "Arifa za Telegram",
+    "message": "Arifa za Telegram zimesimamishwa. Thibitisha mazungumzo yako katika mipangilio ya arifa.",
+    "action": "Unganisha Telegram tena"
   },
   "connectivity": {
     "offlineCached": "Nje ya mtandao — inaonyesha data iliyohifadhiwa kutoka kwa {{freshness}}.",
@@ -4925,8 +4939,8 @@
     "features": {
       "orefSirens1": "Arifa za wakati halisi za kombora na roketi za Israeli",
       "orefSirens2": "Ramani ya eneo la king'ora na uainishaji wa vitisho",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Akaunti teule za habari kwenye X",
+      "xIntel2": "Machapisho mapya na viungo vya kudumu kupitia API",
       "ukraineSirens1": "Onyo za shambulio la hewa za kila oblast za Ukraine wakati halisi",
       "ukraineSirens2": "Mtiririko wa Kyiv wenye kutambua DST na wanafu wa kuzeeka na juu iliyoganda"
     }
@@ -4994,7 +5008,7 @@
     "newTabOptionsHint": "Vichupo ulivyonavyo tayari havibadiliki.",
     "useThisTabPanels": "Tumia paneli za kichupo hiki",
     "useDefaultPanels": "Tumia paneli chaguo-msingi",
-    "newTabPanelsNotSaved": "Haikuweza kuhifadhi. Kivinjari hiki kinazuia uhifadhi wa tovuti.",
+    "newTabPanelsNotSaved": "Haikuweza kuhifadhi. Ruhusu data ya tovuti kwa tovuti hii au ongeza nafasi ya hifadhi kwenye kivinjari, kisha jaribu tena.",
     "team": "Timu",
     "teamDashboards": "Dashboards za timu"
   },
@@ -5483,7 +5497,7 @@
     "cancel": "Ghairi",
     "saved": "Kichupo hiki kinalenga {{countries}}.",
     "cleared": "Lengo limefutwa. Kichupo hiki kinaonyesha ulimwengu mzima.",
-    "notSaved": "Haiwezi kuhifadhi. Kivinjari chako kinazuia hifadhi ya tovuti.",
+    "notSaved": "Haikuweza kuhifadhi. Ruhusu data ya tovuti kwa tovuti hii au ongeza nafasi ya hifadhi kwenye kivinjari, kisha jaribu tena.",
     "plusNeighbours_one": "+ {{count}} jirani",
     "plusNeighbours_other": "+ {{count}} jirani",
     "filter": {
@@ -6297,5 +6311,10 @@
       "loadFailed": "Imeshindwa kupakia",
       "saveFailed": "Haiwezi kufanya hivyo. Jaribu tena."
     }
+  },
+  "emailReconnect": {
+    "label": "Arifa za barua pepe",
+    "message": "Arifa za barua pepe zimesimamishwa. Unganisha barua pepe ya akaunti yako katika mipangilio ya arifa.",
+    "action": "Unganisha tena barua pepe"
   }
 }

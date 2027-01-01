@@ -13,6 +13,7 @@
     "wrangler": "4.150.0"
   },
   "overrides": {
-    "undici": "7.30.1"
+    "undici": "7.30.5",
+    "ws": "8.23.4"
   }
 }

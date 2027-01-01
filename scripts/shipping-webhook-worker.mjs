@@ -238,8 +238,9 @@ export function occurrenceStateField(eventId) {
 }
 
 /** First match wins. */
+// AIS congestion is not a score input (#13158), so a context-only reading is
+// never named as the signal behind the score.
 export const REASON_RULES = Object.freeze([
-  { reason: 'ais_congestion_spike', matches: (cp) => Number(cp.aisDisruptions) > 0 },
   { reason: 'navigational_warning', matches: (cp) => Number(cp.activeWarnings) > 0 },
   {
     reason: 'transit_drop',
@@ -255,11 +256,20 @@ export function reasonFor(chokepoint) {
 }
 
 /**
- * The most each score input adds to disruptionScore: warningComponent and
- * aisComponent in server/worldmonitor/supply-chain/v1/_scoring.mjs, and the
- * transit anomaly bonus in get-chokepoint-status.ts. Pinned by a test.
+ * The most each score input adds to disruptionScore: warningComponent in
+ * server/worldmonitor/supply-chain/v1/_scoring.mjs and the transit anomaly
+ * bonus in get-chokepoint-status.ts. Pinned by a test. AIS congestion is not a
+ * score input (#13158); a stored `ais` source from before that adds 0.
  */
-export const SCORE_SOURCE_MAX_POINTS = Object.freeze({ navigationalWarnings: 15, ais: 15, transit: 10 });
+export const SCORE_SOURCE_MAX_POINTS = Object.freeze({ navigationalWarnings: 15, transit: 10 });
+
+/**
+ * The most the live signals can add above the standing threat level. A
+ * minLiveSignal above it could never fire: registration still accepts up to
+ * MIN_LIVE_SIGNAL_MAX (40), which assumed AIS congestion scored, so a stored
+ * floor above this acts as this until #13158 brings that input back.
+ */
+export const MAX_LIVE_SIGNAL_POINTS = Object.values(SCORE_SOURCE_MAX_POINTS).reduce((sum, points) => sum + points, 0);
 
 /**
  * THREAT_LEVEL in _scoring.mjs keyed by the warRiskTier the feed carries; the
@@ -292,7 +302,6 @@ export function countryStateField(countryCode) {
 export function scoreSources(chokepoint) {
   return {
     navigationalWarnings: chokepoint.navigationalWarningsAvailable === true,
-    ais: chokepoint.aisSnapshotAvailable === true,
     transit: chokepoint.transitSummary?.dataAvailable === true,
   };
 }
@@ -302,7 +311,8 @@ export function scoreSources(chokepoint) {
  * records the score sources it saw. disarmed --(score < threshold)--> armed,
  * unless the sources present at delivery but missing now could add back
  * enough points to reach the threshold: the drop may then be the outage, not
- * the disruption ending. Missing state is armed.
+ * the disruption ending. A source that comes back after the delivery counts
+ * as present from then on. Missing state is armed.
  * A crossing keeps its `pending` delivery id and triggeredAt until it is
  * delivered or re-armed, so a retry is the same event to the receiver.
  *
@@ -331,7 +341,9 @@ export function nextChokepointState(previous, score, threshold, sources = {}, { 
   const state = { armed: armed || subsided, lastScore: score };
   if (minLive > 0 && Number.isFinite(live)) state.lastLive = live;
   if (previous?.lastDeliveredAt) state.lastDeliveredAt = previous.lastDeliveredAt;
-  if (!state.armed && previous?.sources) state.sources = previous.sources;
+  if (!state.armed && previous?.sources) {
+    state.sources = Object.fromEntries(Object.entries(previous.sources).map(([name, seen]) => [name, seen || sources[name] === true]));
+  }
   if (fire && previous?.pending) state.pending = previous.pending;
   return { fire, state };
 }
@@ -909,7 +921,9 @@ export function nextCapState(previous, now) {
 }
 
 function planChokepointRecord({ record, previous, next, byId, now, triggeredAt, scoresFetchedAt, makeId, deliveries }) {
-  const minLive = Number.isFinite(record.minLiveSignal) && record.minLiveSignal > 0 ? record.minLiveSignal : 0;
+  const minLive = Number.isFinite(record.minLiveSignal) && record.minLiveSignal > 0
+    ? Math.min(record.minLiveSignal, MAX_LIVE_SIGNAL_POINTS)
+    : 0;
   for (const chokepointId of new Set(record.chokepointIds)) {
     const chokepoint = byId.get(chokepointId);
     if (!chokepoint) continue;

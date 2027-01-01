@@ -87,6 +87,16 @@ describe('validateEmail', () => {
     assert.ok(result.reason.includes('does not accept mail'));
   });
 
+  it('sends a User-Agent on the MX lookup', async () => {
+    let lookupHeaders;
+    globalThis.fetch = async (_url, init) => {
+      lookupHeaders = new Headers(init?.headers);
+      return { ok: true, json: async () => ({ Answer: [{ type: 15, data: '10 mx.example-mail.net.' }] }) };
+    };
+    await validateEmail('user@user-agent-check-domain.com');
+    assert.ok(lookupHeaders?.get('user-agent'), 'MX lookup must send a User-Agent');
+  });
+
   it('rejects a domain whose only MX is the RFC 7505 null MX', async () => {
     // example.com publishes "0 ." — the domain declares it accepts no mail.
     // Use a non-reserved name so the DNS path, not the reserved list, decides.

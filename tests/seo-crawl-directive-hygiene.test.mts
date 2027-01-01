@@ -180,7 +180,7 @@ describe('SEO crawl-directive hygiene (#7380)', () => {
     assert.equal(res.headers.get('cache-control'), 'private, no-store');
   });
 
-  it('leaves human traffic with referral params untouched for client capture', () => {
+  it('keeps referral params on human dashboard traffic for client capture', () => {
     const res = middleware(
       new Request('https://finance.worldmonitor.app/dashboard?ref=partner123', {
         headers: {
@@ -189,7 +189,11 @@ describe('SEO crawl-directive hygiene (#7380)', () => {
         },
       }),
     );
-    assert.equal(res, undefined);
+    assert.ok(res instanceof Response);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('location'), null);
+    assert.equal(res.headers.get('x-middleware-rewrite'), 'https://finance.worldmonitor.app/api/dashboard-shell');
+    assert.equal(res.headers.get('x-middleware-request-x-wm-dashboard-search'), '?ref=partner123');
   });
 
   it('passes AI crawlers through to the canonical variant dashboard', () => {

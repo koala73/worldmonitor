@@ -450,6 +450,46 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     ]);
   });
 
+  test("first-day starts survive admission rotation and attempts count accounts independently", async () => {
+    const t = convexTest(schema, modules);
+    const start = READOUT_NOW - 2 * DAY_MS;
+    const admit = (userId: string) => t.mutation(internal.payments.checkout.admitCheckout, { userId });
+    vi.setSystemTime(start - 100);
+    await admit("outside");
+    vi.setSystemTime(start);
+    await admit("rotated");
+    await admit("rotated");
+    await admit("cancelled");
+    vi.setSystemTime(start + DAY_MS);
+    await admit("boundary");
+    await admit("rotated");
+    vi.setSystemTime(READOUT_NOW);
+    await t.run(async ctx => {
+      for (const [userId, status, offset] of [
+        ["outside", "failed", -1], ["boundary", "failed", DAY_MS], ["rotated", "failed", 0],
+        ["cancelled", "cancelled", 0], ["pending", "processing", 1], ["action", "requires_customer_action", DAY_MS - 1],
+        ["reversal", "dispute_opened", 0],
+      ] as const) {
+        await ctx.db.insert("users", { userId, firstSeenAt: start, lastSeenAt: start, clerkCreatedAt: start });
+        await ctx.db.insert("lifecycleEnrollments", {
+          userId, cohort: userId === "cancelled" ? "holdout" : "treatment", enrolledAt: start,
+        });
+        const event = {
+          userId, type: "charge" as const, dodoPaymentId: userId, currency: "USD", amount: 4200,
+          occurredAt: start + offset, status, rawPayload: {},
+        };
+        await ctx.db.insert("paymentEvents", event);
+        if (userId === "rotated") await ctx.db.insert("paymentEvents", event);
+        if (userId === "reversal") {
+          await ctx.db.insert("paymentEvents", { ...event, type: "refund", status: "succeeded" });
+        }
+      }
+    });
+    const result = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
+    expect(result.treatment.firstDay[3]).toMatchObject({ mature: 6, initiated: 1, checkout: 0, attempted: 3, paid: 0 });
+    expect(result.holdout.firstDay[3]).toMatchObject({ mature: 1, initiated: 1, checkout: 0, attempted: 1, paid: 0 });
+  });
+
   test("first-day receipts use mature signups, first checkout and first charge across pages", async () => {
     const t = convexTest(schema, modules);
     const start = READOUT_NOW - 2 * DAY_MS;
@@ -493,11 +533,22 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     });
     const result = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
     expect(result.treatment.firstDay[3]).toMatchObject({
-      mature: 4, checkout: 4, shownBeforeCheckout: 3, paid: 3, monthly: 2,
+      mature: 4, checkout: 4, shownBeforeCheckout: 3, attempted: 3, paid: 3, monthly: 2,
+      allPlansMinor: { USD: 8000 }, allPlansAmountUnknown: 0,
       monthlyMinor: { USD: 4000 }, amountUnknown: 0,
     });
     expect(result.holdout.firstDay[3]).toMatchObject({
-      mature: 1, paid: 1, monthly: 1, amountUnknown: 1, monthlyMinor: {},
+      mature: 1, attempted: 1, paid: 1, monthly: 1, amountUnknown: 1, monthlyMinor: {},
+      allPlansAmountUnknown: 1, allPlansMinor: {},
+    });
+    await t.run(async ctx => {
+      const annual = await ctx.db.query("paymentEvents").withIndex("by_dodoPaymentId", q =>
+        q.eq("dodoPaymentId", "annual")).unique();
+      await ctx.db.patch(annual!._id, { rawPayload: { currency: "USD" } });
+    });
+    const updated = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
+    expect(updated.treatment.firstDay[3]).toMatchObject({
+      allPlansAmountUnknown: 1, amountUnknown: 0, monthlyMinor: { USD: 4000 },
     });
   });
 
@@ -541,7 +592,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     const { treatment, firstDayUnavailable } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
     expect(firstDayUnavailable).toBe(false);
     expect(treatment.enrolled).toBe(1);
-    expect(treatment.firstDay[3]).toMatchObject({ mature: 0, checkout: 0, paid: 0, signupUnknown: 0 });
+    expect(treatment.firstDay[3]).toMatchObject({ mature: 0, initiated: 0, checkout: 0, attempted: 0, paid: 0, signupUnknown: 0 });
   });
 
   test("a delayed Clerk event dates signup before checkout and unknown signup times stay excluded", async () => {

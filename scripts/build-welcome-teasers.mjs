@@ -234,8 +234,7 @@ function comment(snapshotPath, capturedAt) {
   );
 }
 
-export async function renderWelcomeTeasers({ rootDir = REPO_ROOT } = {}) {
-  const snapshotPath = resolveLatestLivePulseSnapshotPath(rootDir);
+export async function renderWelcomeTeasers({ rootDir = REPO_ROOT, snapshotPath = resolveLatestLivePulseSnapshotPath(rootDir) } = {}) {
   const snapshot = JSON.parse(readFileSync(join(rootDir, snapshotPath), 'utf8'));
   const teasers = buildWelcomeTeasers(snapshot, snapshotPath);
   return `${JSON.stringify({ _comment: comment(snapshotPath, snapshot.capturedAt), ...teasers }, null, 2)}\n`;

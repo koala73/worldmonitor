@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39.99 / 月\t",
-    "priceAnnual": "$359.99 / 年\t",
-    "annualSavingsNote": "节省 3 个月\t"
+    "priceAnnual": "${{price}} / 年\t"
   },
   "proShowcase": {
     "proTier": "PRO 等级",
@@ -240,6 +239,16 @@
     "ogDescription": "提问、订阅、集成。WM Analyst 聊天（按你的节奏提供每日、两次每日或每周的AI摘要）、自定义widget构建器，以及MCP for Claude/GPT——一个账户统一使用所有实时服务。"
   },
   "pricing": {
+    "review": {
+      "title": "确认您的方案",
+      "compare": "比较方案",
+      "unavailable": "此方案或计费周期不可用。请选择方案以继续。",
+      "billing": "计费周期",
+      "included": "包含的功能",
+      "continue": "继续结账",
+      "total": "付款前请核对税费、折扣和最终总额。",
+      "renewal": "订阅将自动续订。"
+    },
     "suffixForever": "永久",
     "suffixTailored": "为您量身定制",
     "suffixPerMonth": "/月",
@@ -250,7 +259,9 @@
     "headerSubtitle": "从实时监控到完整的情报基础设施。选择适合您任务的层级。",
     "billingMonthly": "月度",
     "billingAnnual": "年度",
-    "saveAnnual": "节省 25%",
+    "copyPlanLink": "复制套餐链接",
+    "linkCopied": "链接已复制",
+    "saveAnnual": "节省 {{percent}}%",
     "mostPopular": "最受欢迎",
     "promoCodeNote": "有促销代码？在结账时输入。",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "为构建者与AI代理",
       "title": "我如何从自己的堆栈在 World Monitor 上构建？",
-      "sub": "地图上的所有内容都可通过 API 访问。通过 MCP 将其接入 Claude，使用 {{mcpTools}} 个实时工具，从任何地方调用 REST 端点，或为 Python、Ruby、Go 或 JavaScript 安装原生客户端——你的代码可用实时数据而非训练数据进行研究。免费账户每天最多可进行 5 次缓存数据 MCP 调用。Pro 提高该上限并解锁实时数据工具，售价 ${{proMonthlyPrice}}/月起。",
+      "sub": "将 Claude 连接到 {{mcpTools}} 个 MCP 工具。个人研究请选择 Pro，为客户或雇主工作请选择 Pro Business。免费账户每天最多可进行 5 次缓存数据 MCP 调用。Pro 提高该上限并解锁实时数据工具，售价 ${{proMonthlyPrice}}/月起。",
       "b1": "{{mcpTools}} 个 MCP 工具 — 风险评分、咽喉点、冲突、市场、情报简报",
       "b2": "文档化REST API——一份OpenAPI 3.1规范，一个密钥",
       "b3": "npm、PyPI、RubyGems和Go上的官方SDK——零依赖、MCP优先",
@@ -579,7 +590,7 @@
       "termQuery": "我们本周的红海风险敞口在恶化吗？",
       "termAnswer": "周环比运输计数下降；战争风险等级提升；过去48小时内两处密度异常。",
       "termDocs": "查看完整工具参考→",
-      "promise": "一个密钥。MCP工具。完整的REST API。语言原生客户端。",
+      "promise": "从 API Starter 套餐起，用户可获取用于 REST 和 SDK 调用的 API 密钥。",
       "resources": {
         "title": "选择入口点",
         "briefing": "代理简报",
@@ -607,7 +618,6 @@
       "proF4": "Claude、ChatGPT 与 AI 客户端 MCP 访问（每日 50 次实时调用）+ 2 个桌面密钥",
       "proF5": "自定义小部件构建器，用于您自己的面板",
       "cta": "查看计划和定价",
-      "note": "起价 $39.99/月 · 按年计费可免费享受 3 个月",
       "disclaimer": "World Monitor 仅供参考，不构成财务、投资、法律、安保或安全建议。请核实您所看到的内容，并在作出错误可能导致损失或伤害的决定之前，咨询具备相应资质的专业人士。"
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "我们监测的信息源"
+  },
+  "heroPreview": {
+    "tablistLabel": "预览情报领域",
+    "tabAll": "全部信号",
+    "tabMarkets": "市场与经济",
+    "tabGeo": "地缘政治",
+    "tabCyber": "网络与基础设施",
+    "analystTag": "分析师对话",
+    "digestsTag": "情报简报与警报",
+    "mapBadge": "世界",
+    "mapAriaLabel": "跨越股票、宏观、地缘政治和网络基础设施的全球多领域信号地图",
+    "legendMacro": "经济",
+    "legendGeo": "地缘政治",
+    "legendCyber": "网络安全",
+    "allPrompt": "利率和亚洲供应链如何对半导体定价？",
+    "allTag": "跨领域",
+    "allVerdictLabel": "建设性",
+    "allVerdict": "降息支撑半导体；亚太海运风险保持稳定",
+    "marketsPrompt": "随着利率下降，哪些全球股票上升空间最大？",
+    "marketsTag": "股票与利率",
+    "marketsVerdictLabel": "看涨",
+    "marketsVerdict": "美欧科技公司领跑盈利预期上调，10年期收益率下降11个基点",
+    "geoPrompt": "本周海运和边界风险如何变化？",
+    "geoTag": "海运与风险",
+    "geoVerdictLabel": "监控",
+    "geoVerdict": "红海绕航保持稳定；南海巡航增加12%",
+    "cyberPrompt": "是否存在针对欧盟能源或云基础设施的关键威胁？",
+    "cyberTag": "网络与海底光缆",
+    "cyberVerdictLabel": "警告",
+    "cyberVerdict": "2个活跃ICS补丁被标记；海底光缆路由正常",
+    "kpiSemis": "半导体",
+    "kpiYield": "10年期美债收益率",
+    "kpiCorridor": "供应走廊",
+    "kpiTechUpside": "分析师看涨空间",
+    "kpiUsCpi": "美国通胀率",
+    "kpiMarketBreadth": "市场广度",
+    "kpiRedSea": "红海过境",
+    "kpiIncidents": "走廊事件",
+    "kpiTaiwanRisk": "台湾风险",
+    "kpiCriticalCves": "关键CVE",
+    "kpiSubseaCables": "海底光缆",
+    "kpiCloudUptime": "欧盟电网状态",
+    "sourced": "来源",
+    "briefBadge": "07:00 简报",
+    "briefTitle": "按您的监控列表排序",
+    "briefDaily": "每日",
+    "briefMarkets": "半导体领涨，CPI下降；NVDA目标价上调",
+    "briefMacro": "欧洲央行维持利率；掉期曲线定价六月降息",
+    "briefCyber": "欧盟能源电网关键ICS警告",
+    "customWidgets": "自定义面板",
+    "oneApiKey": "单一密钥"
   }
 }

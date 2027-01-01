@@ -14,8 +14,9 @@ import { selectPlanChangeCandidate } from "../payments/billing";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
-const { previewChangePlan, changePlan, retrieve, listPayments } = vi.hoisted(() => ({
+const { previewChangePlan, changePlan, retrieve, listPayments, retrievePayment } = vi.hoisted(() => ({
   listPayments: vi.fn(),
+  retrievePayment: vi.fn(),
   previewChangePlan: vi.fn(),
   changePlan: vi.fn(),
   retrieve: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock("dodopayments", async (importOriginal) => ({
   ...await importOriginal<typeof import("dodopayments")>(),
   DodoPayments: class {
     subscriptions = { previewChangePlan, changePlan, retrieve };
-    payments = { list: listPayments };
+    payments = { list: listPayments, retrieve: retrievePayment };
   },
 }));
 
@@ -218,6 +219,10 @@ describe("switch action", () => {
 
   test("a yearly Pro is quoted for API Starter Annual", async () => {
     const t = await setup({ planKey: "pro_annual", dodoProductId: product("pro_annual") });
+    // A yearly source also reads what the running period was sold for: here, full price.
+    retrieve.mockResolvedValue({ product_id: product("pro_annual"), previous_billing_date: "2026-11-20T10:00:00Z" });
+    listPayments.mockResolvedValue({ items: [{ payment_id: "pay_year", created_at: "2026-11-20T10:00:00Z" }] });
+    retrievePayment.mockResolvedValue({ payment_id: "pay_year", discount_id: null });
     previewChangePlan.mockResolvedValue({
       immediate_charge: { summary: { total_amount: 70000, currency: "USD" } },
       new_plan: { recurring_pre_tax_amount: 89999, currency: "USD", next_billing_date: "2027-11-27T10:00:00Z" },

@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { publishUcdpRpc } from '../scripts/shared/ucdp-rpc.cjs';
 import { discoverVersion as discoverStandaloneUcdpVersion } from '../scripts/seed-ucdp-events.mjs';
 import {
   UCDP_BOOTSTRAP_KEY,
@@ -27,6 +29,23 @@ const EXPECTED_PRESERVED_UCDP_KEYS = [
 const src = readFileSync('scripts/ais-relay.cjs', 'utf8');
 const standaloneSrc = readFileSync('scripts/seed-ucdp-events.mjs', 'utf8');
 const UCDP_REDIS_KEY = 'conflict:ucdp-events:v1';
+const RPC_KEY = 'conflict:ucdp-events-rpc:v1';
+const RPC_META = 'seed-meta:conflict:ucdp-events-rpc';
+
+function assertProjection({ _seed, data }, stored) {
+  assert.equal(_seed.state, 'OK');
+  assert.equal(_seed.recordCount, data.events.length);
+  assert.match(_seed.groupId, /^[0-9a-f-]{36}$/);
+  assert.equal('groupId' in data, false);
+  assert.equal(stored[RPC_KEY].ttl, 86400);
+  assert.equal(stored[RPC_META].ttl, 604800);
+  assert.deepEqual(stored[RPC_META].value, {
+    groupId: _seed.groupId, fetchedAt: data.fetchedAt, recordCount: data.events.length,
+  });
+  assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(stored[RPC_KEY].value, 'base64'))), {
+    groupId: _seed.groupId, events: data.events, candidateVersion: data.candidateVersion ?? '',
+  });
+}
 const EXPECTED_UCDP_WRITER_PATHS = [
   'scripts/ais-relay.cjs',
   'scripts/seed-ucdp-events.mjs',
@@ -413,10 +432,11 @@ describe('a run that cannot complete its window keeps the last good one', () => 
 
   describe('ais-relay.cjs writer', () => {
     async function runRelay({ existing = null, readFails = false, writeOk = true, discoverVersion = async () => ({ version: '26.1' }), annualEvents = [annualRow], discover = async () => null, merge = async () => { throw new Error('not reached'); } } = {}) {
-      const calls = { writes: [], meta: [], expires: [] };
+      const calls = { writes: [], meta: [], expires: [], stored: {} };
       const quiet = { log() {}, warn() {}, error() {} };
       const deps = {
         console: quiet,
+        publishUcdpRpc,
         ucdpDiscoverVersion: discoverVersion,
         ucdpFetchPage: async () => { throw new Error('not reached'); },
         ucdpFetchAnnualWindow: async () => ({ events: annualEvents, failedPages: 0, totalPages: 1, truncated: false, startDate: '', endDate: '' }),
@@ -444,11 +464,19 @@ describe('a run that cannot complete its window keeps the last good one', () => 
           if (readFails) { onFailure('timeout'); return null; }
           return existing;
         },
-        envelopeWrite: async (key, payload) => { calls.writes.push({ key, payload }); return writeOk; },
-        upstashSet: async (key) => { calls.meta.push(key); return true; },
+        upstashSet: async (key, value, ttl) => {
+          if (key === UCDP_REDIS_KEY) {
+            calls.writes.push({ key, payload: value.data, envelope: value });
+            return writeOk;
+          }
+          calls.meta.push(key);
+          calls.stored[key] = { value, ttl };
+          return true;
+        },
         upstashExpire: async (key) => { calls.expires.push(key); return true; },
       };
-      const seed = new Function(...Object.keys(deps), `return (${fnBody});`)(...Object.values(deps));
+      const builders = src.slice(src.indexOf('function buildEnvelope('), src.indexOf('// Envelope-aware read.'));
+      const seed = new Function(...Object.keys(deps), `${builders}\nreturn (${fnBody});`)(...Object.values(deps));
       await seed();
       return calls;
     }
@@ -530,13 +558,17 @@ describe('a run that cannot complete its window keeps the last good one', () => 
     });
 
     it('still publishes an incomplete run when no complete, later window is cached', async () => {
+      const groups = new Set();
       for (const existing of [null, { window: { complete: false, endMs: NOW } }, goodWindow(ANNUAL_ROW_MS - DAY_MS)]) {
         const calls = await runRelay({ existing });
         assert.equal(calls.writes.length, 1, `must publish over ${JSON.stringify(existing)}`);
         assert.equal(calls.writes[0].payload.window.complete, false);
+        assertProjection(calls.writes[0].envelope, calls.stored);
+        groups.add(calls.writes[0].envelope._seed.groupId);
         assert.deepEqual(calls.writes[0].payload.partyMonths, [{ country: 'Mexico', sideA: 'Government of Mexico', sideB: 'Rebels', month: isoDay(ANNUAL_ROW_MS).slice(0, 7), deaths: 2, events: 1 }]);
         assert.deepEqual(calls.expires, []);
       }
+      assert.equal(groups.size, 3);
     });
   });
 
@@ -551,7 +583,7 @@ describe('a run that cannot complete its window keeps the last good one', () => 
 import { writeFileSync } from 'node:fs';
 const existing = ${JSON.stringify(existing)};
 const annualRow = ${JSON.stringify(annualRow)};
-const calls = { sets: [], expires: [], payloads: [] };
+const calls = { sets: [], expires: [], payloads: [], stored: {} };
 let clock = ${NOW};
 if (${exhaustBudget}) Date.now = () => clock;
 process.on('exit', () => writeFileSync(${JSON.stringify(outPath)}, JSON.stringify(calls)));
@@ -565,10 +597,12 @@ globalThis.fetch = async (url, init) => {
     return Response.json({ TotalPages: 1, Result: ${nullAnnualRow ? '[null, annualRow]' : '[annualRow]'} });
   }
   if (u.includes('/get/')) return Response.json({ result: existing === null ? null : JSON.stringify(existing) });
-  const [command, key, value] = JSON.parse(init.body);
-  if (${setFails} && command === 'SET' && key === 'conflict:ucdp-events:v1') {
+  const [command, key, value, , ttl] = JSON.parse(init.body);
+  if (${Boolean(setFails)} && command === 'SET' && key === 'conflict:ucdp-events:v1') {
+    if (${setFails === 'command'}) return Response.json({ error: 'write rejected' });
     return new Response('unavailable', { status: 503 });
   }
+  if (key === '${RPC_KEY}' || key === '${RPC_META}') calls.stored[key] = { value: JSON.parse(value), ttl };
   if (command === 'SET' && key === 'conflict:ucdp-events:v1') calls.payloads.push(JSON.parse(value));
   (command === 'SET' ? calls.sets : calls.expires).push(key);
   return Response.json({ result: command === 'SET' ? 'OK' : 1 });
@@ -597,7 +631,9 @@ globalThis.fetch = async (url, init) => {
     it('still publishes an incomplete run when no complete, later window is cached', () => {
       const calls = runStandalone(goodWindow(ANNUAL_ROW_MS - DAY_MS));
       assert.ok(calls.sets.includes(UCDP_REDIS_KEY));
-      const payload = calls.payloads[0].data ?? calls.payloads[0];
+      assertProjection(calls.payloads[0], calls.stored);
+      assert.ok(calls.sets.indexOf(RPC_KEY) > calls.sets.indexOf(UCDP_REDIS_KEY));
+      const payload = calls.payloads[0].data;
       assert.deepEqual(payload.partyMonths, [{ country: 'Mexico', sideA: 'Government of Mexico', sideB: 'Rebels', month: isoDay(ANNUAL_ROW_MS).slice(0, 7), deaths: 2, events: 1 }]);
       assert.ok(calls.sets.includes('seed-meta:conflict:ucdp-events'));
       assert.ok(!calls.expires.includes(UCDP_REDIS_KEY));
@@ -623,6 +659,12 @@ globalThis.fetch = async (url, init) => {
 
     it('extends TTL on all UCDP keys when canonical Redis SET returns HTTP 503', () => {
       const calls = runStandalone(goodWindow(ANNUAL_ROW_MS - DAY_MS), false, false, false, true);
+      assert.deepEqual(calls.sets, []);
+      assert.deepEqual([...calls.expires].sort(), [...EXPECTED_PRESERVED_UCDP_KEYS].sort());
+    });
+
+    it('does not advance projections or health on a Redis command error with HTTP 200', () => {
+      const calls = runStandalone(null, false, false, false, 'command');
       assert.deepEqual(calls.sets, []);
       assert.deepEqual([...calls.expires].sort(), [...EXPECTED_PRESERVED_UCDP_KEYS].sort());
     });

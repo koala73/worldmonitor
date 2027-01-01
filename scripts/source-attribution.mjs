@@ -59,6 +59,7 @@ const SOURCE_EXTENSIONS = new Set(['.cjs', '.js', '.mjs', '.ts', '.tsx']);
 const FEED_FILES = new Set([
   ...FEED_DECLARATION_FILES,
   'scripts/shared/eu-public-safety-sources.js',
+  'scripts/shared/us-local-feeds.js',
   // The live video catalog lists the broadcaster HLS streams Live News plays.
   // They are observed for completeness, but their playback transport is
   // excluded from the data provider count below.
@@ -351,6 +352,9 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
 });
 
 const PROVIDER_OVERRIDES = {
+  'data.fieldmaps.io': {
+    attribution: 'Credit "OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps" and link to https://fieldmaps.io/.',
+  },
   'api.wto.org': { provider: 'api.wto.org', identityGroup: 'wto' },
   'stats.wto.org': { provider: 'api.wto.org', identityGroup: 'wto' },
   'export.arxiv.org': { provider: 'export.arxiv.org', identityGroup: 'arxiv-export' },
@@ -1637,6 +1641,7 @@ const LOGICAL_ENTRIES = [
 // drop them. The file is pinned but the line deliberately is not: a line pin
 // hard-fails the whole scan the moment an unrelated edit shifts it.
 const DYNAMIC_HOSTS = [
+  { host: 'data.fieldmaps.io', kind: 'structured', path: 'scripts/build-dtm-admin1-points.mjs' },
   { host: 'webcams.windy.com', kind: 'structured', path: 'shared/pinned-webcams.ts' },
   { host: 'www.swfinstitute.org', kind: 'structured', path: 'scripts/seed-sovereign-wealth.mjs' },
   { host: 'www.ifswf.org', kind: 'structured', path: 'scripts/seed-sovereign-wealth.mjs' },
@@ -1937,7 +1942,7 @@ export function scanUpstreamHosts(rootDir = ROOT) {
       if (!host) continue;
       const kind = relativePath === STATUS_FILE
         ? 'operational-status'
-        : FEED_FILES.has(relativePath)
+        : FEED_FILES.has(relativePath) || (relativePath === 'scripts/shared/us-public-safety-sources.js' && host === 'www.cbsnews.com')
           ? 'feed'
           : 'structured';
       recordHost(host, kind, relativePath);
@@ -2006,6 +2011,11 @@ function defaultEntry(observed) {
  * row still wearing the text after its rule stopped applying is stale rather
  * than curated. Human-written exclusions (PROVIDER_OVERRIDES) never match.
  */
+const LOCAL_PILOT_ONLY = {
+  license: 'Excluded: candidate incident feed pending individual rights verification',
+  attribution: 'Credit the publisher and link to the article. Excluded from active counts until rollout.',
+  status: 'excluded',
+};
 const GENERATED_EXCLUSIONS = [
   {
     license: 'Excluded: live-video playback transport; channel/provider terms apply separately',
@@ -2017,6 +2027,7 @@ const GENERATED_EXCLUSIONS = [
     attribution: 'Excluded from the external-provider count: not an ingested upstream dataset.',
     status: 'excluded',
   },
+  LOCAL_PILOT_ONLY,
 ];
 
 /**

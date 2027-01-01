@@ -683,7 +683,10 @@
       "searchAllIntel": "搜尋全部情報",
       "countryBrief": "國家簡報",
       "oilEnergy": "石油與能源",
-      "popularSearches": "熱門搜尋"
+      "popularSearches": "熱門搜尋",
+      "historyUnavailable": "暫時無法獲取新聞標題歷史記錄。其他結果仍會顯示。",
+      "historyLimited": "僅可檢視過去 {{hours}} 小時的新聞標題。",
+      "noPartialMatches": "可用結果中沒有匹配項"
     },
     "signal": {
       "title": "情報發現",
@@ -1000,7 +1003,8 @@
       "flowVsNormal": "~{{current}} 百萬桶/天（正常值 {{baseline}} 百萬桶/天的 {{pct}}%）",
       "coverageTransits": "過境 {{date}}",
       "coverageFlow": "流量 {{date}}",
-      "coverageStatus": "狀態 {{date}}"
+      "coverageStatus": "狀態 {{date}}",
+      "noAisCoverage": "無AIS覆蓋"
     },
     "tradePolicy": {
       "tariffs": "關稅",
@@ -2020,7 +2024,7 @@
         "hoursAgo": "{{count}}小時前",
         "daysAgo": "{{count}}天前"
       },
-      "breakingAlertsNotSaved": "無法儲存。請允許此網站儲存資料或清理瀏覽器儲存空間，然後重試。"
+      "breakingAlertsNotSaved": "無法儲存。請允許此網站儲存資料或釋放瀏覽器儲存空間，然後重試。"
     },
     "countryTimeline": {
       "now": "現在",
@@ -2219,7 +2223,10 @@
       "showMap": "顯示地圖",
       "hideMap": "隱藏地圖",
       "clearTrails": "清除軌跡",
-      "locate": "顯示我的位置"
+      "locate": "顯示我的位置",
+      "aisNotice": "船舶位置可能不完整或延遲。不用於導航、安全或合規。",
+      "aisNoCoverage": "無AIS覆蓋：{{names}}",
+      "aisCredits": "船舶資料："
     },
     "mapLocate": {
       "locating": "正在定位…",
@@ -4690,6 +4697,8 @@
   "common": {
     "loading": "載入中...",
     "error": "錯誤",
+    "openFailed": "無法開啟。請檢查網路連線後重試。",
+    "openFailedOther": "無法開啟。",
     "noData": "無可用資料",
     "noDataAvailable": "無可用資料",
     "retrying": "正在重試...",
@@ -4883,6 +4892,11 @@
       "tabbedComparison": "按地區分類的衝突事件選項卡式對比"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram 通知",
+    "message": "Telegram 通知已暫停。請在通知設定中確認你的聊天。",
+    "action": "重新連線 Telegram"
+  },
   "connectivity": {
     "offlineCached": "離線——顯示來自 {{freshness}} 的快取資料。",
     "offlineUnavailable": "離線——即時資料目前不可用。",
@@ -4898,8 +4912,8 @@
     "features": {
       "orefSirens1": "即時以色列導彈和火箭警報",
       "orefSirens2": "警報區域地圖及威脅分類",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "精選 X 新聞賬號",
+      "xIntel2": "透過 API 獲取的最新帖文與固定連結",
       "ukraineSirens1": "即時按州烏克蘭防空警報",
       "ukraineSirens2": "支援 DST 的基輔源，具有過期和上游凍結防護"
     }
@@ -4961,7 +4975,7 @@
     "newTabOptionsHint": "已有的標籤頁不會改變。",
     "useThisTabPanels": "使用此標籤頁的面板",
     "useDefaultPanels": "使用預設面板",
-    "newTabPanelsNotSaved": "無法儲存。瀏覽器阻止了網站儲存。",
+    "newTabPanelsNotSaved": "無法儲存。請允許此網站儲存資料或釋放瀏覽器儲存空間，然後重試。",
     "team": "團隊",
     "teamDashboards": "團隊儀表盤"
   },
@@ -5450,7 +5464,7 @@
     "cancel": "取消",
     "saved": "此標籤頁聚焦於 {{countries}}。",
     "cleared": "聚焦已清除。此標籤頁顯示整個世界。",
-    "notSaved": "無法儲存。此瀏覽器阻止了網站儲存。",
+    "notSaved": "無法儲存。請允許此網站儲存資料或釋放瀏覽器儲存空間，然後重試。",
     "plusNeighbours_other": "+ {{count}} 個相鄰國家",
     "filter": {
       "showing": "顯示 {{countries}}",
@@ -6250,5 +6264,10 @@
       "loadFailed": "載入失敗",
       "saveFailed": "儲存失敗。請重試。"
     }
+  },
+  "emailReconnect": {
+    "label": "電子郵件通知",
+    "message": "電子郵件通知已暫停。請在通知設定中關聯你的帳戶郵箱。",
+    "action": "重新連線郵箱"
   }
 }

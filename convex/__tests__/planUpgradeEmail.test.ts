@@ -81,7 +81,7 @@ async function seedSubscription(t: ReturnType<typeof convexTest>, planKey: strin
 
 async function deliver(
   t: ReturnType<typeof convexTest>,
-  eventType: "subscription.plan_changed" | "subscription.updated" | "subscription.renewed",
+  eventType: "subscription.plan_changed" | "subscription.updated" | "subscription.renewed" | "subscription.active",
   planKey: string,
   amount: number,
   timestamp = NOW,
@@ -142,13 +142,13 @@ describe("admin plan-upgrade email", () => {
     const t = convexTest(schema, modules);
     await seedSubscription(t, "pro_monthly", 3999);
 
-    await deliver(t, "subscription.plan_changed", "pro_annual", 35999);
+    await deliver(t, "subscription.plan_changed", "pro_annual", 23900);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     const [email] = upgradeSends(sends());
     expect(email?.subject).toBe("[WM] Plan Upgrade: Pro (Monthly) → Pro (Annual)");
-    expect(email?.html).toMatch(/New Price:<\/td><td[^>]*>\$359\.99 USD \/ year</);
-    expect(email?.html).toMatch(/Change:<\/td><td[^>]*>-\$119\.89 USD \/ year \(annualized\)</);
+    expect(email?.html).toMatch(/New Price:<\/td><td[^>]*>\$239\.00 USD \/ year</);
+    expect(email?.html).toMatch(/Change:<\/td><td[^>]*>-\$240\.88 USD \/ year \(annualized\)</);
   });
 
   // Pro Monthly → Pro Yearly with the Black Friday code. Dodo reports the
@@ -168,9 +168,9 @@ describe("admin plan-upgrade email", () => {
     const [email] = upgradeSends(sends());
     expect(email?.subject).toBe("[WM] Plan Upgrade: Pro (Monthly) → Pro (Annual)");
     expect(email?.html).toMatch(/New Price:<\/td><td[^>]*>\$144\.00 USD \/ year \(discounted first year\)</);
-    expect(email?.html).toMatch(/Renews At:<\/td><td[^>]*>\$359\.99 USD \/ year \(list price\)</);
+    expect(email?.html).toMatch(/Renews At:<\/td><td[^>]*>\$239\.00 USD \/ year \(list price\)</);
     // The ongoing change compares list prices, not the one-off first year.
-    expect(email?.html).toMatch(/Change:<\/td><td[^>]*>-\$119\.89 USD \/ year \(annualized\)</);
+    expect(email?.html).toMatch(/Change:<\/td><td[^>]*>-\$240\.88 USD \/ year \(annualized\)</);
     expect(email?.html).not.toMatch(/-\$335\.88/);
   });
 
@@ -248,6 +248,52 @@ describe("admin plan-upgrade email", () => {
     expect(sub?.planKey).toBe("pro_monthly");
   });
 
+  // annualRenewalPrice.ts: same product, lower price, nothing else changes.
+  test("a renewal price move sends no email and leaves plan, period and access alone", async () => {
+    const sends = mockResend();
+    vi.setSystemTime(NOW);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t, "pro_annual", 35999);
+    const read = () => t.run(async (ctx) => ({
+      sub: (await ctx.db.query("subscriptions").collect()).map((s) =>
+        [s.planKey, s.status, s.currentPeriodStart, s.currentPeriodEnd]),
+      access: (await ctx.db.query("entitlements").collect()).map((e) => [e.planKey, e.validUntil]),
+    }));
+    // Settles the entitlement the seeded row had before the move.
+    await deliver(t, "subscription.updated", "pro_annual", 35999, NOW - DAY_MS);
+    const before = await read();
+    expect(before.access).toEqual([["pro_annual", NOW + 20 * DAY_MS]]);
+
+    await deliver(t, "subscription.updated", "pro_annual", 23900);
+    await deliver(t, "subscription.plan_changed", "pro_annual", 23900);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(sends()).toHaveLength(0);
+    expect(await read()).toEqual(before);
+  });
+
+  test.each(["subscription.plan_changed", "subscription.active"] as const)(
+    "a delayed same-product repricing %s webhook leaves an active customer upgrade claim intact",
+    async (eventType) => {
+      mockResend();
+      vi.setSystemTime(NOW);
+      const t = convexTest(schema, modules);
+      await seedSubscription(t, "pro_annual", 35999);
+      await deliver(t, "subscription.updated", "pro_annual", 35999, NOW - DAY_MS);
+      const subId = (await t.run((ctx) => ctx.db.query("subscriptions").first()))!.dodoSubscriptionId;
+
+      // Customer confirm acquires a new claim after the repricing job finished and released its own.
+      const customerClaimedAt = NOW + 500;
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: subId, claimedAt: customerClaimedAt }));
+
+      // A delayed repricing webhook carrying the lower recurring price must not delete the customer's claim.
+      await deliver(t, eventType, "pro_annual", 23900, NOW);
+      expect(await t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect())).toMatchObject([
+        { dodoSubscriptionId: subId, claimedAt: customerClaimedAt },
+      ]);
+    },
+  );
+
   test("a replayed upgrade event sends nothing the second time", async () => {
     const sends = mockResend();
     const t = convexTest(schema, modules);
@@ -306,7 +352,7 @@ describe("Pro → API Starter plan change", () => {
     const expected: Record<string, [string, number, string]> = {
       pro_monthly: ["Pro (Monthly)", 3999, "API Starter (Monthly)"],
       pro_monthly_mcp: ["Pro (Monthly)", 1499, "API Starter (Monthly)"],
-      pro_annual: ["Pro (Annual)", 35999, "API Starter (Annual)"],
+      pro_annual: ["Pro (Annual)", 23900, "API Starter (Annual)"],
     };
     expect(Object.keys(API_STARTER_SWITCH_TARGETS).sort()).toEqual(Object.keys(expected).sort());
     for (const [from, to] of Object.entries(API_STARTER_SWITCH_TARGETS)) {

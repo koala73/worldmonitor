@@ -937,8 +937,8 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     const data = publicationData();
 
     const outcome = await afterPublish(data, undefined, {
-      _writeExtraKey: async (key, value, ttl) => {
-        writes.push({ type: 'data', key, value, ttl });
+      _writeExtraKey: async (...args) => {
+        writes.push({ type: 'data', key: args[0], value: args[1], args });
       },
       _writeExtraKeyWithMeta: async (...args) => {
         writes.push({ type: 'meta', key: args[0], args });
@@ -966,7 +966,9 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     ]) {
       assert.ok(writes.some((write) => write.key === key), `missing write for ${key}`);
     }
-    assert.equal(writes.at(-1).key, GDELT_BULK_STATE_KEY);
+    assert.deepEqual(writes.at(-1).args, [
+      GDELT_BULK_STATE_KEY, data._state, 14 * 86_400, undefined, { compressPayload: true },
+    ]);
     const dyadWrite = writes.find(({ key }) => key === 'gdelt:bulk:dyad-tension:v1');
     assert.equal(dyadWrite.type, 'meta');
     assert.equal(dyadWrite.args[2], 92 * 86_400);
@@ -995,6 +997,48 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
       writes.find(({ key }) => key === 'gdelt:intel:vol:military').value.fetchedAt,
       data._timelines.military.volFetchedAt,
     );
+  });
+
+  it('resumes the next tick identically from compressed state and legacy JSON', async (t) => {
+    let stored;
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      if (options.method === 'POST') {
+        const [, key, value] = JSON.parse(options.body);
+        if (key === GDELT_BULK_STATE_KEY) stored = value;
+        return Response.json({ result: 'OK' });
+      }
+      return Response.json({ result: url.endsWith('/get/' + encodeURIComponent(GDELT_BULK_STATE_KEY)) ? stored : null });
+    });
+    const repairs = { _repairDyadHistory: noDyadRepair, _repairCountryEventsHistory: noDyadRepair };
+    const first = await fetchMaterializedGdelt({
+      ...repairs,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => materializationFiles(),
+    });
+    assert.equal((await afterPublish(first)).completionState, 'OK');
+    assert.match(stored, /^gz64:/);
+    const nextTick = () => fetchMaterializedGdelt({
+      ...repairs,
+      _now: () => Date.parse('2026-07-30T12:20:00Z'),
+      _fetchFiles: async ({ afterTimestamp }) => {
+        assert.deepEqual(afterTimestamp, first._state.cursor);
+        return materializationFiles({ timestamp: '20260730121500' });
+      },
+    });
+    const resumed = await nextTick();
+    stored = JSON.stringify(first._state);
+    assert.deepEqual(resumed._state, (await nextTick())._state);
+    assert.equal(resumed._state.coverage.export.continuousSince, '20260730120000');
+  });
+
+  it('rejects corrupt compressed state before downloading any files', async (t) => {
+    t.mock.method(globalThis, 'fetch', async (url) => Response.json({
+      result: url.endsWith('/get/' + encodeURIComponent(GDELT_BULK_STATE_KEY)) ? 'gz64:YmFk' : null,
+    }));
+    const download = t.mock.fn();
+    await assert.rejects(fetchMaterializedGdelt({ _fetchFiles: download }), /malformed stored JSON/);
+    assert.equal(download.mock.callCount(), 0);
   });
 
   it('activates the country-index probe only after its own publish lands (#7748)', async () => {

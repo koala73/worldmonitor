@@ -111,9 +111,11 @@ async function loadPizzintStatus(includeGdelt: boolean): Promise<{
       ? freshPairs(scores) ?? freshPairs(await readKey(TENSION_KEY)) ?? []
       : [];
     const stored = evidence as { updatedAt?: number; live?: unknown } | null;
-    const live = isFresh(stored?.updatedAt) && stored?.live && typeof stored.live === 'object' && !Array.isArray(stored.live)
-      ? (freshnessDeadlines.push((stored.updatedAt as number) + MAX_AGE_MS), stored.live as Record<string, unknown>)
-      : {};
+    let live: Record<string, unknown> = {};
+    if (isFresh(stored?.updatedAt) && stored?.live && typeof stored.live === 'object' && !Array.isArray(stored.live)) {
+      freshnessDeadlines.push((stored.updatedAt as number) + MAX_AGE_MS);
+      live = stored.live as Record<string, unknown>;
+    }
     const evidenceFor = (id: string): TensionEvidence[] => (Array.isArray(live[id]) ? live[id] : [])
       .map(toEvidence)
       .filter((item): item is TensionEvidence => item !== null);

@@ -11,7 +11,6 @@ import { Window } from 'happy-dom';
 import ts from 'typescript';
 
 import {
-  aisComponent,
   THREAT_LEVEL,
   warningComponent,
 } from '../server/worldmonitor/supply-chain/v1/_scoring.mjs';
@@ -81,6 +80,7 @@ import {
   renderCountryDevelopments,
   renderCountryPage,
   resolveChokepointObservation,
+  resolveCommittedLivePulseSnapshotPath,
   resolveLatestLivePulseSnapshotPath,
   resolveLatestResilienceSnapshotPath,
   SOURCE_CATALOG_LASTMOD_PATHS,
@@ -639,8 +639,8 @@ const SERVED_OPEN_DATA_FILES = new Set(['index.json', 'latest.json', 'latest.csv
 function isServedOpenDataDownload(pathname) {
   if (!pathname.startsWith(CHOKEPOINT_OPEN_DATA.basePath)) return false;
   const config = JSON.parse(readFileSync(join(repoRoot, 'vercel.json'), 'utf8'));
-  const rewrite = config.rewrites.find((entry) => entry.destination.startsWith('/api/open-data-chokepoints?'));
-  assert.ok(rewrite, 'vercel.json must rewrite the chokepoint open dataset to its handler');
+  const rewrite = config.rewrites.find((entry) => entry.source.startsWith(CHOKEPOINT_OPEN_DATA.basePath));
+  assert.ok(rewrite?.destination.startsWith('/api/open-data-chokepoints?'), 'vercel.json must rewrite the chokepoint open dataset to its handler');
   const [prefix, pattern] = rewrite.source.split(':file');
   assert.equal(prefix, CHOKEPOINT_OPEN_DATA.basePath, 'the open dataset rewrite must cover the advertised base path');
   const file = pathname.slice(prefix.length);
@@ -650,11 +650,11 @@ function isServedOpenDataDownload(pathname) {
 describe('open dataset download exemption', () => {
   it('covers only files the handler serves without a date lookup', () => {
     for (const file of SERVED_OPEN_DATA_FILES) {
-      assert.equal(isServedOpenDataDownload(`/data/v1/chokepoints/${file}`), true, file);
+      assert.equal(isServedOpenDataDownload(`/data/v2/chokepoints/${file}`), true, file);
     }
     const datedFile = `${new Date().toISOString().slice(0, 10)}.json`;
     for (const file of ['missing.json', datedFile, 'latest.xml', 'README.md']) {
-      assert.equal(isServedOpenDataDownload(`/data/v1/chokepoints/${file}`), false, file);
+      assert.equal(isServedOpenDataDownload(`/data/v2/chokepoints/${file}`), false, file);
     }
     assert.equal(isServedOpenDataDownload('/chokepoints/status.json'), false);
   });
@@ -2523,6 +2523,48 @@ describe('crawlable corpus generator', () => {
     assert.match(read(outDir, 'country-instability-index/index.html'), /<p class="byline">/);
   });
 
+  // The header draws this picture at 120x63 CSS pixels. Sending the 1200x630
+  // social card for it cost 68 KB on every first view.
+  it('serves the small brand image in every page header and the full card to social and JSON-LD', async () => {
+    const brandCard = 'https://www.worldmonitor.app/favico/og-image.png';
+    const small = 'https://www.worldmonitor.app/favico/brand-card-360.webp';
+    const { outDir } = await defaultCorpusBuild();
+    const pages = readdirSync(outDir, { recursive: true })
+      .map(String)
+      .filter((path) => path.endsWith('.html'));
+    assert.ok(pages.length > 200, `expected the full corpus, saw ${pages.length} pages`);
+    let pagesWithPrimaryImage = 0;
+    const pagesWithOwnCard = [];
+    for (const page of pages) {
+      const html = read(outDir, page);
+      // A research report shows and shares its own chart, not the brand card.
+      const ownCard = html.match(/<meta property="og:image" content="([^"]+\/research-assets\/[^"]+)">/)?.[1];
+      if (ownCard) pagesWithOwnCard.push(page);
+      const card = ownCard ?? brandCard;
+      const headerImage = ownCard ?? small;
+      const header = html.match(/<p class="brand-mark">\s*(<img [^>]*>)\s*<\/p>/)?.[1] ?? '';
+      assert.ok(header.includes(`src="${headerImage}"`), `${page} header must use ${headerImage}, got: ${header}`);
+      assert.match(header, /alt="[^"]+" width="120" height="63"/, `${page} header must reserve its box`);
+      assert.ok(html.includes(`<meta property="og:image" content="${card}">`), `${page} og:image`);
+      assert.ok(html.includes(`<meta name="twitter:image" content="${card}">`), `${page} twitter:image`);
+      for (const entry of jsonLdObjects(html)) {
+        if (!entry.primaryImageOfPage) continue;
+        pagesWithPrimaryImage += 1;
+        assert.equal(entry.primaryImageOfPage.contentUrl, card, `${page} primaryImageOfPage`);
+      }
+    }
+    assert.ok(pagesWithOwnCard.length > 0, 'expected at least one research report with its own card');
+    assert.ok(pagesWithOwnCard.every((page) => page.startsWith('research/')), pagesWithOwnCard.join(', '));
+    assert.ok(pagesWithPrimaryImage > 200, `expected primary images across the corpus, saw ${pagesWithPrimaryImage}`);
+
+    const file = readFileSync(join(repoRoot, 'public/favico/brand-card-360.webp'));
+    assert.ok(file.length <= 15_000, `header image is ${file.length} bytes; limit is 15000`);
+    assert.equal(file.toString('latin1', 12, 16), 'VP8L', 'header image must be lossless WebP');
+    // VP8L stores width-1 and height-1 as two 14-bit fields after its signature byte.
+    const size = file.readUInt32LE(21);
+    assert.deepEqual([(size & 0x3fff) + 1, ((size >> 14) & 0x3fff) + 1], [360, 189], 'three device pixels per CSS pixel');
+  });
+
   it('names tracker and reference sources in reader terms, keeping repo paths as provenance attributes', async () => {
     const { outDir } = await defaultCorpusBuild();
     const visibleText = (html) => html
@@ -2541,11 +2583,11 @@ describe('crawlable corpus generator', () => {
       const text = visibleText(html);
       assert.doesNotMatch(text, /docs\/snapshots\/|src\/config\/|crawlable-live-pulse|shared\/[\w-]+\.json|scripts\/[\w-]+\.mjs/, `${page} shows a repository path to readers`);
       assert.match(text, expected, `${page} names its source in reader terms`);
-      assert.match(html, /data-snapshot-source="(?:docs\/snapshots\/|src\/config\/|shared\/|scripts\/)[^"]+"/, `${page} keeps the repo path as provenance`);
+      assert.match(html, /data-snapshot-source="(?:docs\/snapshots\/|tests\/fixtures\/|src\/config\/|shared\/|scripts\/)[^"]+"/, `${page} keeps the repo path as provenance`);
     }
     const repoPath = /docs\/[\w./-]+|CHANGELOG\.md/;
     for (const [page, expected, provenance] of [
-      ['accuracy/index.html', /Source: World Monitor forecast scorecard snapshot/, /data-snapshot-source="docs\/snapshots\/[^"]+"/],
+      ['accuracy/index.html', /Source: World Monitor forecast scorecard snapshot/, /data-snapshot-source="tests\/fixtures\/[^"]+"/],
       ['research/strait-of-hormuz-transit-report-2026-07/index.html', /Snapshot: World Monitor chokepoint transit snapshot, retrieved \d{4}-\d{2}-\d{2}\./, /data-snapshot-source="docs\/snapshots\/[^"]+"/],
       ['tools/signal-convergence/index.html', /Cited from the\s+Geographic Convergence Detection methodology/, /data-snapshot-source="docs\/geographic-convergence\.mdx"/],
       ['reference/changelog/index.html', /Source: World Monitor release notes/, /data-snapshot-source="CHANGELOG\.md"/],
@@ -3366,7 +3408,7 @@ describe('crawlable corpus generator', () => {
       assert.match(norway, /href="\/docs\/methodology\/country-resilience-index"/);
       assert.match(
         norway,
-        /<img src="https:\/\/www\.worldmonitor\.app\/favico\/og-image\.png" alt="[^"]+" width="120" height="63"/,
+        /<img src="https:\/\/www\.worldmonitor\.app\/favico\/brand-card-360\.webp" alt="[^"]+" width="120" height="63"/,
         'corpus pages must expose a real image for multimodal retrieval (#7382)',
       );
 
@@ -4508,20 +4550,20 @@ describe('crawlable corpus generator', () => {
       assert.deepEqual(
         archiveDataset.distribution.map((item) => [item.encodingFormat, item.contentUrl]),
         [
-          ['application/json', 'https://www.worldmonitor.app/data/v1/chokepoints/latest.json'],
-          ['text/csv', 'https://www.worldmonitor.app/data/v1/chokepoints/latest.csv'],
+          ['application/json', 'https://www.worldmonitor.app/data/v2/chokepoints/latest.json'],
+          ['text/csv', 'https://www.worldmonitor.app/data/v2/chokepoints/latest.csv'],
         ],
       );
-      assert.equal(archiveDataset.url, 'https://www.worldmonitor.app/data/v1/chokepoints/README.md');
+      assert.equal(archiveDataset.url, 'https://www.worldmonitor.app/data/v2/chokepoints/README.md');
       const openDataSection = chokepointsDocument.querySelector('[data-chokepoint-open-data]');
       assert.match(openDataSection?.textContent ?? '', /CC BY 4\.0/);
       assert.equal(openDataSection.querySelector('a[rel="license"]')?.getAttribute('href'), OPEN_DATA_LICENSE.url);
       assert.deepEqual(
         [...chokepointsDocument.querySelectorAll('[data-chokepoint-open-data-files] a')].map((link) => link.getAttribute('href')),
-        ['latest.json', 'latest.csv', 'index.json', 'README.md', 'schema.json'].map((name) => `/data/v1/chokepoints/${name}`),
+        ['latest.json', 'latest.csv', 'index.json', 'README.md', 'schema.json'].map((name) => `/data/v2/chokepoints/${name}`),
       );
       for (const name of ['README.md', 'schema.json']) {
-        assert.ok(existsSync(join(repoRoot, 'public/data/v1/chokepoints', name)), `${name} is a committed static file`);
+        assert.ok(existsSync(join(repoRoot, 'public/data/v2/chokepoints', name)), `${name} is a committed static file`);
       }
       for (const [index, listEntry] of chokepointItemList.itemListElement.entries()) {
         const visibleRow = chokepointRows[index];
@@ -5036,7 +5078,7 @@ describe('crawlable corpus generator', () => {
       );
       assert.match(
         hormuzDriver,
-        /Observed score inputs: .+\. Context only \(not score inputs\): AIS event count (?:\(.+\)|unavailable); IMF PortWatch latest daily count (?:\(.+\)|unavailable)\.$/,
+        /Observed score inputs: .+\. Context only \(not score inputs\): maximum AIS congestion severity (?:\(.+\)|unavailable); AIS event count (?:\(.+\)|unavailable); IMF PortWatch latest daily count (?:\(.+\)|unavailable)\.$/,
       );
       assert.doesNotMatch(hormuz, /data-chokepoint-status-mapping/);
       assert.ok(hormuz.includes(liveScriptTag), 'chokepoint live script must match the production CSP nonce');
@@ -6103,10 +6145,7 @@ describe('crawlable corpus generator', () => {
       data.sources.resilienceSnapshot,
       /^docs\/snapshots\/resilience-ranking-\d{4}-\d{2}-\d{2}\.json$/,
     );
-    assert.match(
-      data.sources.livePulseSnapshot,
-      /^docs\/snapshots\/crawlable-live-pulse-\d{4}-\d{2}-\d{2}\.json$/,
-    );
+    assert.equal(data.sources.livePulseSnapshot, resolveLatestLivePulseSnapshotPath(repoRoot));
     assert.equal(data.sources.liveToolsScript, 'scripts/crawlable-live-tools.mjs');
     assert.equal(data.sources.countryBboxes, 'shared/country-bboxes.js');
     assert.equal(data.sources.crisisRegistry, 'scripts/shared/crawlable-crises.json');
@@ -6211,7 +6250,7 @@ describe('crawlable corpus generator', () => {
   it('answers whether there is a free OSINT tool with dated figures, linked from the tools hub (#11509)', async () => {
     const { outDir, manifest } = await defaultCorpusBuild();
     const snapshot = JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)));
-    assert.equal(assertFreeOsintAnswer(outDir, snapshot), 'stated', 'the committed snapshot states the war count');
+    assert.equal(assertFreeOsintAnswer(outDir, snapshot), 'stated', 'the fixture states the war count');
     assert.ok(manifest.sections.tools.routes.includes('/tools/free-osint-tool/'), 'the sitemap inventory lists the page');
     assert.match(read(outDir, 'tools/index.html'), /<a class="card" href="\/tools\/free-osint-tool\/">/);
     // The page states the free-account allowance, so the file that sets it
@@ -6356,14 +6395,22 @@ describe('live-pulse snapshot injection (#7533)', () => {
     return dir;
   };
 
-  it('resolves the newest committed pulse by default and honours an injected snapshot', async () => {
-    const live = await loadCorpusData({ rootDir: repoRoot });
-    assert.match(
-      live.sources.livePulseSnapshot,
-      /^docs\/snapshots\/crawlable-live-pulse-\d{4}-\d{2}-\d{2}\.json$/,
-      'the default must stay the newest committed snapshot',
+  it('gives tests the frozen fixture and a build the newest committed pulse', async () => {
+    const underTest = await loadCorpusData({ rootDir: repoRoot });
+    assert.equal(
+      underTest.sources.livePulseSnapshot,
+      FIXTURE_RELATIVE_PATH,
+      'a test must never read the capture the weekly refresh replaces',
     );
-    assert.ok(live.sources.livePulseSnapshot.includes(live.livePulse.capturedAt));
+
+    const script = `import { resolveLatestLivePulseSnapshotPath } from ${JSON.stringify(new URL('../scripts/build-crawlable-corpus.mjs', import.meta.url).href)};
+      console.log(resolveLatestLivePulseSnapshotPath());`;
+    const { NODE_TEST_CONTEXT: _testContext, ...buildEnv } = process.env;
+    const built = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+      cwd: repoRoot, env: buildEnv, encoding: 'utf8',
+    }).trim();
+    assert.match(built, /^docs\/snapshots\/crawlable-live-pulse-\d{4}-\d{2}-\d{2}\.json$/);
+    assert.equal(built, resolveCommittedLivePulseSnapshotPath(repoRoot));
 
     const data = await loadCorpusData({ rootDir: repoRoot, livePulseSnapshotPath: FIXTURE_RELATIVE_PATH });
     assert.equal(data.sources.livePulseSnapshot, FIXTURE_RELATIVE_PATH);
@@ -6458,12 +6505,11 @@ describe('live-pulse snapshot injection (#7533)', () => {
   it('builds the full corpus against the injected fixture snapshot', async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'wm-pulse-fixture-corpus-'));
     try {
-      // The fixture is a frozen copy of a real freeze output: its shape must
-      // stay in lockstep with the live snapshot schema, or the injection path
-      // would keep testing a structure production no longer produces.
+      // The fixture's shape is held to the freeze's own output in
+      // freeze-crawlable-live-pulse.test.mjs, on the PR that changes the
+      // freeze. Comparing it with the committed capture here instead failed
+      // four weekly refreshes on a correct capture (#9403, #10331, #11151, #12056).
       const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
-      const live = JSON.parse(readFileSync(join(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)), 'utf8'));
-      assertPulseFixtureShape(fixture, live);
 
       const manifest = await buildCorpus({
         rootDir: repoRoot,
@@ -6543,7 +6589,7 @@ describe('live-pulse snapshot injection (#7533)', () => {
         const snapshot = { ...fixture, militaryAir: reading };
         writeFileSync(pulsePath, JSON.stringify(snapshot));
         await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: pulsePath });
-        assertPulseFixtureShape(snapshot, JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot))));
+        assertPulseFixtureShape(snapshot, fixture);
         return snapshot;
       };
       assert.equal(assertMilitaryFlightsAnswer(outDir, await build(militaryAir)), 'stated');
@@ -7364,23 +7410,25 @@ describe('country recent developments', () => {
     }
   });
 
-  it('applies the publish rules to the committed snapshot at load time', async () => {
-    // The freeze already applies these rules, so the committed rows pass them
-    // with or without the loader. Break two briefs in a copy of the committed
-    // snapshot, or this test stays green when the loader stops applying them.
-    const committedPath = resolveLatestLivePulseSnapshotPath(repoRoot);
-    const snapshot = JSON.parse(read(repoRoot, committedPath));
-    const [markdownCode, thinCode] = Object.entries(snapshot.countries)
+  it('applies the publish rules to the snapshot at load time', async () => {
+    // The freeze already applies these rules, so its rows pass them with or
+    // without the loader. Break two briefs in a copy of the snapshot, or this test stays green when the loader stops applying them.
+    const sourcePath = resolveLatestLivePulseSnapshotPath(repoRoot);
+    const snapshot = JSON.parse(read(repoRoot, sourcePath));
+    // Pick from what the loader publishes: the fixture also holds briefs in an
+    // older format, which the rules withhold before either edit below.
+    const { livePulse: published } = await loadCorpusData({ rootDir: repoRoot });
+    const [markdownCode, thinCode] = Object.entries(published.countries)
       .filter(([, row]) => row.developments?.brief?.sources?.length >= 2)
       .map(([code]) => code);
-    assert.ok(markdownCode && thinCode, 'the committed snapshot carries two multi-source briefs');
+    assert.ok(markdownCode && thinCode, 'the snapshot carries two publishable multi-source briefs');
     const markdownBrief = snapshot.countries[markdownCode].developments.brief;
     markdownBrief.text = markdownBrief.text.replace(/^(\S+)/, '**$1**');
     const thinBrief = snapshot.countries[thinCode].developments.brief;
     thinBrief.sources = thinBrief.sources.slice(0, 1);
     thinBrief.text = thinBrief.text.replace(/\[\d+\]/g, '[1]');
     const dir = mkdtempSync(join(tmpdir(), 'wm-pulse-publish-rules-'));
-    const snapshotPath = join(dir, committedPath.split('/').pop());
+    const snapshotPath = join(dir, sourcePath.split('/').pop());
     writeFileSync(snapshotPath, JSON.stringify(snapshot));
     let data;
     try {
@@ -8462,14 +8510,14 @@ describe('chokepoint disruption-score methodology', () => {
   // The join table between one published input and every surface that has to
   // account for it: the term the server adds, the identifiers that term may be
   // derived from, the identifier the methodology page documents, and the clause
-  // the detail-page score driver renders. Adding a fifth entry to
+  // the detail-page score driver renders. Adding a fourth entry to
   // CHOKEPOINT_SCORE_INPUTS reds every test below until each surface names it,
   // which is the drift #7614 was filed for. It lives here rather than beside
   // the labels so the browser-shipped module stays free of server identifiers.
   //
   // Derivation is guarded as tightly as the sum. The anomaly bonus reads
   // PortWatch daily history, so a maintainer who reaches one field further and
-  // folds in wowChangePct adds a fifth input without touching the score line.
+  // folds in wowChangePct adds a fourth input without touching the score line.
   const SCORE_TERMS = {
     threat: {
       term: 'threatScore',
@@ -8492,14 +8540,6 @@ describe('chokepoint disruption-score methodology', () => {
       driverClause: /2 warnings/,
       methodologyClauses: ['`warningComponent = min(15, activeWarnings * 5)`'],
     },
-    ais: {
-      term: 'maxSeverity',
-      from: ['matchedDisruptions', 'reduce', 'max', 'd', 'score', 'SEVERITY_SCORE', 'Record',
-        'string', 'number', 'severity', 'Math'],
-      methodologyTerm: 'aisComponent',
-      driverClause: /maximum AIS congestion severity High/,
-      methodologyClauses: ['`aisComponent = min(15, maxCongestionSeverity * 5)`'],
-    },
     anomaly: {
       term: 'anomalyBonus',
       from: ['anomaly', 'signal'],
@@ -8514,7 +8554,7 @@ describe('chokepoint disruption-score methodology', () => {
   // numeric term (`+ 5`) and any reformatting that hides one, so this is pinned
   // rather than parsed. Reformatting it is meant to red: the published formula
   // has to be re-read whenever the real one moves.
-  const SCORE_EXPRESSION = 'Math.min(100, computeDisruptionScore(threatScore, matchedWarnings.length, maxSeverity) + anomalyBonus)';
+  const SCORE_EXPRESSION = 'Math.min(100, computeDisruptionScore(threatScore, matchedWarnings.length) + anomalyBonus)';
 
   // TypeScript syntax that survives the identifier regex but names no value.
   const NON_IDENTIFIER_KEYWORDS = new Set(['as', 'const', 'return', 'typeof', 'new', 'in', 'of']);
@@ -8620,16 +8660,16 @@ describe('chokepoint disruption-score methodology', () => {
   const SCORE_HEADING = 'How WorldMonitor scores chokepoint status';
   const englishList = (items) => `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
   const englishContextOnly = englishList(CHOKEPOINT_SCORE_CONTEXT_ONLY);
-  const EN_METHODOLOGY_EXCLUSION = `Those four terms are the whole formula. ${englishContextOnly} are published as context and never enter the score.`;
-  const ZH_METHODOLOGY_EXCLUSION = '这四项即为公式全部。AIS 事件计数、中继通行计数和 PortWatch 周环比变动均作为背景信息发布，不进入评分。';
+  const EN_METHODOLOGY_EXCLUSION = `Those three terms are the whole formula. ${englishContextOnly} are published as context and never enter the score.`;
+  const ZH_METHODOLOGY_EXCLUSION = '这三项即为公式全部。AIS 拥堵严重度、AIS 事件计数、中继通行计数和 PortWatch 周环比变动均作为背景信息发布，不进入评分。';
   const EN_METHODOLOGY_PROVENANCE = 'PortWatch feeds both sides: `anomalyBonus` reads its daily transit history through `supply_chain:portwatch:v1`, while the week-over-week figure is presentation only.';
   const ZH_METHODOLOGY_PROVENANCE = 'PortWatch 同时服务于两侧：`anomalyBonus` 通过 `supply_chain:portwatch:v1` 读取其每日通行历史，而周环比数字仅用于展示。';
-  const EN_FINANCE_INPUTS = `Four inputs set the score: ${englishList(CHOKEPOINT_SCORE_INPUTS.map(({ label }) => label))}.`;
+  const EN_FINANCE_INPUTS = `Three inputs set the score: ${englishList(CHOKEPOINT_SCORE_INPUTS.map(({ label }) => label))}.`;
   const EN_FINANCE_PROVENANCE = 'The anomaly bonus adds 10 points when PortWatch daily transit history shows a drop of at least 50% against the prior 30-day baseline and the threat level is `war_zone` or `critical`.';
   const EN_FINANCE_EXCLUSION = `${englishContextOnly} are context only. They do not change the score.`;
-  const ZH_FINANCE_INPUTS = '评分有四项输入：地缘政治威胁基线权重、活跃 NGA 航行警告、AIS 拥堵严重度，以及 PortWatch 每日通行量在高威胁条件下急剧下降时的通行异常加分。';
+  const ZH_FINANCE_INPUTS = '评分有三项输入：地缘政治威胁基线权重、活跃 NGA 航行警告，以及 PortWatch 每日通行量在高威胁条件下急剧下降时的通行异常加分。';
   const ZH_FINANCE_PROVENANCE = '仅当 PortWatch 每日通行历史比之前 30 天基线下降至少 50%，且威胁等级为 `war_zone` 或 `critical` 时，异常加分才增加 10 分。';
-  const ZH_FINANCE_EXCLUSION = 'AIS 事件计数、中继通行计数和 PortWatch 周环比变动仅作背景信息。它们不改变评分。';
+  const ZH_FINANCE_EXCLUSION = 'AIS 拥堵严重度、AIS 事件计数、中继通行计数和 PortWatch 周环比变动仅作背景信息。它们不改变评分。';
 
   function assertScoreTermSources(statusSource) {
     for (const [id, { term, from }] of Object.entries(SCORE_TERMS)) {
@@ -8661,7 +8701,6 @@ describe('chokepoint disruption-score methodology', () => {
   function assertNumericScoreContract(statusSource, methodologySections) {
     assert.deepEqual(THREAT_LEVEL, SCORE_TERMS.threat.implementationValues);
     assert.deepEqual([0, 1, 2, 3, 10].map(warningComponent), [0, 5, 10, 15, 15]);
-    assert.deepEqual([0, 1, 2, 3, 4].map(aisComponent), [0, 5, 10, 15, 15]);
     assert.equal(
       declarationOf(statusSource, 'anomalyBonus'),
       SCORE_TERMS.anomaly.implementationExpression,
@@ -8719,16 +8758,16 @@ describe('chokepoint disruption-score methodology', () => {
       'SCORE_TERMS covers a term the surfaces no longer publish',
     );
     // The score must reach the response unmodified; a second adjustment on the
-    // way out would be a fifth input the score line never shows.
+    // way out would be a fourth input the score line never shows.
     assert.match(source, /\n {6}disruptionScore,\n/);
-    // Three of the four terms are collapsed into computeDisruptionScore, so the
-    // call site alone cannot see a fifth input added inside it.
+    // Two of the three terms are collapsed into computeDisruptionScore, so the
+    // call site alone cannot see a fourth input added inside it.
     const weighted = repo('server/worldmonitor/supply-chain/v1/_scoring.mjs')
       .match(/export function computeDisruptionScore\([^)]*\) \{([\s\S]*?)\n\}/);
     assert.ok(weighted, '_scoring.mjs must export computeDisruptionScore');
     assert.equal(
       weighted[1].trim(),
-      'return Math.min(100, threatLevel + warningComponent(warningCount) + aisComponent(maxCongestionSeverity));',
+      'return Math.min(100, threatLevel + warningComponent(warningCount));',
       'the weighted components changed; restate the inputs in CHOKEPOINT_SCORE_INPUTS '
       + '(scripts/chokepoint-page-content.mjs) before widening this guard',
     );
@@ -8757,18 +8796,18 @@ describe('chokepoint disruption-score methodology', () => {
   it('discloses the same excluded metrics in every section that states the formula', () => {
     assert.deepEqual(
       CHOKEPOINT_SCORE_CONTEXT_ONLY,
-      ['AIS event counts', 'relay transit counts', 'PortWatch week-over-week movement'],
+      ['AIS congestion severity', 'AIS event counts', 'relay transit counts', 'PortWatch week-over-week movement'],
       'the published context-only list changed; confirm each entry is still absent from the score '
       + 'and restate it on every surface below',
     );
     const llmsFull = repo('public/llms-full.txt');
     const sections = [
-      [BLOG_EXPLAINER, section(repo(BLOG_EXPLAINER), SCORE_HEADING), 'Nothing else moves the number. AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs.'],
+      [BLOG_EXPLAINER, section(repo(BLOG_EXPLAINER), SCORE_HEADING), 'Nothing else moves the number. AIS congestion severity, AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs.'],
       [METHODOLOGY, section(repo(METHODOLOGY), 'Score Badge'), EN_METHODOLOGY_EXCLUSION],
       [ZH_METHODOLOGY, section(repo(ZH_METHODOLOGY), '评分徽章'), ZH_METHODOLOGY_EXCLUSION],
       [FINANCE_DATA, sectionAtLevel(repo(FINANCE_DATA), 'Supply Chain Disruption Intelligence', 3), EN_FINANCE_EXCLUSION],
       [ZH_FINANCE_DATA, sectionAtLevel(repo(ZH_FINANCE_DATA), '供应链中断情报', 3), ZH_FINANCE_EXCLUSION],
-      ['public/llms-full.txt (explainer)', section(llmsFull, SCORE_HEADING), 'Nothing else moves the number. AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs.'],
+      ['public/llms-full.txt (explainer)', section(llmsFull, SCORE_HEADING), 'Nothing else moves the number. AIS congestion severity, AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs.'],
       ['public/llms-full.txt (methodology)', section(llmsFull, 'Score Badge'), EN_METHODOLOGY_EXCLUSION],
     ];
     for (const [label, body, expected] of sections) {
@@ -8812,7 +8851,6 @@ describe('chokepoint disruption-score methodology', () => {
     );
     assert.notEqual(mutated, source, 'the maxSeverity mutation must apply');
     assert.match(declarationOf(mutated, 'maxSeverity'), /wowChangePct/);
-    assert.throws(() => assertScoreTermSources(mutated), /wowChangePct/);
   });
 
   it('rejects an anomaly-bonus coefficient change', () => {
@@ -8828,8 +8866,8 @@ describe('chokepoint disruption-score methodology', () => {
   it('rejects an extra published formula term', () => {
     const source = repo(METHODOLOGY);
     const mutated = source.replace(
-      'threatLevelWeight + warningComponent + aisComponent + anomalyBonus',
-      'threatLevelWeight + warningComponent + aisComponent + anomalyBonus + wowChangePct',
+      'threatLevelWeight + warningComponent + anomalyBonus',
+      'threatLevelWeight + warningComponent + anomalyBonus + wowChangePct',
     );
     assert.notEqual(mutated, source, 'the formula-term mutation must apply');
     assert.throws(() => assertFormulaContracts([
@@ -8840,8 +8878,8 @@ describe('chokepoint disruption-score methodology', () => {
   it('rejects reversed context-only prose', () => {
     const source = repo(METHODOLOGY);
     const mutated = source.replace(
-      'are published as context and never enter\nthe score.',
-      'are published as score inputs and enter\nthe score.',
+      'published as context and never enter the score.',
+      'published as score inputs and enter the score.',
     );
     assert.notEqual(mutated, source, 'the exclusion mutation must apply');
     assert.throws(() => assertExactExclusion(
@@ -8854,8 +8892,8 @@ describe('chokepoint disruption-score methodology', () => {
   it('rejects score drift in the Chinese methodology mirror', () => {
     const source = repo(ZH_METHODOLOGY);
     const mutated = source.replace(
-      'threatLevelWeight + warningComponent + aisComponent + anomalyBonus',
-      'threatLevelWeight + warningComponent + aisComponent',
+      'threatLevelWeight + warningComponent + anomalyBonus',
+      'threatLevelWeight + warningComponent',
     );
     assert.notEqual(mutated, source, 'the Chinese formula mutation must apply');
     assert.throws(() => assertFormulaContracts([

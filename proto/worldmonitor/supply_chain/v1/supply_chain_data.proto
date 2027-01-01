@@ -136,12 +136,11 @@ message ChokepointInfo {
   double lat = 3;
   double lon = 4;
   int32 disruption_score = 5;
-  // Traffic-light score badge: green (<20), yellow (20-49), or red (>=50).
-  // Not an operational closure taxonomy.
+  // Score badge: green (<20), yellow (20-49) or red (>=50), not a closure taxonomy.
   string status = 6;
   int32 active_warnings = 7;
-  // AIS-derived congestion level. "normal" is an observed AIS level, not a
-  // default. Empty when ais_snapshot_available is false.
+  // AIS congestion level. "normal" is an observed AIS level, not a default.
+  // Empty when ais_snapshot_available is false.
   string congestion_level = 8;
   repeated string affected_routes = 9;
   string description = 10;
@@ -151,13 +150,15 @@ message ChokepointInfo {
   TransitSummary transit_summary = 14;
   FlowEstimate flow_estimate = 15;
   WarRiskTier war_risk_tier = 16;
-  // True when the NGA navigational-warning source returned a valid response,
-  // empty list included; a missing value fails closed.
+  // True on a valid NGA warnings response, empty or not; a missing value
+  // fails closed.
   bool navigational_warnings_available = 17;
-  // True when the AIS snapshot source returned a valid response; owns
-  // ais_disruptions and congestion_level. A missing value fails closed.
+  // True on a valid AIS snapshot with no known gap here; owns ais_disruptions
+  // and congestion_level. A missing value fails closed.
   bool ais_snapshot_available = 18;
   ChokepointLiveMonitor live_monitor = 19;
+  // No active AIS feed covers this strait.
+  bool ais_coverage_gap = 20;
 }
 
 message ChokepointLiveMonitor {
@@ -213,19 +214,19 @@ message TransitSummary {
   // so they stay terse. This detached block is not emitted. The contracts
   // are explained in server/worldmonitor/supply-chain/v1/get-chokepoint-status.ts.
 
-  // False when PortWatch returned no history this cycle; wow_change_pct,
-  // history and official_*/baseline_* are then zero-state fill.
+  // False when PortWatch returned no history; wow_change_pct, history and
+  // official_*/baseline_* are then zero fill.
   bool data_available = 12;
-  // False when the relay's 24h AIS window held no crossings; today_* are then
-  // unsupplied, not a measured zero.
+  // False when the 24h AIS window held no crossings or ais_coverage_gap is
+  // true; today_* are then unsupplied, not a measured zero.
   bool today_counts_available = 13;
-  // IMF PortWatch latest published day, YYYY-MM-DD (lag of several days); empty means
-  // withhold official_latest_total and official_avg_7d (absent below 7 days).
+  // IMF PortWatch latest day, YYYY-MM-DD (lags days); empty withholds
+  // official_latest_total and official_avg_7d (absent under 7 days).
   string official_latest_date = 14;
   int32 official_latest_total = 15;
   optional double official_avg_7d = 16;
-  // Mean daily transits, 12 months ending a year before the seed; 0 means
-  // withhold. baseline_from/to: YYYY-MM-DD bounds, inclusive.
+  // Mean daily transits over 12 months ending a year before the seed; 0
+  // withholds. baseline_from/to: inclusive YYYY-MM-DD bounds.
   double baseline_avg_daily = 17;
   string baseline_from = 18;
   string baseline_to = 19;

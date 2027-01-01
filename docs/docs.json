@@ -1591,6 +1591,26 @@
       "destination": "/features"
     },
     {
+      "source": "/desktop-application",
+      "destination": "/desktop-app"
+    },
+    {
+      "source": "/news-feeds",
+      "destination": "/panels/news-feeds"
+    },
+    {
+      "source": "/ai-forecasts",
+      "destination": "/panels/forecast"
+    },
+    {
+      "source": "/algorithms/geographic-convergence",
+      "destination": "/geographic-convergence"
+    },
+    {
+      "source": "/algorithms/country-instability-index",
+      "destination": "/country-instability-index"
+    },
+    {
       "source": "/zh/api-reference/aviationservice/:slug*",
       "destination": "/api-reference/aviationservice/:slug*"
     },

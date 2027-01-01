@@ -26,9 +26,21 @@ export function cyberIncidentKindLabel(kind: CyberIncidentKind, translate?: MapL
   return labelOr(translate, `popups.cyberIncident.kinds.${kind}`, KIND_LABELS[kind]);
 }
 
+const CYBER_REGION_NAMES = new Map<string, Intl.DisplayNames | null>();
+
 export function cyberIncidentCountryName(code: string, languageTag: string): string {
+  if (!CYBER_REGION_NAMES.has(languageTag)) {
+    try {
+      const names = new Intl.DisplayNames([languageTag], { type: 'region' });
+      if (CYBER_REGION_NAMES.size < 32) CYBER_REGION_NAMES.set(languageTag, names);
+      return names.of(code) ?? code;
+    } catch {
+      if (CYBER_REGION_NAMES.size < 32) CYBER_REGION_NAMES.set(languageTag, null);
+      return code;
+    }
+  }
   try {
-    return new Intl.DisplayNames([languageTag], { type: 'region' }).of(code) ?? code;
+    return CYBER_REGION_NAMES.get(languageTag)?.of(code) ?? code;
   } catch {
     return code;
   }

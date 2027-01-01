@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>MCP access by plan · World Monitor</title>
+  <link rel="icon" href="/favico/favicon-32x32.png">
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #0b1015; color: #edf3f7; font: 16px/1.55 system-ui, sans-serif }
+    main { width: min(100% - 40px, 800px); margin: auto; padding: clamp(28px, 6vw, 64px) 0 }
+    header { display: flex; align-items: center; gap: 10px; font-weight: 650 }
+    h1 { font-size: clamp(30px, 5vw, 46px); letter-spacing: -.04em; line-height: 1.1; margin: 1em 0 .35em }
+    p { margin: 0; color: #b6c5d2; max-width: 68ch }
+    section { margin-top: 32px }
+    h2 { font-size: 18px; margin: 0 0 8px }
+    table { width: 100%; border-collapse: collapse; font-size: 15px; text-align: left }
+    th, td { border-bottom: 1px solid #2a3742; padding: 13px 8px; vertical-align: top }
+    th:first-child { padding-left: 0 }
+    thead th { color: #95aabe; font-size: 13px; font-weight: 500 }
+    td { color: #c7d4de }
+    td:last-child { color: #87e3c1; font-variant-numeric: tabular-nums }
+    code { color: #e1ebf2; overflow-wrap: anywhere }
+    @media (max-width: 560px) {
+      table { font-size: 14px }
+      th, td { padding: 12px 4px }
+      td:last-child { padding-right: 0 }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><img src="/favico/android-chrome-96x96.png" alt="" width="30" height="30">World Monitor</header>
+    <h1>MCP access by plan</h1>
+    <p>The World Monitor account you connect determines which tools you can use and how many requests you can make each day.</p>
+    <section aria-label="Plan comparison">
+      <table aria-label="World Monitor MCP plans and daily limits">
+        <thead><tr><th scope="col">Plan</th><th scope="col">Tool access</th><th scope="col">Daily limit</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Free</th><td>Selected cached data</td><td>5 calls across 3 request windows</td></tr>
+          <tr><th scope="row">Pro</th><td>Includes the news dashboard</td><td>50 calls</td></tr>
+          <tr><th scope="row">Pro Business</th><td>Pro tools and travel risk assessments</td><td>250 calls</td></tr>
+          <tr><th scope="row">API Starter</th><td>MCP and REST API</td><td>1,000 shared units</td></tr>
+          <tr><th scope="row">API Business</th><td>MCP, REST API and travel risk assessments</td><td>10,000 shared units</td></tr>
+          <tr><th scope="row">Enterprise</th><td>As defined in your agreement</td><td>Contract limit</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section>
+      <h2>When does access reset?</h2>
+      <p>Daily limits reset at 00:00 UTC. On Free, a new request window starts after 15 minutes of inactivity. You can keep using your third window until you reach five calls or the window closes. On API plans, the number of units used depends on the tool.</p>
+    </section>
+    <section>
+      <h2>Check your remaining allowance</h2>
+      <p>Ask your assistant to run <code>get_mcp_allowance</code>. This check does not use your daily allowance. If a tool is outside your plan, waiting for a reset will not change access.</p>
+    </section>
+  </main>
+</body>
+</html>

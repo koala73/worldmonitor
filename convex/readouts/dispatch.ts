@@ -367,15 +367,14 @@ function withDeadline<T>(promise: Promise<T>, timeoutMs: number, label: string):
   });
 }
 
-function extractFinalSpecsFromDigest(
-  data: DigestRenderedData,
-): Array<{ experimentId: string; period: string }> {
-  return (data.finalReadouts ?? [])
-    .map((item) => {
-      const detail = data.detailSections.find((d) => d.experimentId === item.experimentId);
-      return detail ? { experimentId: item.experimentId, period: detail.period } : null;
-    })
-    .filter((x): x is { experimentId: string; period: string } => x !== null);
+function extractFinalSpecsFromDigest(data?: DigestRenderedData) {
+  // The stored summary rows retain evaluation times even when the payload
+  // budget strips detail sections. Never infer an identity from a newer run.
+  return (data?.finalReadouts ?? []).flatMap(({ experimentId }) => {
+    const row = data?.activeRows?.find((r) => r.experimentId === experimentId);
+    if (!row?.period || row.phase !== "final" || typeof row.lastEvaluatedAt !== "number") return [];
+    return [{ experimentId, period: row.period, evaluatedAt: row.lastEvaluatedAt }];
+  });
 }
 
 export interface DispatchRunnerDeps {
@@ -868,7 +867,6 @@ export async function runDailyReadoutDispatch(
   const activeRows: DigestActiveRow[] = [];
   const finalReadouts: DigestFinalItem[] = [];
   const detailSections: DigestDetailSection[] = [];
-  const specsToMarkFinal: Array<{ experimentId: string; period: string }> = [];
 
   const counts = {
     readyToClose: 0,
@@ -938,7 +936,6 @@ export async function runDailyReadoutDispatch(
         nextAction: ev.nextAction ?? `Review final verdict for ${spec.title}`,
         cause: ev.cause,
       });
-      specsToMarkFinal.push({ experimentId: spec.id, period: ev.period });
     } else {
       if (ev.verdict === "BROKEN") counts.broken++;
       else if (ev.verdict === "KILL") counts.kill++;
@@ -1091,6 +1088,7 @@ export async function runDailyReadoutDispatch(
       },
       renderedData,
     });
+    const specsToMarkFinal = extractFinalSpecsFromDigest(renderedData);
     if (specsToMarkFinal.length > 0) {
       await ctx.runMutation(internal.readouts.ledger.markSpecsFinalDelivered, {
         digestDate: dateStr,
@@ -1273,7 +1271,7 @@ export async function runDailyReadoutDispatch(
 
   // Derive retirement stamps strictly from the canonical digest payload actually sent
   // (never from a rerun's newer evaluations if an earlier pending digest was reused).
-  const canonicalFinalSpecs = extractFinalSpecsFromDigest(canonicalData);
+  const canonicalFinalSpecs = extractFinalSpecsFromDigest(claim.renderedData);
   if (canonicalFinalSpecs.length > 0) {
     await ctx.runMutation(internal.readouts.ledger.markSpecsFinalDelivered, {
       digestDate: dateStr,
@@ -1451,22 +1449,12 @@ export async function runReadoutDeliveryRetry(
     });
 
     // Stamp any retiring final readouts included in the delayed digest.
-    const finalItems = row.renderedData?.finalReadouts ?? [];
-    if (finalItems.length > 0) {
-      const specsToStamp = finalItems
-        .map((item) => {
-          const detail = row.renderedData?.detailSections.find(
-            (d) => d.experimentId === item.experimentId,
-          );
-          return detail ? { experimentId: item.experimentId, period: detail.period } : null;
-        })
-        .filter((x): x is { experimentId: string; period: string } => x !== null);
-      if (specsToStamp.length > 0) {
-        await ctx.runMutation(internal.readouts.ledger.markSpecsFinalDelivered, {
-          digestDate: args.period,
-          specs: specsToStamp,
-        });
-      }
+    const specsToStamp = extractFinalSpecsFromDigest(row.renderedData);
+    if (specsToStamp.length > 0) {
+      await ctx.runMutation(internal.readouts.ledger.markSpecsFinalDelivered, {
+        digestDate: args.period,
+        specs: specsToStamp,
+      });
     }
   }
 

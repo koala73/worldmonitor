@@ -20,7 +20,7 @@ export interface PromoTierPrice {
 }
 
 export interface PromoPricing {
-  /** Full yearly price ("$359.99"). */
+  /** Full yearly price ("$239"). */
   listLabel: string;
   /** First-year price ("$144"). */
   promoLabel: string;

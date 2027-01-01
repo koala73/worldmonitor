@@ -15,6 +15,11 @@ import { cachedFetchJson, getCachedJson } from '../../../_shared/redis';
 import { markLlmProviderAccepted } from '../../../_shared/response-headers';
 import { CHROME_UA, yahooGate } from '../../../_shared/constants';
 import { UPSTREAM_TIMEOUT_MS, sanitizeSymbol } from './_shared';
+import {
+  fetchYahooQuoteSummaryJson,
+  recordYahooAnalystEmpty,
+  recordYahooAnalystPresent,
+} from './_yahoo-quote-summary';
 import { storeStockAnalysisSnapshot } from './premium-stock-store';
 import { searchRecentStockHeadlines } from './stock-news-search';
 import { anyAbortSignal } from '../../../../api/_abort-signal.js';
@@ -229,16 +234,12 @@ type YahooSummaryDetailResponse = {
   };
 };
 
-async function fetchPayoutRatio(symbol: string): Promise<number | undefined> {
+export async function fetchPayoutRatio(symbol: string): Promise<number | undefined> {
   try {
-    await yahooGate();
-    const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=summaryDetail`;
-    const response = await fetch(url, {
-      headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    if (!response.ok) return undefined;
-    const data = await response.json() as YahooSummaryDetailResponse;
+    const payload = await fetchYahooQuoteSummaryJson(symbol, 'summaryDetail', 'payout');
+    if (payload.status !== 'ok') return undefined;
+    const data = payload.data as YahooSummaryDetailResponse | null;
+    if (!data) return undefined;
     const raw = data.quoteSummary?.result?.[0]?.summaryDetail?.payoutRatio?.raw;
     if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return undefined;
     return raw;
@@ -1009,20 +1010,33 @@ const EMPTY_ANALYST_DATA: AnalystData = {
   fundamentals: {},
 };
 
+function analystDataIsEmpty(data: AnalystData): boolean {
+  return data.analystConsensus.total === 0
+    && data.priceTarget.numberOfAnalysts === 0
+    && data.priceTarget.mean === undefined
+    && data.priceTarget.high === undefined
+    && data.priceTarget.low === undefined
+    && data.priceTarget.median === undefined
+    && data.recentUpgrades.length === 0
+    && Object.entries(data.fundamentals).every(([key, value]) => key === 'financialCurrency' || value === undefined);
+}
+
 export async function fetchYahooAnalystData(symbol: string): Promise<AnalystData> {
   try {
-    await yahooGate();
     const modules = 'recommendationTrend,financialData,upgradeDowngradeHistory';
-    const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=${modules}`;
-    const response = await fetch(url, {
-      headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    if (!response.ok) return EMPTY_ANALYST_DATA;
+    const payload = await fetchYahooQuoteSummaryJson(symbol, modules, 'analyst');
+    if (payload.status !== 'ok') return EMPTY_ANALYST_DATA;
+    const data = payload.data as YahooQuoteSummaryResponse | null;
+    if (!data) {
+      recordYahooAnalystEmpty();
+      return EMPTY_ANALYST_DATA;
+    }
 
-    const data = await response.json() as YahooQuoteSummaryResponse;
     const result = data.quoteSummary?.result?.[0];
-    if (!result) return EMPTY_ANALYST_DATA;
+    if (!result) {
+      recordYahooAnalystEmpty();
+      return EMPTY_ANALYST_DATA;
+    }
 
     const currentPeriod = result.recommendationTrend?.trend?.find((t) => t.period === '0m') || result.recommendationTrend?.trend?.[0];
     const analystConsensus: AnalystConsensus = currentPeriod ? {
@@ -1075,7 +1089,10 @@ export async function fetchYahooAnalystData(symbol: string): Promise<AnalystData
       financialCurrency: optionalFinancialCurrency(fd.financialCurrency),
     } : {};
 
-    return { analystConsensus, priceTarget, recentUpgrades, fundamentals };
+    const parsed = { analystConsensus, priceTarget, recentUpgrades, fundamentals };
+    if (analystDataIsEmpty(parsed)) recordYahooAnalystEmpty();
+    else recordYahooAnalystPresent();
+    return parsed;
   } catch {
     return EMPTY_ANALYST_DATA;
   }
@@ -1984,10 +2001,19 @@ export async function analyzeStock(
   const cacheKey = buildAnalyzeStockCacheKey(symbol, includeNews) + aiRoutingCacheSuffix(aiRouting);
 
   const fetchFreshAnalysis = async (): Promise<AnalyzeStockResponse | null> => {
-    const [historyOutcome, analystData] = await Promise.all([
-      fetchYahooHistoryOutcome(symbol),
-      fetchYahooAnalystData(symbol),
-    ]);
+    const historyRequest = fetchYahooHistoryOutcome(symbol);
+    const analystRequest = fetchYahooAnalystData(symbol);
+    // The news search is billed, so it waits for a usable history, but not for
+    // the analyst request that queues behind the Yahoo gate.
+    const newsRequest = historyRequest.then(async (outcome) => (
+      includeNews && outcome.status === 'success'
+        ? (await searchRecentStockHeadlines(symbol, '', NEWS_LIMIT)).headlines
+        : []
+    ));
+    // Awaited below. This only stops a rejection that lands while analyst data
+    // is still pending from being reported as unhandled.
+    newsRequest.catch(() => {});
+    const [historyOutcome, analystData] = await Promise.all([historyRequest, analystRequest]);
     // Throwing, not returning null, keeps a timeout on cachedFetchJson's 30s
     // fetcher-error TTL (and its warning) rather than a 120s negative cache.
     if (historyOutcome.status === 'request-failed') {
@@ -2012,29 +2038,34 @@ export async function analyzeStock(
     const marketSession = usEquityHoursApply(symbol, history.currency || 'USD')
       ? getUsEquitySessionAt(options.now)
       : '';
-    const [rawHeadlines, dividend, extendedQuote, earningsCalendar] = await Promise.all([
-      includeNews ? searchRecentStockHeadlines(symbol, '', NEWS_LIMIT).then((r) => r.headlines) : Promise.resolve([]),
+    // The model prompt uses none of the dividend, extended-hours or earnings
+    // data, so those load while the model runs.
+    const runAiStep = async () => {
+      const headlines = alignStockHeadlines(await newsRequest, marketSession !== '');
+      const overlays = await buildAiOverlay(
+        symbol,
+        symbol,
+        technical,
+        headlines,
+        analystData.fundamentals,
+        fundamentalScore,
+        compositeScore,
+        ratingSignal,
+        toLlmRoutingPolicy(aiRouting),
+        // A billed reply keeps the gateway's quota slot charged whatever the
+        // request ends as.
+        () => markLlmProviderAccepted(ctx.request),
+      );
+      return { headlines, overlays };
+    };
+    const [{ headlines, overlays }, dividend, extendedQuote, earningsCalendar] = await Promise.all([
+      runAiStep(),
       fetchDividendProfile(symbol, technical.currentPrice),
       (marketSession === 'pre' || marketSession === 'post')
         ? fetchExtendedHoursQuote(symbol, marketSession)
         : Promise.resolve(null),
       fetchUpcomingEarnings(),
     ]);
-    const headlines = alignStockHeadlines(rawHeadlines, marketSession !== '');
-    const overlays = await buildAiOverlay(
-      symbol,
-      symbol,
-      technical,
-      headlines,
-      analystData.fundamentals,
-      fundamentalScore,
-      compositeScore,
-      ratingSignal,
-      toLlmRoutingPolicy(aiRouting),
-      // A billed reply keeps the gateway's quota slot charged whatever the
-      // request ends as.
-      () => markLlmProviderAccepted(ctx.request),
-    );
     const analysisAt = history.candles[history.candles.length - 1]?.timestamp || Date.now();
     const earnings = selectEarningsForSymbol(earningsCalendar, symbol, (options.now ?? new Date()).toISOString().slice(0, 10));
     const response = buildAnalysisResponse({
@@ -2070,10 +2101,12 @@ export async function analyzeStock(
     cached = options.now
       ? await fetchFreshAnalysis()
       : await cachedFetchJson<AnalyzeStockResponse>(cacheKey, CACHE_TTL_SECONDS, fetchFreshAnalysis, undefined, {
-          // Worst-case fetcher budget: 2× UPSTREAM_TIMEOUT_MS sequenced (10s+10s for
-          // history/analyst then headlines/dividend) + 20s LLM overlay + small
-          // overhead. 60s safely sits above this so the cache safety net (#3539)
-          // doesn't pre-empt the caller's own per-stage timeouts.
+          // Worst-case fetcher budget: history/analyst then headlines, each
+          // Yahoo quoteSummary stage bounded by the 15s deadline or
+          // UPSTREAM_TIMEOUT_MS, + 20s LLM overlay + small overhead. Dividend
+          // and extended-hours data overlap the model step. 60s sits above
+          // this so the cache safety net (#3539) doesn't pre-empt the
+          // caller's own per-stage timeouts.
           timeoutMs: 60_000,
         });
   } catch (err) {

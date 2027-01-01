@@ -101,7 +101,7 @@ async function fetchUsgs(fetchFn) {
 // Written only while this run still holds the seed lock, so a delayed run cannot
 // overwrite a newer run's corrections.
 function writeProviderSnapshots(snapshots, lockFence) {
-  return writeExtraKey(EARTHQUAKE_PROVIDERS_KEY, snapshots, CACHE_TTL, undefined, { lockFence });
+  return writeExtraKey(EARTHQUAKE_PROVIDERS_KEY, snapshots, CACHE_TTL, undefined, { lockFence, compressPayload: true });
 }
 
 async function fetchEarthquakes({ runId }) {

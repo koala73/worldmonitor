@@ -12,6 +12,8 @@
       "/scripts/vendor/**",
       "/scripts/seed-public-safety-incidents.mjs",
       "/scripts/data/country-centroids.json",
+      "/scripts/data/us-land-boundary.json",
+      "/scripts/data/us-incident-places.json.gz",
       "/scripts/shared/**",
       "/scripts/_*.mjs",
       "/scripts/lib/**",

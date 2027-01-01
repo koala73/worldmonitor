@@ -36,7 +36,7 @@ The normal deployment architecture is intentionally small:
 | Service selection | Railway's native watch paths, backed by `scripts/railway-services.json`, its closure audit, and the exact identity roster in `scripts/railway-native-autodeploy-fleet.json` | A source migration may change `source.checkSuites` only. It must not change watch paths, fleet identity, or another service field. |
 | Desired configuration sync | Main-only `Railway Registry Sync` workflow | Apply registry-managed watch paths, Dockerfile paths, and cron schedules from the current `main` revision. Verify through the separate Viewer identity. |
 | Deployment creation | Railway's native GitHub integration on explicit branch `main` | No GitHub Actions workflow dispatches, retries, leases, or repairs a normal deployment. |
-| Drift detection | One six-hourly, read-only Railway workflow after the monitor migration | Missing, detached, replaced, unexpected, unknown, failed, skipped, overdue, or contradictory state is red. The monitor has no mutation token, dispatch permission, retry, reviewer, or acceptance baseline. |
+| Drift detection | One six-hourly, read-only Railway workflow after the monitor migration | Missing, detached, replaced, unexpected, unknown, failed, skipped, overdue, or contradictory state is red. The monitor has no mutation token, dispatch permission, deployment retry, reviewer, or acceptance baseline. |
 | Recovery | Operator diagnosis followed by an explicit Railway action or batch rollback | Recovery is never automatic and never turns missing evidence green. Seed/ingestion freshness remains a separate acceptance surface. |
 
 The permanent monitor uses a credential issued to a dedicated Railway
@@ -621,6 +621,12 @@ history and Git closure. It normally makes one bounded fleet-history request
 after the per-service projection and performs direct history fallback only when
 a service has no stable active-deployment baseline.
 
+The check repeats the service-list and environment-id reads once when the
+first attempt times out, loses its connection, or returns an unreadable body. A
+rejected token or any other answer from Railway fails at once. Both attempts
+count against the 13-minute run budget, and the run fails if the second one
+does.
+
 The job runs only for the literal `refs/heads/main`. It freezes the event SHA
 against the checkout SHA, uses full Git history with a blobless filter, and
 fails if the exact comparison commit cannot be fetched. It passes that
@@ -654,8 +660,15 @@ stream then reads only far enough to cross the frozen comparison commit's
 timestamp, which preserves newer `SKIPPED`, `FAILED`, and in-flight evidence.
 Only a service with no active running source, or one whose source changes while
 the two read-only snapshots are taken, falls back to a direct history read. If
-the recent stream cannot cross the comparison timestamp, the check still fails
-closed; it does not turn a capped or rate-limited read into health.
+the fleet stream itself fails, every service is read directly. Direct reads keep
+the same `activeDeployments` baseline, because skipped pushes can fill the whole
+window, and a newer running record in the direct read still replaces it.
+Railway can return fewer rows than a request asks for (100 for `--limit 1000`
+on 2026-12-30), so the fleet stream and the deep re-read count records and
+follow the cursor. The fleet stream may use half of the time left in the run,
+which leaves the rest for direct reads. If the recent stream cannot cross the
+comparison timestamp, the check still fails closed; it does not turn a capped or
+rate-limited read into health.
 
 The watch-path filter is one way a merge fails to reach production; a GitHub
 integration that stopped delivering (#6064) and a build that failed after the
@@ -1391,7 +1404,7 @@ last-good observations with an unavailable source status.
 | **Replaces** | 6 services |
 | **Net savings** | 5 slots |
 | **Members** | BIS Data (12h), CBR Rates (daily), BoC Valet (daily), StatCan WDS (daily), China Macro (36h), China Release Calendar (36h), China Policy Events (6h), BIS Extended (12h), BLS Series (daily), Eurostat (daily), Eurostat House Prices (7d), Eurostat Government Debt (2d), Eurostat Industrial Production (daily), IMF Macro (30d), National Debt (30d), National Debt Treasury anchor (daily; first at 10:00, second at 08:00 and 09:00), FAO FFPI (daily), World Bank External Debt (30d), BIS LBS (7d), FATF Listing (30d), Education Attainment (7d), World CPI IMF (daily), World CPI Eurostat (daily), World CPI JP e-Stat (daily), World CPI AU ABS (daily) |
-| **Wall budget** | 550 seconds, with bounded parallel freshness prefetch. The runner defers a section when its timeout plus 10-second kill grace cannot fit, leaving time for the scheduler's bounded acknowledgement before Railway's 600-second limit. Physical Premiums leads 08:00 and 09:00 with the National Debt Treasury anchor second; Education leads Sunday 08:00 with the Treasury anchor second and Physical third. At 10:00, the Treasury anchor leads, then one macro member according to the persistent `bundle:turn:macro` cursor, followed by Physical and the remaining rotated members. The existing scheduler lease prevents overlapping rotation turns; completed failed runs advance the cursor too. Every macro member, including never-seeded food feeds, therefore receives a first admission slot within one rotation, even if earlier members repeatedly time out. Completed members skip through their interval gates. Apply the updated source-controlled cron only during an approved Railway rollout. |
+| **Wall budget** | 550 seconds, with bounded parallel freshness prefetch. The runner defers a section when its timeout plus 10-second kill grace cannot fit, leaving time for the scheduler's bounded acknowledgement before Railway's 600-second limit. Physical Premiums leads 08:00 and 09:00 with the National Debt Treasury anchor second; Education leads Sunday 08:00 with the Treasury anchor second and Physical third. At 10:00, the Treasury anchor leads, then one macro member according to the persistent `bundle:turn:macro` cursor, followed by Physical and the remaining rotated members. The existing scheduler lease prevents overlapping rotation turns; completed failed runs advance the cursor too. Every macro member, including never-seeded food feeds, therefore receives a first admission slot within one rotation, even if earlier members repeatedly time out. Completed members skip through their interval gates. A member whose source failed twice in a row (`GRACEFUL_FAIL` or `PUBLISH_BLOCKED`) gets one attempt per UTC day until it succeeds. The other ticks log `status=BACKOFF` and count it as skipped. A new build does not lift the pause. To retry sooner, delete `bundle:section-failure:macro:<member>`. Crashes and timeouts are never paused. Apply the updated source-controlled cron only during an approved Railway rollout. |
 
 ### Bundle 9: seed-bundle-health
 
@@ -1672,6 +1685,87 @@ Keep both workers on the production Upstash REST URL and token. On the dispatche
 
 Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, follow the France trial rollback precautions below before restoring the previous successful worker image, then verify the next scheduled execution.
 
+##### US incident pilot
+
+The pilot defaults off. Set `US_INCIDENT_PILOT=1` on `seed-bundle-derived-signals` and
+`seed-public-safety-incidents`. After a scheduled ingestion and rebuild, check the USGS
+checkpoint, incident IDs and event times. Enable the same flag on the incident API
+and any participating webhook dispatcher. Test `countries=US` on list, changes and
+coverage and confirm `eu_only=true` excludes US records. Healthy US inputs still
+yield partial coverage. Disable readers first for rollback, then both workers.
+Retained reports expire within seven days.
+
+USGS covers magnitude 2.5+ earthquakes inside the bundled US land boundary.
+Small islands and coastal events can be missed. Events expire after 24 hours.
+Only set `US_INCIDENT_CBS_RIGHTS=1` on participating services after confirming
+headline redistribution and external model processing rights. The Chicago,
+New York, Los Angeles and Miami RSS editions share a single source budget.
+Only headlines with explicit supported locations qualify. Coverage is sparse.
+
+To enable paid decisions for these headlines, set `US_INCIDENT_CONSENSUS=1` and
+`OPENROUTER_API_KEY` on the incident producer. Check `US consensus` counts,
+disagreements and errors separately from France. Each country has its own
+48-report limit and concurrent 20-second budget. Clear the US consensus flag
+to use rules alone. USGS never goes to models.
+
+###### Nationwide source enrollment
+
+The scheduled worker has 199 local media candidates across 50 states and DC,
+plus California emergency management and Delaware State Police. The list in
+`scripts/shared/us-local-feeds.js` is separate from the general news catalog.
+Listing a host does not itself grant redistribution rights; active rollout is
+still gated by `US_INCIDENT_LOCAL_RIGHTS`, and rolled-out providers are counted
+in active source attribution via `npm run generate`.
+
+With the US pilot on, set `US_INCIDENT_LOCAL_RIGHTS` to the same comma-separated
+exact hostnames on ingestion, producer, API and participating dispatchers.
+Use the host in the feed URL, including any `www.` prefix. There is no wildcard.
+Verify each publisher's headline retention, redistribution and external model
+processing rights before adding it. Remove grants from readers first to revoke.
+State agency notices skip model calls. Local news shares the existing US budget.
+Keep the paid classifier off during source qualification.
+
+Set `US_INCIDENT_NWS=1` separately on those services for the NWS active severe
+and extreme warning snapshot. Only actual, unexpired warnings with one whole
+county SAME code qualify. Failed or incomplete snapshots do not carry prior
+warnings into the next build. Multi-county and zone alerts are not covered.
+This half-hour pipeline cannot replace emergency notifications.
+
+Inspect `usStates` in the retained run summary and the producer's
+`[incidents] US local coverage` log. Compare listed hosts, enabled hosts,
+successful fetches, explicitly located candidate stories, storage omissions
+and resulting local records. An item can repeat on successive runs. A fetch
+does not guarantee freshness or a usable report. Check source timestamps and
+gaps in coverage separately. A candidate's state disambiguates an explicit
+site. Syndicated or out-of-area stories can still be misplaced. Long identical
+headlines in one state and UTC hour share an evidence key. Paraphrases can
+still duplicate an incident. Validate these cases before public rollout.
+
+To refresh the geographic index, download the 2024 national place and county
+files from the [Census Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2024.html).
+Unzip them and run `node scripts/build-us-incident-places.mjs <place.tsv> <counties.tsv>`.
+The gzipped index ships with both workers. Census internal points are only
+approximate locality markers. County names do not produce precise coordinates.
+
+##### Live France incident decisions
+
+Set `FRANCE_INCIDENT_CONSENSUS=1` only on `seed-public-safety-incidents` with
+`OPENROUTER_API_KEY`. This takes precedence over the shadow trial. The worker
+sends redacted headlines and permitted excerpts to Jev and Gemini for French
+local media with event evidence in France. Official sources always use rules.
+Each run allows 48 recent reports (ingested within two hours) and a 20-second
+model budget. Disagreement, errors and unprocessed inputs use rules. An agreed
+class or exclusion still passes through historical and lifecycle safeguards.
+
+Check the scheduled run's `France consensus` counts and subsequent seed success.
+`accepted` and `rejected` count new model agreements. `addedByClassifier` and
+`removedByClassifier` compare inclusion with rules across the rebuilt batch,
+including reused decisions, before incident grouping and map eligibility.
+Verify the published snapshot separately. Only the private reconciliation
+snapshot retains decisions keyed by input hash. Clear the flag to restore
+rules and drop cached decisions on the next successful rebuild. This cannot
+recall notifications already delivered.
+
 ##### Optional France incident comparison
 
 On `seed-public-safety-incidents` only, set `OPENROUTER_API_KEY` and an explicit
@@ -1909,6 +2003,32 @@ state `OK` confirms the publish. Then confirm labels with `get_media_perspective
 groups that have labels show a filled `method`, `model` and `promptVersion`.
 Early on, some groups can still be all `unlabeled`, which is expected while
 coverage builds.
+
+**Media framing compression rollout.** Leave `MEDIA_FRAMING_COMPRESS_WRITES`
+unset by default. Only `1` on `seed-media-framing` enables compressed subject
+values. The index, activation marker and seed metadata keep their formats.
+
+1. Deploy readers first. Verify the running revisions and rollback images of
+   every seeder and every serving `ListMediaPerspective` instance that shares
+   this Redis database. Test both plain and `framingGzipV1` fixtures with
+   each revision. Confirm the Railway watch paths include
+   `scripts/shared/media-framing-codec.mjs`. Drain old runs and disable any
+   old writer before opt-in. An old seeder can pay to classify retained
+   headlines again and overwrite labels. An old API silently omits labels.
+2. After separate approval, enable writes and observe two natural 30-minute
+   cycles. Check both publishes, subject counts and TTLs, retained label
+   reuse, classification volume, backlog and bytes. Small or oversized stores
+   can stay plain. After the response cache expires, verify a cold API build
+   for a large compressed subject against its stored labels. Check counts,
+   method, model, prompt version, CPU and latency. Stop on unexpected loss,
+   replay, read failures or excessive cold cost.
+3. To roll back, unset the flag, drain enabled writers and keep both readers
+   deployed. Wait for a complete plain rewrite. Check every subject key,
+   including keys outside the latest index, for plain JSON or confirmed expiry.
+   A failed batch can leave mixed formats even if the index looks healthy.
+   After a partial run, repeat the check after the next successful cycle.
+   Recover unreadable values from known good data before retrying. Downgrade
+   readers only after no wrapper remains and a cold API read confirms labels.
 
 The bilateral HS4 cron uses `COMTRADE_API_KEYS` and a 480-request hard budget
 under the provider's 500-call daily quota (corrected in #7990). The authenticated route requests

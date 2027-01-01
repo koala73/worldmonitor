@@ -17,16 +17,16 @@ const QUOTE = {
   kind: 'preview',
   fromPlanKey: 'pro_monthly',
   toPlanKey: 'pro_annual',
-  chargeAmount: 10496,
+  chargeAmount: 5656,
   currency: 'USD',
-  renewalAmount: 35999,
+  renewalAmount: 23900,
   renewalCurrency: 'USD',
   renewalDate: '2027-11-26T10:00:00Z',
   billingPeriod: 'annual',
   discounted: true,
   percentOff: 60,
 } as unknown as ProBusinessUpgradeResponse;
-const LIST_QUOTE = { ...QUOTE, chargeAmount: 33503, discounted: false, percentOff: null } as unknown as ProBusinessUpgradeResponse;
+const LIST_QUOTE = { ...QUOTE, chargeAmount: 21404, discounted: false, percentOff: null } as unknown as ProBusinessUpgradeResponse;
 
 class PromoEnded extends Error {}
 
@@ -74,6 +74,6 @@ describe('dashboard Pro Yearly re-quote dialog', () => {
     const open = openDialogText();
     expect(open).toHaveLength(1);
     expect(open[0]).toContain('The offer is no longer available and your plan has not changed.');
-    expect(open[0]).toContain('$335.03');
+    expect(open[0]).toContain('$214.04');
   });
 });

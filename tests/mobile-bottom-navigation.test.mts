@@ -228,16 +228,18 @@ describe('mobile P0 navigation shell (#5201)', () => {
     }
   });
 
-  it('lets the open phone layer list fill the map and scroll instead of zooming it (#11157)', () => {
+  it('lets the open phone layer list size to its toggles and scroll instead of zooming it (#11157, #13098)', () => {
     const rule = css.match(/\n  \.layer-toggles\.map-control-panel:not\(\.deckgl-layer-toggles\):not\(\.map-control-collapsed\) \{([^}]*)\}/);
     assert.ok(rule, 'mobile open layer list rule');
     assert.match(rule[1], /top: 8px;/);
-    assert.match(rule[1], /bottom: 58px;/);
-    assert.match(rule[1], /max-height: none;/);
+    assert.match(rule[1], /bottom: auto;/);
+    assert.match(rule[1], /max-height: calc\(100% - 66px\);/);
     assert.match(rule[1], /overflow-y: auto;/);
     assert.match(rule[1], /overscroll-behavior: contain;/);
     const map = readFileSync(new URL('../src/components/Map.ts', import.meta.url), 'utf8');
-    assert.match(map, /'wheel',\s*\(e\) => \{\s*\/\/[^\n]*\n\s*if \(e\.target instanceof Element && e\.target\.closest\('\.layer-toggles[^']*'\)\) return;\s*e\.preventDefault\(\);/);
+    const longPress = readFileSync(new URL('../src/utils/long-press.ts', import.meta.url), 'utf8');
+    assert.match(map, /'wheel',\s*\(e\) => \{\s*\/\/[^\n]*\n\s*if \(e\.target instanceof Element && e\.target\.closest\(MAP_OVERLAY_SELECTOR\)\) return;\s*e\.preventDefault\(\);/);
+    assert.match(longPress, /export const MAP_OVERLAY_SELECTOR\s*=\s*'[^']*\.layer-toggles[^']*';/);
   });
 });
 

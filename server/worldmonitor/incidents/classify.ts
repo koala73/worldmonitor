@@ -54,16 +54,34 @@ const FRENCH_HISTORICAL_RE =
 
 const FRENCH_MONTH = /(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/;
 const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.source}\s+((?:19|20)\d{2})\b`);
-const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en ${FRENCH_MONTH.source}\b`);
+const FRENCH_TRIAL_MONTH_RE = new RegExp(
+  String.raw`\bser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)\b`,
+);
+// Editorial quizzes, reader callouts, and theater tribute reviews are not live incidents.
+const FRENCH_NON_INCIDENT_TITLE_RE =
+  /(?:^\s*quiz\b|\bavez-vous bien suivi l'(?:actualite|annee)\b|\bracontez-nous\b|\b(?:un )?spectacle rend hommage\b)/;
+// Cinema/box-office recaps are excluded only when the headline contains no live emergency
+// outside a film-plot description ("un blockbuster sur une prise d'otage").
+const FRENCH_CINEMA_RECAP_RE = /(?:^(?:cinema|box-office)\s*:|\b(?:blockbuster|box-office)\b)/;
+const FRENCH_FILM_PLOT_RE =
+  /\b(?:film|blockbuster|documentaire|serie|thriller|polar|drame|biopic) (?:sur|consacre a|racontant|inspire d[e']|autour d[e']) (?:un |une |des |le |la |l'|les )(?:(?!(?:finit|tourne|vire|eclate|declenche|interrompue?|perturbee?|provoque|cause|fait|laisse|mene|en|a|au|aux|dans|pendant|lors|sous|apres|par|avec|pour|face|suite|malgre|de|du|des|d')\b)[a-z'-]+ ){0,2}(?:alerte a la bombe|colis suspect|fusillade|coups? de feu|attaque(?: au couteau)?|coups? de couteau|attentat|braquage|prise d'otage|explosion|effondrement|fuite de gaz|fuite chimique|incendie|evacuation|agression)\b/g;
+const FRENCH_LIVE_EMERGENCY_TITLE_RE =
+  /\b(?:alerte a la bombe|colis suspect|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|attaque(?: au couteau)?|coups? de couteau|a l'arme blanche|attentat|braquage|prise d'otage|explosion|effondrement|fuite de gaz|fuite chimique|incendie|evacuation|evacuee?s?|blesses?|morts?|tuee?s?|poignardee?s?|agressee?s?)\b/;
+// Memorials and tributes are excluded unless a live emergency targets or interrupts the tribute itself.
+const FRENCH_TRIBUTE_RE = /(?:^\s*un hommage(?: rendu)?\b|\bceremonie d'hommage\b)/;
+const FRENCH_TRIBUTE_EMERGENCY_RE =
+  /\b(?:interrompue? par|perturbee? par|eclate|vise(?:nt|e)?|frappe(?:nt|e)?)\b|\b(?:alerte a la bombe|colis suspect|fuite de gaz|fuite chimique|effondrement|evacuation|evacuee?s?|en flammes|hospitalisee?s?)\b|\b(?:fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|attaque(?: au couteau)?|coups? de couteau|a l'arme blanche|attentat|braquage|prise d'otage|explosion|incendie)\b.{0,30}\b(?:lors d'|au cours d'|pendant |en marge d'|a (?:la |l')?)(?:une |la )?(?:ceremonie d')?hommage\b/;
 
 const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
 const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
+const EVENT_ACTION_RE =
+  /\b(?:(?:ouvre|ouvrent|(?:a|ont) ouvert) le feu|(?:tire|tirent|(?:a|ont) tire) (?:des coups de feu|au fusil|sur [a-z'-]+)|(?:poignarde|a poignarde|ont poignarde) (?:un|une|des|le|la|les) [a-z'-]+)\b/;
 // Allow a place with an optional article, without skipping an announcement clause.
 const PLACE_RE = /(?:(?:le|la|les) )?[a-z][a-z'-]*/;
 const EVENT_PLACE = `(?: (?:a|au|aux|en) ${PLACE_RE.source})?`;
 const RECENT_EVENT_RE = new RegExp(
-  `${EVENT_NOUN_RE.source}${EVENT_PLACE} (?:de |d'|survenue?s? |commis(?:es?)? )?${RECENT_TIME_RE.source}|` +
-  `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:une? |des |l')?${EVENT_NOUN_RE.source}`,
+  `(?:${EVENT_NOUN_RE.source}|${EVENT_ACTION_RE.source})${EVENT_PLACE} (?:de |d'|survenue?s? |commis(?:es?)? )?${RECENT_TIME_RE.source}|` +
+  `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:(?:une? |des |l')?${EVENT_NOUN_RE.source}|(?:[a-z'-]+ ){0,2}${EVENT_ACTION_RE.source})`,
 );
 const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant))\b/;
 const SERVICE_CLOSURE_RE = new RegExp(
@@ -84,6 +102,23 @@ const BUILDING_DATE_RE = new RegExp(
 );
 
 // Apply these to headlines only. Excerpts often describe a previous event.
+const ENGLISH_COURT_FOLLOWUP_RE =
+  /\b(?:convicted (?:of|for|in)|sentenced (?:to|for|in)|(?:pleads?|pleaded|pled|found) (?:not )?guilty|acquitted (?:of|in)|on trial for|trial (?:begins|opens|starts) (?:for|in))\b/;
+
+function isEnglishCourtFollowup(title: string): boolean {
+  // A trial can be the setting for a new emergency. Keep any court action
+  // in the main clause, and ignore only the background trial clause.
+  const main = title.split(/\b(?:as|while|during) (?:[a-z-]+ ){0,4}trial\b/, 1)[0]!;
+  const headline = /\b(?:evacuates?|evacuated|forces? evacuation|prompts? lockdown|injures?|kills?|shooting|shots fired|opens? fire|fire|explosion|bomb threat|stabbing|attack)\b/.test(main) ? main : title;
+  // Require a predicate boundary after passive/past statuses so "shooting
+  // injured officer" stays a conviction story, while allowing active verbs
+  // ("shoots", "stabs", "attacks") where the prior conviction is background.
+  return ENGLISH_COURT_FOLLOWUP_RE.test(headline.replace(
+    /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)(?:$|[,.!?]| (?:in|during|after|following|at|by|for|on|near|outside|while|when)\b)|(?:shoots?|stabs?|opens? fire|attacks?|flees?|escapes?)\b)/g,
+    '',
+  ));
+}
+
 const FRENCH_FOLLOWUP_RE =
   /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s? (?:.{0,30} )?en 20\d{2}|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
 // "Être agressé dans la rue" is advice or fear unless it just happened ("vient
@@ -516,6 +551,7 @@ function incidentPublisherFamily(report: RawIncidentReport): string {
 export function classifyReport(
   report: RawIncidentReport,
   nowMs: number = report.ingestedAt ?? report.publishedAt,
+  consensus?: IncidentClass | 'none',
 ): ClassifiedReport {
   const reportId = asReportId(report.reportId);
   const baseFamily = incidentPublisherFamily(report);
@@ -527,8 +563,19 @@ export function classifyReport(
   const lowConfidence = isGdeltSignal(report);
   const authority = resolveReportAuthority(report, publisherFamily);
 
+  // Ignore repeated place names without stripping substrings of incident words.
+  const site = report.incidentSiteLabel;
+  const sitePattern = site && new RegExp(site.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+  const headlineText = sitePattern ? report.title.replace(sitePattern, (match, offset: number) => {
+    const before = report.title.slice(0, offset);
+    const after = report.title.slice(offset + match.length);
+    if (/[\p{L}\p{N}]$/u.test(before) || /^[\p{L}\p{N}]/u.test(after)) return match;
+    // A leading hazard can share the site's name, as in "Hurricane warning in Hurricane".
+    if (!match.includes(' ') && after.includes(match) && !/^ (?:police|officials|authorities|firefighters)\b/i.test(after)) return match;
+    return '';
+  }) : report.title;
   const combinedRaw = [
-    report.title,
+    headlineText,
     report.summary ?? '',
     report.translatedTitle ?? '',
     report.translatedSummary ?? '',
@@ -575,7 +622,8 @@ export function classifyReport(
     };
   }
 
-  const incidentClass = detectIncidentClass(normText, title);
+  const decision = authority === 'local_media' ? consensus : undefined;
+  const incidentClass = decision && decision !== 'none' ? decision : detectIncidentClass(normText, title);
   // A proposed venue opening may reference a past evacuation. Keep separate
   // current sentences and structured impact fields when assessing the proposal.
   const proposedOpening = incidentClass === 'unknown' &&
@@ -642,6 +690,7 @@ export function classifyReport(
   } else if (
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
+    (localizedText.language === 'en' && isEnglishCourtFollowup(title)) ||
     FRENCH_FOLLOWUP_RE.test(title) ||
     (!targetedLifecycle && isFrenchTrialFollowup(title)) ||
     isFrenchRetrospective(title.split(/[;!?]/, 1)[0]!, nowMs) ||
@@ -654,6 +703,16 @@ export function classifyReport(
       reportKind: 'historical_reference',
       reason: 'Retrospective or anniversary coverage rather than an active public-safety incident.',
     };
+  } else if (
+    !targetedLifecycle && (
+      FRENCH_NON_INCIDENT_TITLE_RE.test(title) ||
+      (FRENCH_CINEMA_RECAP_RE.test(title) &&
+        !FRENCH_LIVE_EMERGENCY_TITLE_RE.test(title.replace(FRENCH_FILM_PLOT_RE, ' ')) &&
+        !hasHumanImpact(impact)) ||
+      (FRENCH_TRIBUTE_RE.test(title) && !FRENCH_TRIBUTE_EMERGENCY_RE.test(title))
+    )
+  ) {
+    inclusion = { included: false, reportKind: 'unrelated', reason: 'Editorial quiz, callout, recap, or memorial rather than an active public-safety incident.' };
   } else if (DENIAL_RE.test(normText)) {
     inclusion = {
       included: true,
@@ -716,6 +775,16 @@ export function classifyReport(
       reportKind: 'current_incident',
       reason: `Active ${incidentClass} incident with observable public-safety impact.`,
     };
+  }
+
+  // Keep explicit evidence, historical exclusions and lifecycle handling intact.
+  if (validTitle && !report.reportKindHint && decision &&
+      !['historical_reference', 'correction', 'denial'].includes(inclusion.reportKind)) {
+    if (decision === 'none') {
+      inclusion = { included: false, reportKind: 'unrelated', reason: 'Both classifiers excluded this report.' };
+    } else if (!inclusion.included) {
+      inclusion = { included: true, reportKind: 'current_incident', reason: 'Both classifiers identified a current incident.' };
+    }
   }
 
   const effectiveKind: ReportKind = inclusion.included

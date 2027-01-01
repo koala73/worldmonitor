@@ -182,8 +182,8 @@
       "ccfiSource": "Шанхайская судоходная биржа",
       "comtradeSource": "ООН Comtrade, отчитывающаяся сторона 156",
       "sourceUnavailable": "Источник недоступен",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Недоступно",
+      "policyPartial": "Работает с перебоями: {{count}}",
       "status": {
         "loading": "Загрузка",
         "available": "Доступно",
@@ -692,7 +692,10 @@
       "searchAllIntel": "Искать во всех данных",
       "countryBrief": "Обзор страны",
       "oilEnergy": "Нефть и энергетика",
-      "popularSearches": "Популярные запросы"
+      "popularSearches": "Популярные запросы",
+      "historyUnavailable": "История заголовков недоступна. Остальные результаты по-прежнему видны.",
+      "historyLimited": "История заголовков доступна только за последние {{hours}} ч.",
+      "noPartialMatches": "В доступных результатах нет совпадений"
     },
     "signal": {
       "title": "РАЗВЕДЫВАТЕЛЬНОЕ ОБНАРУЖЕНИЕ",
@@ -1012,7 +1015,8 @@
       "flowVsNormal": "~{{current}} млн баррелей/сут ({{pct}}% от нормы {{baseline}} млн баррелей/сут)",
       "coverageTransits": "транзиты {{date}}",
       "coverageFlow": "поток {{date}}",
-      "coverageStatus": "статус {{date}}"
+      "coverageStatus": "статус {{date}}",
+      "noAisCoverage": "Нет покрытия AIS"
     },
     "tradePolicy": {
       "tariffs": "Тарифы",
@@ -2267,7 +2271,10 @@
       "showMap": "Показать карту",
       "hideMap": "Скрыть карту",
       "clearTrails": "Очистить следы",
-      "locate": "Показать моё местоположение"
+      "locate": "Показать моё местоположение",
+      "aisNotice": "Позиции судов могут быть неполными или отсроченными. Не использовать для навигации, безопасности или соответствия требованиям.",
+      "aisNoCoverage": "Нет покрытия AIS: {{names}}",
+      "aisCredits": "Данные о судах:"
     },
     "mapLocate": {
       "locating": "Определение местоположения…",
@@ -4789,6 +4796,8 @@
   "common": {
     "loading": "Загрузка...",
     "error": "Ошибка",
+    "openFailed": "Не удалось открыть. Проверьте подключение и попробуйте ещё раз.",
+    "openFailedOther": "Не удалось открыть.",
     "noData": "Данные недоступны",
     "noDataAvailable": "Данные недоступны",
     "retrying": "Повторная попытка...",
@@ -4982,6 +4991,11 @@
       "tabbedComparison": "Табличное сравнение событий конфликтов по регионам"
     }
   },
+  "telegramReconnect": {
+    "label": "Уведомления в Telegram",
+    "message": "Уведомления Telegram приостановлены. Подтвердите чат в настройках уведомлений.",
+    "action": "Подключить Telegram заново"
+  },
   "connectivity": {
     "offlineCached": "Офлайн — отображаются кэшированные данные от {{freshness}}.",
     "offlineUnavailable": "Офлайн — прямые данные в данный момент недоступны.",
@@ -5060,7 +5074,7 @@
     "newTabOptionsHint": "Уже созданные вкладки не изменяются.",
     "useThisTabPanels": "Использовать панели этой вкладки",
     "useDefaultPanels": "Использовать панели по умолчанию",
-    "newTabPanelsNotSaved": "Не удалось сохранить. Браузер блокирует хранение данных сайта.",
+    "newTabPanelsNotSaved": "Не удалось сохранить. Разрешите сохранение данных сайта или освободите место в хранилище браузера и повторите попытку.",
     "team": "Команда",
     "teamDashboards": "Командные панели"
   },
@@ -5549,7 +5563,7 @@
     "cancel": "Отмена",
     "saved": "Эта вкладка сфокусирована на {{countries}}.",
     "cleared": "Фокус очищен. Эта вкладка показывает весь мир.",
-    "notSaved": "Не удалось сохранить. Браузер блокирует хранилище сайта.",
+    "notSaved": "Не удалось сохранить. Разрешите сохранение данных сайта или освободите место в хранилище браузера и повторите попытку.",
     "plusNeighbours_one": "+ {{count}} сосед",
     "plusNeighbours_few": "+ {{count}} соседа",
     "plusNeighbours_many": "+ {{count}} соседей",
@@ -6391,5 +6405,10 @@
       "loadFailed": "Ошибка загрузки",
       "saveFailed": "Не удалось сохранить. Попробуйте ещё раз."
     }
+  },
+  "emailReconnect": {
+    "label": "Email-уведомления",
+    "message": "Email-уведомления приостановлены. Привяжите почту аккаунта в настройках уведомлений.",
+    "action": "Переподключить email"
   }
 }

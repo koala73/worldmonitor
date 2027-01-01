@@ -119,9 +119,41 @@ export function reservoirAgeDays(r: ReservoirLevel, nowMs: number): number | nul
   return Math.max(0, Math.floor((nowMs - r.latest.observedAt.getTime()) / DAY_MS));
 }
 
+const RES_NUM_FMT = new Map<string, Intl.NumberFormat>();
+const RES_DT_FMT = new Map<string, Intl.DateTimeFormat>();
+const RES_REL_FMT = new Map<string, Intl.RelativeTimeFormat>();
+const RES_REGION_FMT = new Map<string, Intl.DisplayNames | null>();
+
+function getResNumFmt(key: string, locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+  let fmt = RES_NUM_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, options);
+    if (RES_NUM_FMT.size < 64) RES_NUM_FMT.set(key, fmt);
+  }
+  return fmt;
+}
+
+function getResDtFmt(key: string, locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let fmt = RES_DT_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, options);
+    if (RES_DT_FMT.size < 96) RES_DT_FMT.set(key, fmt);
+  }
+  return fmt;
+}
+
+function getResRelFmt(key: string, locale: string, options: Intl.RelativeTimeFormatOptions): Intl.RelativeTimeFormat {
+  let fmt = RES_REL_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.RelativeTimeFormat(locale, options);
+    if (RES_REL_FMT.size < 64) RES_REL_FMT.set(key, fmt);
+  }
+  return fmt;
+}
+
 /** Signed metres with one decimal and a true minus sign: "+3.3 m", "−8.2 m", "0.0 m". */
 export function formatSignedMetres(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, {
+  return getResNumFmt(`signed|${locale}`, locale, {
     style: 'unit', unit: 'meter', unitDisplay: 'short',
     minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero',
   }).format(value).replace('-', MINUS);
@@ -129,31 +161,41 @@ export function formatSignedMetres(value: number, locale: string): string {
 
 /** Unsigned level in metres with one decimal: "1,045.3 m". */
 export function formatMetres(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, {
+  return getResNumFmt(`unsigned|${locale}`, locale, {
     style: 'unit', unit: 'meter', unitDisplay: 'short', minimumFractionDigits: 1, maximumFractionDigits: 1,
   }).format(value).replace('-', MINUS);
 }
 
 export function formatMonth(date: Date, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(date);
+  return getResDtFmt(`month|${locale}`, locale, { month: 'long', timeZone: 'UTC' }).format(date);
 }
 
 /** Short pass date; the year appears only when it differs from the current one. */
 export function formatPassDate(date: Date, locale: string, nowMs: number): string {
   const sameYear = date.getUTCFullYear() === new Date(nowMs).getUTCFullYear();
-  return new Intl.DateTimeFormat(locale, {
+  return getResDtFmt(`pass|${sameYear ? '0' : '1'}|${locale}`, locale, {
     day: 'numeric', month: 'short', timeZone: 'UTC', ...(sameYear ? {} : { year: 'numeric' }),
   }).format(date);
 }
 
 export function formatAge(days: number, locale: string): string {
-  return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-days, 'day');
+  return getResRelFmt(`auto|${locale}`, locale, { numeric: 'auto' }).format(-days, 'day');
 }
 
 export function countryName(code: string, locale: string): string {
   if (!/^[A-Z]{2}$/.test(code)) return code;
+  if (!RES_REGION_FMT.has(locale)) {
+    try {
+      const names = new Intl.DisplayNames([locale], { type: 'region' });
+      if (RES_REGION_FMT.size < 32) RES_REGION_FMT.set(locale, names);
+      return names.of(code) ?? code;
+    } catch {
+      if (RES_REGION_FMT.size < 32) RES_REGION_FMT.set(locale, null);
+      return code;
+    }
+  }
   try {
-    return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
+    return RES_REGION_FMT.get(locale)?.of(code) ?? code;
   } catch {
     return code;
   }
@@ -218,7 +260,7 @@ export function reservoirMeasuredShort(r: ReservoirLevel, ctx: ReservoirFormatCo
   if (!r.latest || age == null) return t('components.reservoirLevels.noPass');
   return t('components.reservoirLevels.card.measured', {
     date: formatPassDate(r.latest.observedAt, locale, nowMs),
-    age: new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'narrow' }).format(-age, 'day'),
+    age: getResRelFmt(`narrow|${locale}`, locale, { numeric: 'auto', style: 'narrow' }).format(-age, 'day'),
   });
 }
 
@@ -330,7 +372,8 @@ export function reservoirToneRgb(tone: ReservoirTone, readToken?: (token: string
 
 /** Predicted ICESat-2 crossing, or the normal no-crossing answer, with the orbit data date. */
 export function reservoirNextPassText(pass: ReservoirNextPass, t: Translate, locale: string): string {
-  const day = (ms: number) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(ms));
+  const fmt = getResDtFmt(`nextDay|${locale}`, locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const day = (ms: number) => fmt.format(new Date(ms));
   const epoch = day(pass.elementsEpochMs);
   return pass.status === 'pass'
     ? t('components.reservoirLevels.nextPass.at', { date: day(pass.timeMs), epoch })
@@ -340,8 +383,8 @@ export function reservoirNextPassText(pass: ReservoirNextPass, t: Translate, loc
 /** The card's short crossing value ("21 Nov, 03:14 UTC" or the no-crossing note); the full text goes in its tooltip. */
 export function reservoirNextPassShort(pass: ReservoirNextPass, t: Translate, locale: string): string {
   if (pass.status !== 'pass') {
-    const end = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(pass.windowEndMs));
+    const end = getResDtFmt(`shortEnd|${locale}`, locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(pass.windowEndMs));
     return t('components.reservoirLevels.card.noCrossing', { date: end });
   }
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC', timeZoneName: 'short' }).format(new Date(pass.timeMs));
+  return getResDtFmt(`shortPass|${locale}`, locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC', timeZoneName: 'short' }).format(new Date(pass.timeMs));
 }

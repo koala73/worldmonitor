@@ -66,6 +66,14 @@ export function formatDatacenterPower(powerMW: number, { precise = false }: { pr
   return `${powerMW.toLocaleString(lang, { maximumFractionDigits: precise ? 6 : 1 })} MW`;
 }
 
+let cachedUsdTag = '';
+let cachedUsdFmt: Intl.NumberFormat | null = null;
+
 export function formatUsdAmount(usd: number): string {
-  return new Intl.NumberFormat(getCurrentLanguageTag(), { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(usd);
+  const tag = getCurrentLanguageTag();
+  if (tag !== cachedUsdTag || !cachedUsdFmt) {
+    cachedUsdTag = tag;
+    cachedUsdFmt = new Intl.NumberFormat(tag, { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
+  }
+  return cachedUsdFmt.format(usd);
 }

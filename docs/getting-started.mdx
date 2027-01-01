@@ -127,7 +127,7 @@ The dashboard fetches data from various public APIs and data sources:
 | GDELT Doc | Topic-based intelligence feeds (cyber, military, nuclear) | No |
 | FAA NASSTATUS | Airport delay status | No |
 | Cloudflare Radar | Internet outage data | Yes (free) |
-| AISStream | Live vessel positions | Yes (relay) |
+| AIS provider (Pelyr in production) | Live vessel positions | Yes (relay) |
 | OpenSky Network | Military aircraft tracking | Yes (free) |
 | Wingbits | Aircraft enrichment (owner, operator) | Yes (free) |
 | PizzINT | Pentagon-area activity metrics | No |
@@ -292,7 +292,7 @@ Data provided by [The OpenSky Network](https://opensky-network.org). If you use 
 ### Infrastructure & Transport
 
 - **Airport Delays**: [FAA Air Traffic Control System Command Center](https://www.fly.faa.gov/)
-- **Vessel Tracking**: [AISstream](https://aisstream.io/) real-time AIS data
+- **Vessel Tracking**: real-time AIS data from the relay's configured provider ([Pelyr](https://pelyr.com) in production; see `AIS_FEED_PROVIDER` in [relay parameters](/relay-parameters))
 - **Internet Outages**: [Cloudflare Radar](https://radar.cloudflare.com/) (CC BY-NC 4.0)
 
 ### Other Sources
@@ -323,9 +323,9 @@ The dashboard works with free tiers but may have gaps in coverage or update freq
 
 ### AIS Coverage Bias
 
-The Ships layer uses terrestrial AIS receivers via [AISStream.io](https://aisstream.io). This creates a **geographic bias**:
+The Ships layer uses terrestrial AIS receivers from the relay's configured provider. In production that is [Pelyr](https://pelyr.com); a self-hosted relay uses whichever provider `AIS_FEED_PROVIDER` selects. Terrestrial feeds create a **geographic bias**. For Pelyr:
 
-- **Strong coverage**: European waters, Atlantic, major ports
+- **Strong coverage**: Nordic and European waters, major ports
 - **Weak coverage**: Middle East, open ocean, remote regions
 
 Terrestrial receivers only detect vessels within ~50km of shore. Satellite AIS (commercial) provides true global coverage but is not included in this free implementation.

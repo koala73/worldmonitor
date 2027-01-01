@@ -112,13 +112,14 @@ const gateProfiles = new Map<string, DigestGateProfile>();
 export function digestGateProfile(variant: string): DigestGateProfile {
   const cached = gateProfiles.get(variant);
   if (cached) return cached;
-  const categories = VARIANT_FEEDS[variant] ?? {};
+  const isKnownVariant = Object.prototype.hasOwnProperty.call(VARIANT_FEEDS, variant);
+  const categories = isKnownVariant ? VARIANT_FEEDS[variant]! : {};
   const shape = Object.entries(categories).map(([category, feeds]) => [category, feeds.map((f) => f.url)]);
   if (variant === 'full') shape.push(['intel', INTEL_SOURCES.map((f) => f.url)]);
   const profile: DigestGateProfile = {
     exemptCategories: [...(SERVER_NEWS_CATALOG.gateExempt[variant] ?? [])],
     catalogFingerprint: hashString(JSON.stringify(shape)),
   };
-  gateProfiles.set(variant, profile);
+  if (isKnownVariant) gateProfiles.set(variant, profile);
   return profile;
 }

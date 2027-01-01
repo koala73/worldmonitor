@@ -8,7 +8,8 @@
  * existing callers and tests stay unchanged.
  */
 
-import { getCurrentClerkUser } from './clerk';
+import { getCurrentClerkUser, isClerkAuthEnabled, isClerkReady } from './clerk';
+import { clearReferralOnAttribution } from './referral-capture';
 import { subscribeAuthState } from './auth-state';
 import { saveCheckoutAttempt, clearCheckoutAttempt } from './checkout-attempt';
 import type { CheckoutContext } from './analytics';
@@ -27,6 +28,7 @@ export interface PendingCheckoutIntent {
   /** Validated checkout origin that survives sign-in without losing preview attribution. */
   checkoutContext?: CheckoutContext;
   savedByUserId?: string | null;
+  reauthRetry?: boolean;
   savedAt?: number;
 }
 
@@ -34,6 +36,36 @@ const PENDING_INTENT_TTL_MS = 15 * 60 * 1000;
 
 let _watchersInitialized = false;
 let _pendingCheckoutRevision = 0;
+// A failed write can leave a previous selection readable. While storage is
+// out of sync, use the current selection (or null after a failed removal).
+let checkoutOverride: PendingCheckoutIntent | null | undefined;
+
+function readSessionStorage(): Storage | null | 'blocked' {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return 'blocked';
+  }
+}
+
+export function canResumeCheckoutAfterReload(): boolean {
+  if (checkoutOverride === null) removeStoredCheckoutIntent();
+  else {
+    const store = readSessionStorage();
+    if (store === 'blocked') return false;
+    if (store) {
+      try {
+        store.getItem(PENDING_CHECKOUT_KEY);
+      } catch {
+        return false;
+      }
+      loadPendingCheckoutIntent(); // Purge reload-stale or expired storage before leaving.
+    } else if (checkoutOverride) {
+      loadPendingCheckoutIntent(); // Expire an in-memory selection when storage is absent.
+    }
+  }
+  return checkoutOverride === undefined;
+}
 
 export function getPendingCheckoutRevision(): number {
   return _pendingCheckoutRevision;
@@ -57,9 +89,20 @@ export function consumePostCheckoutFlag(): boolean {
 
 export function loadPendingCheckoutIntent(): PendingCheckoutIntent | null {
   try {
-    const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PendingCheckoutIntent;
+    let parsed = checkoutOverride;
+    if (parsed === undefined) {
+      const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+      if (!raw) return null;
+      // A manual refresh is not a hosted sign-in return. A previous tab
+      // write and removal may both have failed, leaving a stale selection.
+      if (_pendingCheckoutRevision === 0 && typeof window !== 'undefined'
+        && (window.performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload') {
+        clearPendingCheckoutIntent();
+        return null;
+      }
+      parsed = JSON.parse(raw) as PendingCheckoutIntent;
+    }
+    if (!parsed) return null;
     if (typeof parsed.savedAt !== 'number' || Date.now() - parsed.savedAt > PENDING_INTENT_TTL_MS) {
       clearPendingCheckoutIntent();
       return null;
@@ -75,23 +118,44 @@ export function loadPendingCheckoutIntent(): PendingCheckoutIntent | null {
 
 export function savePendingCheckoutIntent(intent: PendingCheckoutIntent): void {
   _pendingCheckoutRevision++;
+  const stamped = { ...intent, savedAt: intent.savedAt ?? Date.now() };
   try {
-    const stamped: PendingCheckoutIntent = {
-      ...intent,
-      savedAt: intent.savedAt ?? Date.now(),
-    };
     sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(stamped));
+    checkoutOverride = undefined;
   } catch {
-    // Ignore storage failures; the current page load still has the URL params.
+    checkoutOverride = stamped;
+    try { sessionStorage.removeItem(PENDING_CHECKOUT_KEY); } catch { /* storage blocked */ }
   }
 }
 
 export function clearPendingCheckoutIntent(): void {
   _pendingCheckoutRevision++;
+  removeStoredCheckoutIntent();
+}
+
+function removeStoredCheckoutIntent(): void {
+  const store = readSessionStorage();
+  if (store === null) {
+    checkoutOverride = undefined;
+    return;
+  }
+  if (store === 'blocked') {
+    checkoutOverride = null;
+    return;
+  }
   try {
-    sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+    store.removeItem(PENDING_CHECKOUT_KEY);
+    checkoutOverride = undefined;
   } catch {
-    // Ignore storage failures.
+    try {
+      if (store.getItem(PENDING_CHECKOUT_KEY) === null) {
+        checkoutOverride = undefined;
+        return;
+      }
+    } catch {
+      // Cannot verify absence; keep checkoutOverride = null until cleanup succeeds.
+    }
+    checkoutOverride = null;
   }
 }
 
@@ -103,16 +167,36 @@ export function initCheckoutWatchers(): void {
   if (_watchersInitialized) return;
   _watchersInitialized = true;
 
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('wm:explicit-sign-out', () => {
+      clearCheckoutAttempt('signout');
+      clearPendingCheckoutIntent();
+      try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
+    });
+  }
+
+  const initialRevision = getPendingCheckoutRevision();
   let _lastUserId: string | null = null;
   let _initialized = false;
   subscribeAuthState((state) => {
+    // A hosted sign-in can return before Clerk has restored the session.
+    if (state.isPending) return;
     const nextId = state.user?.id ?? null;
     if (!_initialized) {
+      // A failed Clerk load also ends the pending state. Wait for a real
+      // session snapshot before treating a hosted return as signed out.
+      if (!state.user && isClerkAuthEnabled() && !isClerkReady()) return;
       _initialized = true;
       _lastUserId = nextId;
       if (nextId === null) {
-        clearCheckoutAttempt('signout');
-        clearPendingCheckoutIntent();
+        // A /pro handoff may have saved a new selection while auth was pending.
+        if (initialRevision === getPendingCheckoutRevision()) {
+          clearCheckoutAttempt('signout');
+          clearPendingCheckoutIntent();
+        } else {
+          // Keep the new attempt, but retire the previous browser referral.
+          clearReferralOnAttribution();
+        }
         try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
       }
       return;
@@ -121,7 +205,13 @@ export function initCheckoutWatchers(): void {
       const isSignIn = _lastUserId === null && nextId !== null;
       if (!isSignIn) {
         clearCheckoutAttempt('signout');
-        clearPendingCheckoutIntent();
+        const pending = nextId === null ? loadPendingCheckoutIntent() : null;
+        const isSameBuyerPassiveReauth = pending?.reauthRetry === true && pending.savedByUserId === _lastUserId;
+        if (nextId !== null || (pending !== null && !isSameBuyerPassiveReauth)) {
+          clearPendingCheckoutIntent();
+        } else if (pending === null) {
+          removeStoredCheckoutIntent();
+        }
         try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
       }
     }

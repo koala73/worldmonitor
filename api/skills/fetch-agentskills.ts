@@ -88,6 +88,9 @@ export default async function handler(
   } catch {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers: corsHeaders });
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers: corsHeaders });
+  }
 
   const rawUrl = body.url ?? (body.id ? `https://agentskills.io/skills/${body.id}` : null);
   if (!rawUrl) {

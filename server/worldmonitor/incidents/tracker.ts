@@ -532,7 +532,10 @@ export interface SplitPartition {
 }
 
 export class IncidentTracker {
-  constructor(private readonly locate: (report: RawIncidentReport) => IncidentLocation = geolocateReport) {}
+  constructor(
+    private readonly locate: (report: RawIncidentReport) => IncidentLocation = geolocateReport,
+    private readonly consensus?: ReadonlyMap<string, IncidentClass | 'none'>,
+  ) {}
 
   private readonly incidents = new Map<IncidentId, IncidentRecord>();
   private readonly ingestedReportIds = new Set<ReportId>();
@@ -570,7 +573,7 @@ export class IncidentTracker {
     const id = asReportId(report.reportId);
     const cached = this.classifiedCache.get(id);
     if (cached && this.reportSnapshots.get(id) === report) return cached;
-    const result = classifyReport(report);
+    const result = classifyReport(report, undefined, this.consensus?.get(report.reportId));
     if (this.reportSnapshots.get(id) === report) {
       this.classifiedCache.set(id, result);
     }
@@ -1064,7 +1067,7 @@ export class IncidentTracker {
 
   ingestReport(report: RawIncidentReport): IngestResult {
     const reportId = asReportId(report.reportId);
-    const classified = classifyReport(report);
+    const classified = classifyReport(report, undefined, this.consensus?.get(report.reportId));
 
     if (this.ingestedReportIds.has(reportId)) {
       const existingIncId = this.reportToIncident.get(reportId);

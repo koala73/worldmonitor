@@ -109,6 +109,15 @@ describe('pro locale registry', () => {
     }
   });
 
+  it('labels both welcome list prices in US dollars in every locale', () => {
+    for (const language of expectedProLanguages) {
+      const { tiers } = JSON.parse(readFileSync(join(PRO_LOCALES_DIR, language + '.json'), 'utf8'));
+      for (const key of ['priceMonthly', 'priceAnnual']) {
+        assert.match(tiers[key], /\$|USD|دولار|دلار/u, `${language}: ${key} must use the catalog currency`);
+      }
+    }
+  });
+
   it('keeps non-English pro locales on an accepted schema shape', () => {
     const localizedFiles = readdirSync(PRO_LOCALES_DIR)
       .filter((name) => name.endsWith('.json') && name !== 'en.json')

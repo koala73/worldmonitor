@@ -290,6 +290,9 @@ function upstreamRequestHeaders(req: Request): Headers {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (!headers.has('user-agent')) {
+    headers.set('User-Agent', 'worldmonitor-docs-mcp/1.0');
+  }
   return headers;
 }
 
@@ -326,14 +329,18 @@ export default async function handler(req: Request): Promise<Response> {
     if (limited) return limited;
     // GET opens the SSE listening stream, DELETE terminates a session — both
     // stream through untouched.
-    const upstream = await fetch(UPSTREAM_URL, {
-      // SSE clients reconnect; cap one listening session without applying the
-      // short JSON-RPC budget to an otherwise healthy stream.
-      signal: anyAbortSignal([req.signal, AbortSignal.timeout(req.method === 'GET' ? 300_000 : 15_000)]),
-      method: req.method,
-      headers: upstreamRequestHeaders(req),
-    });
-    return new Response(upstream.body, { status: upstream.status, headers: upstreamResponseHeaders(upstream) });
+    try {
+      const upstream = await fetch(UPSTREAM_URL, {
+        // SSE clients reconnect; cap one listening session without applying the
+        // short JSON-RPC budget to an otherwise healthy stream.
+        signal: anyAbortSignal([req.signal, AbortSignal.timeout(req.method === 'GET' ? 300_000 : 15_000)]),
+        method: req.method,
+        headers: upstreamRequestHeaders(req),
+      });
+      return new Response(upstream.body, { status: upstream.status, headers: upstreamResponseHeaders(upstream) });
+    } catch {
+      return jsonRpcErrorResponse(502, null, -32603, 'Upstream docs MCP server is unreachable');
+    }
   }
 
   // Same shared MCP JSON-RPC body cap as `/api/mcp` (#7406).
@@ -389,7 +396,12 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   const contentType = upstream.headers.get('content-type') ?? '';
-  const upstreamBody = await upstream.text();
+  let upstreamBody: string;
+  try {
+    upstreamBody = await upstream.text();
+  } catch {
+    return jsonRpcErrorResponse(502, classified.kind === 'single' ? classified.id : null, -32603, 'Upstream docs MCP server response could not be read');
+  }
   const normalized = rewrite(upstreamBody, contentType);
   return new Response(normalized ?? upstreamBody, {
     status: upstream.status,

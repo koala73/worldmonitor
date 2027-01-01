@@ -99,6 +99,7 @@ import type * as lifecycle_send from "../lifecycle/send.js";
 import type * as mcpProTokens from "../mcpProTokens.js";
 import type * as notificationChannels from "../notificationChannels.js";
 import type * as paginationCursor from "../paginationCursor.js";
+import type * as payments_annualRenewalPrice from "../payments/annualRenewalPrice.js";
 import type * as payments_backfillCustomerNormalizedEmail from "../payments/backfillCustomerNormalizedEmail.js";
 import type * as payments_billing from "../payments/billing.js";
 import type * as payments_businessSeats from "../payments/businessSeats.js";
@@ -111,6 +112,7 @@ import type * as payments_checkoutRecoveryEmailCopy from "../payments/checkoutRe
 import type * as payments_checkoutRecoveryEmails from "../payments/checkoutRecoveryEmails.js";
 import type * as payments_checkoutSessionLog from "../payments/checkoutSessionLog.js";
 import type * as payments_passEmails from "../payments/passEmails.js";
+import type * as payments_planChangeCredit from "../payments/planChangeCredit.js";
 import type * as payments_repairStaleOnHoldDerivedState from "../payments/repairStaleOnHoldDerivedState.js";
 import type * as payments_returnUrlOrigin from "../payments/returnUrlOrigin.js";
 import type * as payments_seedProductPlans from "../payments/seedProductPlans.js";
@@ -229,6 +231,7 @@ declare const fullApi: ApiFromModules<{
   mcpProTokens: typeof mcpProTokens;
   notificationChannels: typeof notificationChannels;
   paginationCursor: typeof paginationCursor;
+  "payments/annualRenewalPrice": typeof payments_annualRenewalPrice;
   "payments/backfillCustomerNormalizedEmail": typeof payments_backfillCustomerNormalizedEmail;
   "payments/billing": typeof payments_billing;
   "payments/businessSeats": typeof payments_businessSeats;
@@ -241,6 +244,7 @@ declare const fullApi: ApiFromModules<{
   "payments/checkoutRecoveryEmails": typeof payments_checkoutRecoveryEmails;
   "payments/checkoutSessionLog": typeof payments_checkoutSessionLog;
   "payments/passEmails": typeof payments_passEmails;
+  "payments/planChangeCredit": typeof payments_planChangeCredit;
   "payments/repairStaleOnHoldDerivedState": typeof payments_repairStaleOnHoldDerivedState;
   "payments/returnUrlOrigin": typeof payments_returnUrlOrigin;
   "payments/seedProductPlans": typeof payments_seedProductPlans;

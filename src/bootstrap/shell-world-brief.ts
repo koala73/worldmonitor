@@ -1,7 +1,7 @@
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
 import { isAcceptedInsightsSnapshot } from '../../shared/insights-snapshot.js';
-import { PANELS_STORAGE_KEY, SHELL_BRIEF_PAINTED_MARK, shellBriefText } from '../../shared/shell-brief';
+import { PANELS_STORAGE_KEY, SHELL_BRIEF_PAINTED_MARK, shellBriefPanelTitle, shellBriefText } from '../../shared/shell-brief';
 import { reportFirstData } from './first-data-mark';
 import { shellHeadlinesExpected } from './shell-headlines';
 
@@ -9,9 +9,9 @@ import { shellHeadlinesExpected } from './shell-headlines';
  * Paints the server World Brief into the static boot skeleton as soon as the
  * fast bootstrap tier lands, when the page did not bring one with it.
  *
- * On www the HTML normally carries the brief already (api/dashboard-shell.ts),
- * and this module only adopts it. This path covers the other hosts and a page
- * served without a brief.
+ * On www and the covered variant hosts the HTML normally carries the brief
+ * already (api/dashboard-shell.ts), and this module only adopts it. This path
+ * covers the other hosts and a page served without a brief.
  *
  * #11588 moved World News and AI Insights into the first screen, so the first
  * panel text to paint became the LCP element. The brief is in the fast tier by
@@ -49,16 +49,21 @@ export function adoptPrepaintedShellBrief(): void {
 }
 
 export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolean {
+  const panelTitle = shellBriefPanelTitle(SITE_VARIANT);
+  if (!panelTitle) return false;
   // Any panel: the page's script always uses the second one, whatever happens
   // to the headlines, and a second copy must not join it.
   if (root.querySelector(PAINTED_PANEL)) return false;
   // World News is the first dashboard panel and AI Insights the second. The
   // brief takes the first skeleton panel only when no headlines are coming for
   // it (shell-headlines.ts), so a failed headline request still leaves real
-  // content at the top.
+  // content at the top. On the variant sites the first panel is Live News, so
+  // the brief stays in the second panel.
   const panels = root.querySelectorAll<HTMLElement>('.skeleton-shell .skeleton-grid .skeleton-panel');
   const first = panels[0];
-  const panel = first && (shellHeadlinesExpected() || first.dataset.shellHeadlines !== undefined) ? panels[1] : first;
+  const panel = SITE_VARIANT === 'full'
+    ? (first && (shellHeadlinesExpected() || first.dataset.shellHeadlines !== undefined) ? panels[1] : first)
+    : panels[1];
   if (!panel) return false;
   const text = shellBriefText(rawBrief);
   if (!text) return false;
@@ -69,8 +74,8 @@ export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolea
   if (!title || !kicker || !copy) return false;
 
   panel.dataset.shellBrief = '';
-  panel.setAttribute('aria-label', 'AI Insights world brief');
-  title.textContent = 'AI Insights';
+  panel.setAttribute('aria-label', `${panelTitle} world brief`);
+  title.textContent = panelTitle;
   kicker.textContent = 'World brief';
   // A new element, not new text in the old one: Chrome reports an element as
   // an LCP candidate only on its first paint, and the placeholder copy has
@@ -86,7 +91,7 @@ export function paintShellWorldBrief(root: ParentNode, rawBrief: string): boolea
 
 /** Whether the boot skeleton should show the brief; checked before cloning the fast tier. */
 export function isShellBriefWanted(): boolean {
-  if (SITE_VARIANT !== 'full' || typeof document === 'undefined') return false;
+  if (typeof document === 'undefined' || !shellBriefPanelTitle(SITE_VARIANT)) return false;
   if (!document.querySelector('.skeleton-shell') || document.querySelector(PAINTED_PANEL)) return false;
   return !insightsPanelDisabled();
 }

@@ -5,7 +5,7 @@
  * document there instead of looking up a DCR registration. These tests drive
  * the real routes (authorize GET/POST, authorize-pro, the Pro grant mint and
  * context, token code exchange and refresh) with documents captured from each
- * vendor's live URL on 2026-10-17 (tests/fixtures/oauth-cimd/live-documents.json),
+ * vendor's live URL (see tests/fixtures/oauth-cimd/live-documents.json for dates),
  * served through a stubbed fetch so no test reaches the network.
  */
 
@@ -643,6 +643,59 @@ describe('CIMD — rejected documents and client_ids', () => {
       assert.equal(resolved.ok, true);
       assert.equal(clientAllowsRedirectUri(resolved.client, bad), false, bad);
     }
+  });
+
+  // Every case above drives the CIMD branch. The DCR branch used to be a bare
+  // `redirect_uris.includes(...)`, leaving any direct caller of
+  // clientAllowsRedirectUri to honour whatever registration happened to store.
+  // Re-checking fragments and credentials here provides defense-in-depth
+  // alongside the authorization/grant endpoints' isAllowedRedirectUri check.
+  describe('dynamically registered clients (no CIMD document)', () => {
+    const dcrClient = (...redirect_uris) => ({ client_id: 'dcr-client', redirect_uris });
+
+    it('refuses a stored redirect_uri carrying a fragment or credentials', () => {
+      for (const uri of [
+        'http://localhost:8787/callback#x',
+        'http://localhost:8787/callback#',
+        'http://127.0.0.1:33418/#evil',
+        'http://[::1]/oauth_callback#x',
+        'http://user:pw@localhost:8787/callback',
+        'http://user@localhost:8787/callback',
+      ]) {
+        assert.equal(
+          clientAllowsRedirectUri(dcrClient(uri), uri),
+          false,
+          `${uri} is registered but must not be redirected to`,
+        );
+      }
+    });
+
+    it('still honours every legitimate registered callback', () => {
+      for (const uri of [
+        'http://localhost:8787/callback',
+        'http://127.0.0.1:33418/',
+        'http://[::1]/oauth_callback',
+        'http://localhost:4200/callback?flow=desktop',
+        'https://claude.ai/api/mcp/auth_callback',
+        'cursor://anysphere.cursor-mcp/oauth/callback',
+      ]) {
+        assert.equal(clientAllowsRedirectUri(dcrClient(uri), uri), true, uri);
+      }
+    });
+
+    it('still refuses a callback the client never registered', () => {
+      const client = dcrClient('http://localhost:8787/callback');
+      assert.equal(clientAllowsRedirectUri(client, 'https://evil.example/cb'), false);
+      assert.equal(clientAllowsRedirectUri(client, 'http://localhost:8787/other'), false);
+    });
+
+    it('refuses the smuggled form even when the clean form is registered beside it', () => {
+      // The registration cap allows several URIs, so a hostile client could
+      // list a clean callback to look ordinary and use the other one.
+      const client = dcrClient('http://localhost:8787/callback', 'http://localhost:8787/callback#x');
+      assert.equal(clientAllowsRedirectUri(client, 'http://localhost:8787/callback'), true);
+      assert.equal(clientAllowsRedirectUri(client, 'http://localhost:8787/callback#x'), false);
+    });
   });
 
   it('pins per-connector vendors to their own callback', async () => {

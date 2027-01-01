@@ -2,7 +2,7 @@
 // Source: proto/worldmonitor/**/*.proto buf.validate annotations.
 
 export const GENERATED_PROTO_VALIDATION_RULE_COUNT = 816;
-export const GENERATED_REQUEST_METHOD_COUNT = 214;
+export const GENERATED_REQUEST_METHOD_COUNT = 215;
 
 export const GENERATED_REQUEST_TYPES = {
   "analyzeStock": "worldmonitor.market.v1.AnalyzeStockRequest",
@@ -147,6 +147,7 @@ export const GENERATED_REQUEST_TYPES = {
   "listGlobalTenders": "worldmonitor.economic.v1.ListGlobalTendersRequest",
   "listGpsInterference": "worldmonitor.intelligence.v1.ListGpsInterferenceRequest",
   "listHackernewsItems": "worldmonitor.research.v1.ListHackernewsItemsRequest",
+  "listImagingSatellites": "worldmonitor.orbital.v1.ListImagingSatellitesRequest",
   "listIncidentChanges": "worldmonitor.incidents.v1.ListIncidentChangesRequest",
   "listIncidents": "worldmonitor.incidents.v1.ListIncidentsRequest",
   "listInternetConnectivity": "worldmonitor.infrastructure.v1.ListInternetConnectivityRequest",
@@ -2926,6 +2927,14 @@ export const GENERATED_MESSAGE_RULES = {
   "worldmonitor.orbital.v1.GetWatchedSiteImageryRequest": {
     "fields": {
       "siteId": {
+        "kind": "string",
+        "stringMaxBytes": 65536
+      }
+    }
+  },
+  "worldmonitor.orbital.v1.ListImagingSatellitesRequest": {
+    "fields": {
+      "profileId": {
         "kind": "string",
         "stringMaxBytes": 65536
       }

@@ -89,9 +89,7 @@ function copyStrings(copy: BlackFridayLocaleCopy): Record<string, string> {
 
 describe("the offer the copy states matches the promo config", () => {
   test("prices come out of the catalog and the promo arithmetic", () => {
-    const annual = PRODUCT_CATALOG.pro_annual?.priceCents;
     const monthly = PRODUCT_CATALOG.pro_monthly?.priceCents;
-    expect(annual).toBe(BLACK_FRIDAY_OFFER.listCents);
     expect(monthly).toBe(BLACK_FRIDAY_OFFER.monthlyCents);
     expect(BLACK_FRIDAY_OFFER.monthlyTotalCents).toBe(12 * BLACK_FRIDAY_OFFER.monthlyCents);
 

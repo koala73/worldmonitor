@@ -165,7 +165,7 @@ export class FSIPanel extends Panel {
             <div style="font-size:calc(var(--fs-2xl) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(cissLabelColor(euFsi.label))};line-height:1">${euFsi.latestValue.toFixed(4)}</div>
             <div>
               <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(cissLabelColor(euFsi.label))}">${escapeHtml(cissLabelDisplay(euFsi.label))}</div>
-              <div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:${semanticText(cissStale ? 'var(--semantic-high)' : 'var(--text-dim)')}">${escapeHtml(euFsi.latestDate ? new Date(euFsi.latestDate).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' }) : '')}</div>
+              <div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:${semanticText(cissStale ? 'var(--semantic-high)' : 'var(--text-dim)')}">${escapeHtml(euFsi.latestDate ? new Date(euFsi.latestDate).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '')}</div>
             </div>
           </div>
           ${cissStale ? `<div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);border-radius:var(--radius-sm);padding:4px 6px;margin-bottom:8px">⚠ ${escapeHtml(t('components.fsi.cissStale'))}</div>` : ''}

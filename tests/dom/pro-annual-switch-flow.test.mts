@@ -36,16 +36,16 @@ const QUOTE = {
   kind: 'preview',
   fromPlanKey: 'pro_monthly',
   toPlanKey: 'pro_annual',
-  chargeAmount: 10496,
+  chargeAmount: 5656,
   currency: 'USD',
-  renewalAmount: 35999,
+  renewalAmount: 23900,
   renewalCurrency: 'USD',
   renewalDate: '2027-11-26T10:00:00Z',
   billingPeriod: 'annual',
   discounted: true,
   percentOff: 60,
 };
-const LIST_QUOTE = { ...QUOTE, chargeAmount: 33503, discounted: false, percentOff: null };
+const LIST_QUOTE = { ...QUOTE, chargeAmount: 21404, discounted: false, percentOff: null };
 const UPGRADED = { kind: 'upgraded', fromPlanKey: 'pro_monthly', toPlanKey: 'pro_annual' };
 
 type Reply = { status: number; body: unknown };
@@ -101,7 +101,7 @@ describe('/pro Pro Yearly switch flow', () => {
     replies = [{ status: 200, body: QUOTE }, { status: 200, body: UPGRADED }];
     await runProAnnualSwitchFlow(options());
     expect(dialog().title).toBe('Switch to Pro Yearly');
-    expect(dialog().body).toContain('You pay $104.96 today: your first year at 60% off, less the unused part of this month.');
+    expect(dialog().body).toContain('You pay $56.56 today: your first year at 60% off, less the unused part of this month.');
     dialog().confirm();
     await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
     expect(bodies).toEqual([
@@ -178,7 +178,7 @@ describe('/pro Pro Yearly switch flow', () => {
     await runProAnnualSwitchFlow(options());
     dialog().confirm();
     await vi.waitFor(() => expect(dialog().body).toMatch(/^The offer is no longer available and your plan has not changed\./));
-    expect(dialog().body).toContain('You pay $335.03 today: less the unused part of this month.');
+    expect(dialog().body).toContain('You pay $214.04 today: less the unused part of this month.');
     dialog().confirm();
     await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
     expect(bodies).toEqual([
@@ -219,7 +219,7 @@ describe('/pro Pro Yearly switch flow', () => {
       dialog().confirm();
       await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
       expect(bodies[1]).toEqual({
-        confirm: true, discounted: true, acceptedChargeAmount: 10496, acceptedChargeCurrency: 'USD',
+        confirm: true, discounted: true, acceptedChargeAmount: 5656, acceptedChargeCurrency: 'USD',
       });
     });
 
@@ -264,7 +264,7 @@ describe('/pro Pro Yearly switch flow', () => {
       await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
       expect(bodies.slice(2)).toEqual([
         { confirm: false, listPrice: true },
-        { confirm: true, discounted: false, acceptedChargeAmount: 33503, acceptedChargeCurrency: 'USD' },
+        { confirm: true, discounted: false, acceptedChargeAmount: 21404, acceptedChargeCurrency: 'USD' },
       ]);
     });
 

@@ -18,13 +18,15 @@ Each hotspot defines keywords:
 }
 ```
 
-The system counts matching news articles in the current feed, applies velocity analysis, and assigns activity levels:
+Some keywords name a subject reported worldwide, such as `airstrike`, `border` or `oil`. They are listed in `contextKeywords` and count only when the headline also contains a keyword that belongs to the hotspot. "US airstrikes on Cuba" does not raise the Pakistan–Afghanistan border. Phrases that contain a keyword but name another place, such as `New Mexico`, `Gulf of Mexico` or `South China Sea`, are listed in `ignorePhrases` and removed before matching.
+
+The system scores matching news articles in the current feed (2 points per matched keyword, plus breaking-alert and recency bonuses) and assigns activity levels:
 
 | Level | Criteria | Visual |
 |-------|----------|--------|
-| **Low** | &lt;3 matches, normal velocity | Gray marker |
-| **Elevated** | 3-6 matches OR elevated velocity | Yellow pulse |
-| **High** | >6 matches OR spike velocity | Red pulse |
+| **Low** | &lt;2 matches and score &lt;4, no breaking alert | Gray marker |
+| **Elevated** | 2+ matches OR score &gt;= 4 | Yellow pulse |
+| **High** | Breaking alert, 4+ matches, OR score &gt;= 10 | Red pulse |
 
 This creates a dynamic "heat map" of global attention based on live news flow.
 

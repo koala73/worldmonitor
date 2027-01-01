@@ -37,6 +37,7 @@ import {
   MCP_GEO_PLACES,
   militaryFlightsToGeoEvents,
   militaryFlightsToSurgeInputs,
+  publishedAisAvailable,
   publishedTheaterPostures,
   riskScoresToCiiLookup,
   scoreHotspotEscalation,
@@ -910,6 +911,7 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
             seeded_surges_available: { type: 'boolean', description: 'False when the seeder surge record was missing or not cleared for redistribution; seeded_surges is then empty, not quiet.' },
             history_available: { type: 'boolean', description: 'False when surge history was unreadable; every posture trend then reads stable.' },
             posture_available: { type: 'boolean', description: 'False when the published theater posture was unreadable; postureLevel is then rated on aircraft alone and totalVessels is 0. When true, postures lists only the theaters the relay published.' },
+            ais_available: { type: ['boolean', 'null'], description: 'False when AIS was down at assessment: vessel totals and levels then rest on the USNI fleet roster alone, so a drop is not a withdrawal. Null when unknown.' },
             flight_count: { type: 'number', description: 'Military flights read from the snapshot before theater filtering.' },
           },
           required: [],
@@ -989,6 +991,7 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
           seeded_surges_available: redistributableSurgesPayload !== null,
           history_available: historyPayload !== null,
           posture_available: published.size > 0,
+          ais_available: published.size > 0 ? publishedAisAvailable(posturePayload) : null,
           flight_count: flights.length,
         },
       };

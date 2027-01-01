@@ -1,6 +1,7 @@
 // boundary-ignore: AppContext is an aggregate type that lives in app/ by design
 import type { AppContext } from '@/app/app-context';
 import type { DomainAdapter, SignalEvidence } from '../types';
+import type { MilitaryAircraftType } from '@/types';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
 
 // v1 weights: only military_flight, ais_gap, military_vessel collected.
@@ -15,8 +16,8 @@ function formatLatLon({ lat, lon }: { lat: number; lon: number }): string {
   return `${Math.abs(lat).toFixed(1)}\u00b0${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}\u00b0${lon >= 0 ? 'E' : 'W'}`;
 }
 
-const STRIKE_TYPES = new Set(['fighter', 'bomber', 'attack']);
-const SUPPORT_TYPES = new Set(['tanker', 'awacs', 'surveillance', 'electronic_warfare']);
+const STRIKE_TYPES = new Set<MilitaryAircraftType>(['fighter', 'bomber']);
+const SUPPORT_TYPES = new Set<MilitaryAircraftType>(['tanker', 'awacs', 'reconnaissance']);
 
 export const militaryAdapter: DomainAdapter = {
   domain: 'military',

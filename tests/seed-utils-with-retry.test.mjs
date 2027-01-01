@@ -205,29 +205,15 @@ describe('withRetry', () => {
 // and abort immediately.
 //
 // We mock globalThis.fetch + Upstash creds to drive the retry path
-// without hitting a real Redis. atomicPublish's three calls (staging
-// SET, canonical SET, staging DEL) all go through the same fetch.
+// without hitting a real Redis.
 
-import { atomicPublish, MAX_PAYLOAD_BYTES, MAX_SEEDED_VALUE_BYTES } from '../scripts/_seed-utils.mjs';
-
-function mockFetch(responses) {
-  let i = 0;
-  return async (_url, _init) => {
-    const r = responses[Math.min(i, responses.length - 1)];
-    i += 1;
-    if (typeof r === 'function') return r(_url, _init);
-    if (r instanceof Error) throw r;
-    return new Response(JSON.stringify(r.body ?? { result: 'OK' }), {
-      status: r.status ?? 200,
-      headers: r.headers ?? {},
-    });
-  };
-}
+import { atomicPublish, MAX_PAYLOAD_BYTES, MAX_SEEDED_VALUE_BYTES, SEED_LOCK_FENCED_SET_SCRIPT } from '../scripts/_seed-utils.mjs';
 
 describe('atomicPublish retry-on-transient (WM 2026-05-10 incident fix)', () => {
   const ORIG_FETCH = globalThis.fetch;
   const ORIG_URL = process.env.UPSTASH_REDIS_REST_URL;
   const ORIG_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const lockFence = { lockKey: 'seed-lock:test:key', runId: 'run-A', ttlMs: 120_000 };
 
   function setup(fetchImpl) {
     process.env.UPSTASH_REDIS_REST_URL = 'https://test.upstash.io';
@@ -254,48 +240,60 @@ describe('atomicPublish retry-on-transient (WM 2026-05-10 incident fix)', () => 
       assert.equal(calls, 0);
       const result = await atomicPublish('test:ledger', data, null, undefined, { maxPayloadBytes: MAX_SEEDED_VALUE_BYTES });
       assert.ok(result.payloadBytes > MAX_PAYLOAD_BYTES);
-      assert.equal(calls, 3);
+      assert.equal(calls, 1);
       await assert.rejects(atomicPublish('test:ledger', { evidence: 'x'.repeat(MAX_SEEDED_VALUE_BYTES) }, null, undefined, {
         maxPayloadBytes: MAX_SEEDED_VALUE_BYTES,
       }), /8MB limit/);
       for (const maxPayloadBytes of [0, -1, NaN, Infinity, MAX_SEEDED_VALUE_BYTES + 1]) {
         await assert.rejects(atomicPublish('test:ledger', {}, null, undefined, { maxPayloadBytes }), /Invalid maxPayloadBytes/);
       }
-      assert.equal(calls, 3, 'rejected payloads never reach Redis');
+      assert.equal(calls, 1, 'rejected payloads never reach Redis');
     } finally {
       teardown();
     }
   });
 
-  it('rejects an escaped Redis request above 10 MB before staging a larger ledger', async () => {
-    let calls = 0;
-    setup(async () => {
-      calls += 1;
-      return new Response(JSON.stringify({ result: 'OK' }));
+  it('caps the escaped canonical command, including fence overhead, at 10 MB for a larger ledger', async () => {
+    const sizes = [];
+    setup(async (_url, init) => {
+      sizes.push(Buffer.byteLength(init.body));
+      return Response.json({ result: 'OK' });
     });
     try {
-      const data = { evidence: '"'.repeat(2_700_000) };
+      const options = { maxPayloadBytes: MAX_SEEDED_VALUE_BYTES };
+      const data = { evidence: '"'.repeat(2_400_000) };
+      const command = ['SET', 'test:ledger', JSON.stringify(data)];
+      data.evidence += 'x'.repeat(10_000_000 - Buffer.byteLength(JSON.stringify(command)));
       assert.ok(Buffer.byteLength(JSON.stringify(data)) < MAX_SEEDED_VALUE_BYTES);
-      await assert.rejects(atomicPublish('test:ledger', data, null, 60, {
-        maxPayloadBytes: MAX_SEEDED_VALUE_BYTES,
-      }), /Redis publish request too large:.*10000000-byte limit/);
-      assert.equal(calls, 0, 'neither staging nor canonical writes start');
+      await atomicPublish('test:ledger', data, null, undefined, options);
+      await assert.rejects(atomicPublish('test:ledger', data, null, undefined, { ...options, lockFence }),
+        /Redis publish request too large:.*10000000-byte limit/);
+      data.evidence += 'x';
+      await assert.rejects(atomicPublish('test:ledger', data, null, undefined, options),
+        /Redis publish request too large: 10000001 bytes/);
+      assert.deepEqual(sizes, [10_000_000], 'only the command at the limit reaches Redis');
     } finally {
       teardown();
     }
   });
 
-  it('succeeds without retry when all calls return 200 (happy path unchanged)', async () => {
-    let calls = 0;
-    setup(mockFetch([
-      // Each call returns 200 OK; atomicPublish makes 3 calls (staging SET,
-      // canonical SET, staging DEL). With 3 successes in a row, no retry fires.
-      () => { calls += 1; return new Response(JSON.stringify({ result: 'OK' }), { status: 200 }); },
-    ]));
+  it('sends one canonical command per successful plain or fenced publish', async () => {
+    const commands = [];
+    setup(async (_url, init) => {
+      const command = JSON.parse(init.body);
+      commands.push(command);
+      return Response.json({ result: command[0] === 'EVAL' ? [1, ''] : 'OK' });
+    });
     try {
-      const result = await atomicPublish('test:key:v1', { hello: 'world' }, null, 60);
-      assert.equal(result.payloadBytes > 0, true);
-      assert.equal(calls, 3, 'staging-SET + canonical-SET + staging-DEL');
+      const data = { hello: 'world' };
+      const payload = JSON.stringify(data);
+      const result = await atomicPublish('test:key:v1', data, null, 60);
+      assert.equal(result.payloadBytes, Buffer.byteLength(payload));
+      await atomicPublish('test:key:v1', data, null, 60, { lockFence });
+      assert.deepEqual(commands, [
+        ['SET', 'test:key:v1', payload, 'EX', 60],
+        ['EVAL', SEED_LOCK_FENCED_SET_SCRIPT, 2, lockFence.lockKey, 'test:key:v1', lockFence.runId, lockFence.ttlMs, payload, 60],
+      ]);
     } finally {
       teardown();
     }
@@ -326,16 +324,13 @@ describe('atomicPublish retry-on-transient (WM 2026-05-10 incident fix)', () => 
         /pre-publish cohort failed/,
       );
       assert.equal(beforePublishCalls, 1);
-      assert.equal(fetchCalls, 0, 'canonical staging must not start after a pre-publish failure');
+      assert.equal(fetchCalls, 0, 'a pre-publish failure must prevent the canonical write');
     } finally {
       teardown();
     }
   });
 
   it('retries on transient 503 then succeeds on 2nd attempt', async () => {
-    // First attempt: staging SET returns 503 → atomicPublish body throws,
-    // withRetry sleeps 1s, re-runs the whole body. Second attempt: all OK.
-    // Total fetch calls = 1 (failed) + 3 (success) = 4.
     let calls = 0;
     let firstAttemptFailed = false;
     setup(async (_url, _init) => {
@@ -351,7 +346,7 @@ describe('atomicPublish retry-on-transient (WM 2026-05-10 incident fix)', () => 
       const result = await atomicPublish('test:key:v1', { hello: 'world' }, null, 60);
       const elapsed = Date.now() - t0;
       assert.equal(result.payloadBytes > 0, true);
-      assert.equal(calls, 4, '1 failed staging-SET + 3 successful calls on retry');
+      assert.equal(calls, 2, 'one failed write and one successful retry');
       assert.ok(elapsed >= 900, `expected ≥1s backoff, got ${elapsed}ms`);
     } finally {
       teardown();
@@ -397,7 +392,6 @@ describe('atomicPublish retry-on-transient (WM 2026-05-10 incident fix)', () => 
         atomicPublish('test:key:v1', { hello: 'world' }, null, 60),
         /HTTP 503/,
       );
-      // 3 attempts × 1 fetch each (fail on staging-SET) = 3 calls.
       assert.equal(calls, 3, '3 attempts before giving up');
     } finally {
       teardown();
@@ -424,6 +418,7 @@ describe('atomicPublish retry-on-transient (WM 2026-05-10 incident fix)', () => 
       const t0 = Date.now();
       await atomicPublish('test:key:v1', { hello: 'world' }, null, 60);
       const elapsed = Date.now() - t0;
+      assert.equal(calls, 2);
       assert.ok(elapsed >= 1900, `expected ≥2s Retry-After honored, got ${elapsed}ms`);
     } finally {
       teardown();

@@ -249,8 +249,8 @@
       "ccfiSource": "Šangajska brodarska burza",
       "comtradeSource": "UN Comtrade, izvjestitelj 156",
       "sourceUnavailable": "Izvor nedostupan",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Nedostupno",
+      "policyPartial": "Otežan rad: {{count}}",
       "status": {
         "loading": "Učitavanje",
         "available": "Dostupno",
@@ -758,7 +758,10 @@
       "searchAllIntel": "Pretraži sve podatke",
       "countryBrief": "Sažetak zemlje",
       "oilEnergy": "Nafta i energija",
-      "popularSearches": "Popularne pretrage"
+      "popularSearches": "Popularne pretrage",
+      "historyUnavailable": "Povijest naslova nije dostupna. Ostali rezultati i dalje su vidljivi.",
+      "historyLimited": "Povijest naslova ograničena je na zadnjih {{hours}} sati.",
+      "noPartialMatches": "Nema podudaranja u dostupnim rezultatima"
     },
     "signal": {
       "title": "OBAVJEŠTAJNI NALAZ",
@@ -1118,7 +1121,8 @@
       "flowVsNormal": "~{{current}} mil. bbl/dan ({{pct}}% od normalnih {{baseline}} mil. bbl/dan)",
       "coverageTransits": "tranziti {{date}}",
       "coverageFlow": "protok {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "Nema AIS pokrivanja"
     },
     "tradePolicy": {
       "overview": "Pregled",
@@ -2625,7 +2629,10 @@
       "showMap": "Prikaži mapu",
       "hideMap": "Sakrij mapu",
       "clearTrails": "Očisti tragove",
-      "locate": "Prikaži moju lokaciju"
+      "locate": "Prikaži moju lokaciju",
+      "aisNotice": "Pozicije broda mogu biti nepotpune ili odgođene. Nije za navigaciju, sigurnost ili usklađenost.",
+      "aisNoCoverage": "Nema AIS pokrivanja: {{names}}",
+      "aisCredits": "Podaci o brodovima:"
     },
     "mapLocate": {
       "locating": "Određivanje lokacije…",
@@ -4835,6 +4842,8 @@
   "common": {
     "loading": "Učitavanje...",
     "error": "Greška",
+    "openFailed": "Otvaranje nije uspjelo. Provjerite vezu i pokušajte ponovno.",
+    "openFailedOther": "Otvaranje nije uspjelo.",
     "noData": "Nema dostupnih podataka",
     "noDataAvailable": "Nema dostupnih podataka",
     "retrying": "Pokušaj ponovno...",
@@ -4889,6 +4898,11 @@
     "refresh": "Osvježi",
     "all": "Sve",
     "dismiss": "Zatvori"
+  },
+  "telegramReconnect": {
+    "label": "Obavijesti na Telegramu",
+    "message": "Obavijesti na Telegramu su pauzirane. Potvrdite razgovor u postavkama obavijesti.",
+    "action": "Ponovno poveži Telegram"
   },
   "connectivity": {
     "offlineCached": "Offline — prikazujem memorizirane podatke od {{freshness}}.",
@@ -4968,8 +4982,8 @@
     "features": {
       "orefSirens1": "Upozorenja o raketama i raketama u izraelskom realnom vremenu",
       "orefSirens2": "Mapiranje zone sirena s klasifikacijom prijetnje",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Odabrani informativni računi na X-u",
+      "xIntel2": "Svježe objave i trajne poveznice putem API-ja",
       "ukraineSirens1": "Upozorenja na zračne napade u realnom vremenu po ukrajinskoj oblasti",
       "ukraineSirens2": "Feed Kijeva sa DST-tom sa zaštitama od zastarjelosti i zamrznutog upstreama"
     }
@@ -5037,7 +5051,7 @@
     "newTabOptionsHint": "Kartice koje već imate se ne mijenjaju.",
     "useThisTabPanels": "Koristi panele ove kartice",
     "useDefaultPanels": "Koristi zadane panele",
-    "newTabPanelsNotSaved": "Nije moguće spremiti. Ovaj preglednik blokira spremanje podataka na web-mjestu.",
+    "newTabPanelsNotSaved": "Nije moguće spremiti. Omogućite pohranu podataka stranice za ovu stranicu ili oslobodite memoriju preglednika, zatim pokušajte ponovno.",
     "team": "Tim",
     "teamDashboards": "Timske nadzorne ploče"
   },
@@ -5526,7 +5540,7 @@
     "cancel": "Odustani",
     "saved": "Ova kartica je fokusirana na {{countries}}.",
     "cleared": "Fokus očišten. Ova kartica prikazuje cijeli svijet.",
-    "notSaved": "Nije moguće spremiti. Ovaj preglednik blokira pohranu stranice.",
+    "notSaved": "Nije moguće spremiti. Omogućite pohranu podataka stranice za ovu stranicu ili oslobodite memoriju preglednika, zatim pokušajte ponovno.",
     "plusNeighbours_one": "+ {{count}} susjedna država",
     "plusNeighbours_few": "+ {{count}} susjedne zemlje",
     "plusNeighbours_other": "+ {{count}} susjeda",
@@ -6355,5 +6369,10 @@
       "saveFailed": "Nisam mogao to spremiti. Pokušajte ponovno."
     }
   },
-  "app": {}
+  "app": {},
+  "emailReconnect": {
+    "label": "Obavijesti e-poštom",
+    "message": "Obavijesti e-poštom su pauzirane. Povežite e-poštu računa u postavkama obavijesti.",
+    "action": "Ponovno povežite e-poštu"
+  }
 }

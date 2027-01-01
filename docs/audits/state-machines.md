@@ -623,7 +623,8 @@ arm auto reload; open blocking modal delays background update reload.
 
 | From | Event / guard | To / effect |
 |---|---|---|
-| Chunk unspent | Unclaimed preload error and durable write verified | Spent; reload once for build |
+| Chunk unspent | Unclaimed preload error, durable write verified, and one of: server no longer has the file; server answers without a server error but the error names no file; file still served and the import is not retried or fails again after 2.5 s | Spent; reload once for build |
+| Chunk unspent | Server unreachable (whatever the browser reports) or answering with a server error, or file still served and a retrying panel is within 2.5 s | Unspent; page stays, panel retries |
 | Chunk spent / unpersistable | Preload error | No reload |
 | SW initial claim | Controller change | Track controller without treating initial claim as update |
 | Existing controller | Replacement controller | Update toast; replace prior dwell/listener |

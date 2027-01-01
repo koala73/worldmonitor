@@ -10,7 +10,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { initTestI18n } from './helpers/i18n.mts';
 import { I18N_RESOURCES_LOADED_EVENT } from '@/services/i18n';
-import { ACTIVE_PROMO } from '../../shared/promo-campaign';
+import { PROMO } from '../fixtures/black-friday-promo';
+
 import type { UnifiedSettingsConfig } from '@/components/UnifiedSettings';
 import type { AuthSession } from '@/services/auth-state';
 import type { SubscriptionInfo } from '@/services/billing';
@@ -33,6 +34,8 @@ const storage: Storage = {
   removeItem: (key) => { storageValues.delete(key); },
   setItem: (key, value) => { storageValues.set(key, value); },
 };
+
+vi.mock('../../shared/promo-campaign', async () => (await import('../fixtures/black-friday-promo')).promoModule());
 
 vi.mock('@/services/desktop-runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/desktop-runtime')>()),
@@ -153,8 +156,6 @@ type SettingsInternals = {
   switchPromoExpiryTimer: ReturnType<typeof setTimeout> | null;
 };
 
-const PROMO = ACTIVE_PROMO!;
-
 let settings: InstanceType<typeof UnifiedSettings>;
 
 function config(): UnifiedSettingsConfig {
@@ -212,8 +213,8 @@ describe('UnifiedSettings Pro Monthly -> Pro Yearly switch', () => {
     mockSubscription = proSubscription('pro_monthly');
     const html = await renderSettled();
     expect(html).toContain('<button type="button" class="switch-to-yearly-btn">Switch to yearly</button>');
-    // The 70% is against twelve monthly payments, so the monthly price sits beside it.
-    expect(html).toContain('Black Friday: $12.00 a month instead of $39.99, billed yearly. That is 70% less than paying monthly for your first year. Renews at $359.99 a year. Cancel anytime.');
+    // The 80% is against twelve monthly payments, so the monthly price sits beside it.
+    expect(html).toContain('Black Friday: $7.97 a month instead of $39.99, billed yearly. That is 80% less than paying monthly for your first year. Renews at $239.00 a year. Cancel anytime.');
   });
 
   it('keeps the switch at list price after the promotion, without the offer line', async () => {
@@ -270,7 +271,7 @@ describe('UnifiedSettings Pro Monthly -> Pro Yearly switch', () => {
     window.dispatchEvent(new Event(I18N_RESOURCES_LOADED_EVENT));
     const healed = internal.overlay.querySelector<HTMLElement>('.upgrade-pro-offer-line')!.textContent ?? '';
     expect(healed).not.toContain('{{');
-    expect(healed).toContain('$12.00 a month instead of $39.99');
+    expect(healed).toContain('$7.97 a month instead of $39.99');
   });
 
   it('clears the offer expiry timer when Settings closes', async () => {

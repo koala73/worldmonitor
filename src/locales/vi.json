@@ -176,8 +176,8 @@
       "ccfiSource": "Sàn giao dịch vận tải biển Thượng Hải",
       "comtradeSource": "UN Comtrade, bên báo cáo 156",
       "sourceUnavailable": "Không có nguồn",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Không khả dụng",
+      "policyPartial": "Suy giảm: {{count}}",
       "status": {
         "loading": "Đang tải",
         "available": "Khả dụng",
@@ -683,7 +683,10 @@
       "searchAllIntel": "Tìm trong tất cả dữ liệu",
       "countryBrief": "Tổng quan quốc gia",
       "oilEnergy": "Dầu mỏ và năng lượng",
-      "popularSearches": "Tìm kiếm phổ biến"
+      "popularSearches": "Tìm kiếm phổ biến",
+      "historyUnavailable": "Không có lịch sử tiêu đề tin. Các kết quả khác vẫn hiển thị.",
+      "historyLimited": "Lịch sử tiêu đề tin chỉ có trong {{hours}} giờ qua.",
+      "noPartialMatches": "Không có kết quả phù hợp trong số kết quả hiện có"
     },
     "signal": {
       "title": "PHÁT HIỆN TÌNH BÁO",
@@ -1000,7 +1003,8 @@
       "flowVsNormal": "~{{current}} mb/ngày ({{pct}}% mức bình thường {{baseline}} mb/ngày)",
       "coverageTransits": "quá cảnh {{date}}",
       "coverageFlow": "lưu lượng {{date}}",
-      "coverageStatus": "trạng thái {{date}}"
+      "coverageStatus": "trạng thái {{date}}",
+      "noAisCoverage": "Không có phủ sóng AIS"
     },
     "tradePolicy": {
       "tariffs": "Thuế quan",
@@ -2219,7 +2223,10 @@
       "showMap": "Hiển thị bản đồ",
       "hideMap": "Ẩn bản đồ",
       "clearTrails": "Xóa dấu vết",
-      "locate": "Hiển thị vị trí của tôi"
+      "locate": "Hiển thị vị trí của tôi",
+      "aisNotice": "Vị trí tàu có thể không đầy đủ hoặc bị trễ. Không dùng cho điều hướng, an toàn hoặc tuân thủ.",
+      "aisNoCoverage": "Không có phủ sóng AIS: {{names}}",
+      "aisCredits": "Dữ liệu tàu:"
     },
     "mapLocate": {
       "locating": "Đang định vị…",
@@ -4690,6 +4697,8 @@
   "common": {
     "loading": "Đang tải...",
     "error": "Lỗi",
+    "openFailed": "Không thể mở. Hãy kiểm tra kết nối và thử lại.",
+    "openFailedOther": "Không thể mở.",
     "noData": "Không có dữ liệu",
     "noDataAvailable": "Không có dữ liệu",
     "retrying": "Đang thử lại...",
@@ -4883,6 +4892,11 @@
       "tabbedComparison": "So sánh theo tab các sự kiện xung đột theo khu vực"
     }
   },
+  "telegramReconnect": {
+    "label": "Thông báo Telegram",
+    "message": "Thông báo Telegram đã được tạm dừng. Xác nhận cuộc trò chuyện của bạn trong cài đặt thông báo.",
+    "action": "Kết nối lại Telegram"
+  },
   "connectivity": {
     "offlineCached": "Ngoại tuyến — hiển thị dữ liệu đã lưu từ {{freshness}}.",
     "offlineUnavailable": "Ngoại tuyến — dữ liệu trực tiếp hiện không khả dụng.",
@@ -4898,8 +4912,8 @@
     "features": {
       "orefSirens1": "Cảnh báo tên lửa và rocket Israel theo thời gian thực",
       "orefSirens2": "Lập bản đồ vùng còi với phân loại mối đe dọa",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Tài khoản tin tức X được tuyển chọn",
+      "xIntel2": "Bài đăng và liên kết cố định mới nhất qua API",
       "ukraineSirens1": "Cảnh báo không quân Ukraine theo từng vùng theo thời gian thực",
       "ukraineSirens2": "Nguồn cấp Kyiv có hỗ trợ DST với các bảo vệ dấu thời gian cũ và hạ nguồn đóng băng"
     }
@@ -4961,7 +4975,7 @@
     "newTabOptionsHint": "Các tab bạn đã có sẵn sẽ không thay đổi.",
     "useThisTabPanels": "Sử dụng các bảng điều khiển của tab này",
     "useDefaultPanels": "Sử dụng các bảng điều khiển mặc định",
-    "newTabPanelsNotSaved": "Không thể lưu. Trình duyệt này đang chặn lưu trữ trang web.",
+    "newTabPanelsNotSaved": "Không thể lưu. Cho phép dữ liệu trang web cho trang này hoặc giải phóng bộ nhớ trình duyệt, rồi thử lại.",
     "team": "Nhóm",
     "teamDashboards": "Dashboard của nhóm"
   },
@@ -5450,7 +5464,7 @@
     "cancel": "Hủy",
     "saved": "Tab này tập trung vào {{countries}}.",
     "cleared": "Tiêu điểm đã xóa. Tab này hiển thị toàn bộ thế giới.",
-    "notSaved": "Không thể lưu. Trình duyệt này đang chặn lưu trữ trang web.",
+    "notSaved": "Không thể lưu. Cho phép dữ liệu trang web cho trang này hoặc giải phóng bộ nhớ trình duyệt, rồi thử lại.",
     "plusNeighbours_other": "+ {{count}} nước lân cận",
     "filter": {
       "showing": "Hiển thị {{countries}}",
@@ -6250,5 +6264,10 @@
       "loadFailed": "Không tải được",
       "saveFailed": "Không thể lưu. Vui lòng thử lại."
     }
+  },
+  "emailReconnect": {
+    "label": "Thông báo qua email",
+    "message": "Thông báo qua email đã được tạm dừng. Liên kết email tài khoản của bạn trong cài đặt thông báo.",
+    "action": "Kết nối lại email"
   }
 }

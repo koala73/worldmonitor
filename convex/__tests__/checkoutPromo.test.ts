@@ -17,7 +17,9 @@ import { isDiscountRejection } from "../payments/checkout";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { createDodoCheckoutSession } from "../lib/dodo";
 import schema from "../schema";
-import { ACTIVE_PROMO } from "../../shared/promo-campaign";
+import { PROMO } from '../../tests/fixtures/black-friday-promo';
+
+vi.mock('../../shared/promo-campaign', async () => (await import('../../tests/fixtures/black-friday-promo')).promoModule());
 
 vi.mock("../lib/dodo", () => ({
   CHECKOUT_PROVIDER_ATTEMPT_TIMEOUT_MS: 3_500,
@@ -26,7 +28,6 @@ vi.mock("../lib/dodo", () => ({
 
 const modules = import.meta.glob("../**/*.ts");
 const USER_ID = "user_promo_checkout";
-const PROMO = ACTIVE_PROMO!;
 const DURING = PROMO.endsAtMs - 60 * 60 * 1000;
 const AFTER = PROMO.endsAtMs;
 

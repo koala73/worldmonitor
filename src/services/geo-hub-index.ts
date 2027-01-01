@@ -1,4 +1,4 @@
-import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
+import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch, type PreparedKeyword } from '@/utils/keyword-match';
 // Geopolitical Hub Index - aggregates news by strategic locations
 
 export interface GeoHubLocation {
@@ -13,9 +13,15 @@ export interface GeoHubLocation {
   keywords: string[];
 }
 
+interface IndexedKeyword {
+  hubIds: string[];
+  /** Prepared once, because every headline is matched against every keyword. */
+  prepared: PreparedKeyword;
+}
+
 interface GeoHubIndex {
   hubs: Map<string, GeoHubLocation>;
-  byKeyword: Map<string, string[]>;
+  byKeyword: Map<string, IndexedKeyword>;
 }
 
 let cachedIndex: GeoHubIndex | null = null;
@@ -56,7 +62,7 @@ const GEO_HUBS: GeoHubLocation[] = [
   { id: 'kyiv', name: 'Kyiv', region: 'Europe', country: 'Ukraine', lat: 50.4501, lon: 30.5234, type: 'capital', tier: 'major', keywords: ['kyiv', 'kiev', 'ukraine', 'ukrainian', 'zelensky', 'zelenskyy'] },
   { id: 'taipei', name: 'Taipei', region: 'Asia', country: 'Taiwan', lat: 25.0330, lon: 121.5654, type: 'capital', tier: 'major', keywords: ['taipei', 'taiwan', 'taiwanese', 'tsmc'] },
   { id: 'tokyo', name: 'Tokyo', region: 'Asia', country: 'Japan', lat: 35.6762, lon: 139.6503, type: 'capital', tier: 'major', keywords: ['tokyo', 'japan', 'japanese'] },
-  { id: 'seoul', name: 'Seoul', region: 'Asia', country: 'South Korea', lat: 37.5665, lon: 126.9780, type: 'capital', tier: 'major', keywords: ['seoul', 'south korea', 'korean'] },
+  { id: 'seoul', name: 'Seoul', region: 'Asia', country: 'South Korea', lat: 37.5665, lon: 126.9780, type: 'capital', tier: 'major', keywords: ['seoul', 'south korea', 'south korean'] },
   { id: 'pyongyang', name: 'Pyongyang', region: 'Asia', country: 'North Korea', lat: 39.0392, lon: 125.7625, type: 'capital', tier: 'major', keywords: ['pyongyang', 'north korea', 'dprk', 'kim jong un'] },
   { id: 'newdelhi', name: 'New Delhi', region: 'Asia', country: 'India', lat: 28.6139, lon: 77.2090, type: 'capital', tier: 'major', keywords: ['new delhi', 'delhi', 'india', 'indian', 'modi'] },
   { id: 'mumbai', name: 'Mumbai', region: 'Asia', country: 'India', lat: 19.0760, lon: 72.8777, type: 'capital', tier: 'notable', keywords: ['mumbai', 'bombay'] },
@@ -157,14 +163,15 @@ function buildGeoHubIndex(): GeoHubIndex {
   if (cachedIndex) return cachedIndex;
 
   const hubs = new Map<string, GeoHubLocation>();
-  const byKeyword = new Map<string, string[]>();
+  const byKeyword = new Map<string, IndexedKeyword>();
 
   const addKeyword = (keyword: string, hubId: string) => {
     const lower = keyword.toLowerCase();
-    const existing = byKeyword.get(lower) || [];
-    if (!existing.includes(hubId)) {
-      existing.push(hubId);
-      byKeyword.set(lower, existing);
+    const existing = byKeyword.get(lower);
+    if (!existing) {
+      byKeyword.set(lower, { hubIds: [hubId], prepared: prepareKeyword(lower) });
+    } else if (!existing.hubIds.includes(hubId)) {
+      existing.hubIds.push(hubId);
     }
   };
 
@@ -192,10 +199,10 @@ export function inferGeoHubsFromTitle(title: string): GeoHubMatch[] {
   const tokens = tokenizeForMatch(title);
   const seenHubs = new Set<string>();
 
-  for (const [keyword, hubIds] of index.byKeyword) {
+  for (const [keyword, { hubIds, prepared }] of index.byKeyword) {
     if (keyword.length < 2) continue;
 
-    if (matchKeyword(tokens, keyword)) {
+    if (matchPreparedKeyword(tokens, prepared)) {
       for (const hubId of hubIds) {
         if (seenHubs.has(hubId)) continue;
         seenHubs.add(hubId);

@@ -1393,10 +1393,14 @@ async function buildRefineryUtil(): Promise<string | undefined> {
   }
 }
 
-async function buildProductSupply(iso2: string): Promise<string | undefined> {
+interface CountryEnergyRead {
+  iso2: string;
+  spinePromise: Promise<Record<string, unknown> | null>;
+}
+
+async function buildProductSupply({ iso2, spinePromise }: CountryEnergyRead): Promise<string | undefined> {
   try {
-    // Try spine first — single key read
-    const spine = await getCachedJson(`${ENERGY_SPINE_KEY_PREFIX}${iso2}`, true) as Record<string, unknown> | null;
+    const spine = await spinePromise;
     if (spine != null && typeof spine === 'object' && (spine.coverage as Record<string, unknown> | undefined)?.hasJodiOil) {
       const oil = spine.oil as Record<string, unknown> | undefined;
       const src = spine.sources as Record<string, unknown> | undefined;
@@ -1438,10 +1442,9 @@ async function buildProductSupply(iso2: string): Promise<string | undefined> {
   }
 }
 
-async function buildGasFlows(iso2: string): Promise<string | undefined> {
+async function buildGasFlows({ iso2, spinePromise }: CountryEnergyRead): Promise<string | undefined> {
   try {
-    // Try spine first
-    const spine = await getCachedJson(`${ENERGY_SPINE_KEY_PREFIX}${iso2}`, true) as Record<string, unknown> | null;
+    const spine = await spinePromise;
     if (spine != null && typeof spine === 'object' && (spine.coverage as Record<string, unknown> | undefined)?.hasJodiGas) {
       const gas = spine.gas as Record<string, unknown> | undefined;
       if (!gas) return undefined;
@@ -1482,16 +1485,16 @@ async function buildGasFlows(iso2: string): Promise<string | undefined> {
   }
 }
 
-async function buildOilStocksCover(iso2: string): Promise<string | undefined> {
+async function buildOilStocksCover({ iso2, spinePromise }: CountryEnergyRead): Promise<string | undefined> {
   try {
     const parts: string[] = [];
 
     // Parallel-fetch spine + SPR registry
     const [spineRaw, registryRaw] = await Promise.allSettled([
-      getCachedJson(`${ENERGY_SPINE_KEY_PREFIX}${iso2}`, true),
+      spinePromise,
       getCachedJson(SPR_POLICIES_KEY, true),
     ]);
-    const spine = spineRaw.status === 'fulfilled' ? spineRaw.value as Record<string, unknown> | null : null;
+    const spine = spineRaw.status === 'fulfilled' ? spineRaw.value : null;
     const registry = registryRaw.status === 'fulfilled' ? registryRaw.value as Record<string, unknown> | null : null;
 
     // IEA part (existing logic: try spine first, fallback to direct key)
@@ -1566,9 +1569,9 @@ function formatMixParts(src: Record<string, unknown>): string[] {
   return parts;
 }
 
-async function buildElectricityMix(iso2: string): Promise<string | undefined> {
+async function buildElectricityMix({ iso2, spinePromise }: CountryEnergyRead): Promise<string | undefined> {
   try {
-    const spine = await getCachedJson(`${ENERGY_SPINE_KEY_PREFIX}${iso2}`, true) as Record<string, unknown> | null;
+    const spine = await spinePromise;
     if (spine != null && typeof spine === 'object') {
       const elec = spine.electricity as Record<string, unknown> | undefined;
       if (elec && typeof elec.fossilShare === 'number') {
@@ -2886,10 +2889,9 @@ export async function assembleAnalystContext(
   const iso2 = currentIso2.length > 0 ? onlyOne(currentIso2) : geoIso2 ?? onlyOne(askedIso2);
   // The focus country's own energy data stays with any question about it (#12010):
   // it describes that country, unlike the global blocks above.
-  const needsProductSupply = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
-  const needsGasFlows = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
-  const needsOilStocksCover = iso2 != null && new Set(['economic', 'all']).has(resolvedDomain);
-  const needsElectricityMix = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
+  const countryEnergy: CountryEnergyRead | null = iso2 != null && ['economic', 'geo', 'all'].includes(resolvedDomain)
+    ? { iso2, spinePromise: getCachedJson(`${ENERGY_SPINE_KEY_PREFIX}${iso2}`, true) as CountryEnergyRead['spinePromise'] }
+    : null;
   const needsSiteImagery = new Set(['geo', 'military', 'all']).has(resolvedDomain);
 
   // One instant for the prompt's "as of", the quotes' session labels and the
@@ -2945,10 +2947,10 @@ export async function assembleAnalystContext(
       needsEnergyIntel ? buildEnergyIntelligence() : Promise.resolve(undefined),
       needsSpr ? buildSprLevel() : Promise.resolve(undefined),
       needsRefinery ? buildRefineryUtil() : Promise.resolve(undefined),
-      needsProductSupply ? buildProductSupply(iso2!) : Promise.resolve(undefined),
-      needsGasFlows ? buildGasFlows(iso2!) : Promise.resolve(undefined),
-      needsOilStocksCover ? buildOilStocksCover(iso2!) : Promise.resolve(undefined),
-      needsElectricityMix ? buildElectricityMix(iso2!) : Promise.resolve(undefined),
+      countryEnergy ? buildProductSupply(countryEnergy) : Promise.resolve(undefined),
+      countryEnergy ? buildGasFlows(countryEnergy) : Promise.resolve(undefined),
+      countryEnergy && resolvedDomain !== 'geo' ? buildOilStocksCover(countryEnergy) : Promise.resolve(undefined),
+      countryEnergy ? buildElectricityMix(countryEnergy) : Promise.resolve(undefined),
       needsSiteImagery ? buildWatchedSiteImagery(iso2, effectiveQuery ?? '') : Promise.resolve(undefined),
       retrieveIntelHistory(iso2, resolvedDomain, effectiveQuery, effectiveCurrentTurn, options),
       loadDatasetBlocksWithRoute({

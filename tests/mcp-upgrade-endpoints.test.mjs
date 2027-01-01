@@ -416,6 +416,52 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal(JSON.parse(relayCalls[0].init.body).mcpClientSource, 'claude');
   });
 
+  it('forwards Perplexity as a first-class bucket and preserves raw client names for other clients', async () => {
+    const perplexityNonce = 'nonce_checkout_perplexity_12345';
+    const perplexityCallback = 'https://www.perplexity.ai/rest/connections/oauth_callback';
+    const perplexity = makeCheckoutDeps({
+      redisEntries: [
+        [`oauth:nonce:${perplexityNonce}`, { client_id: 'cid_pplx', redirect_uri: perplexityCallback, bind_hash: BIND_HASH }],
+        ['oauth:client:cid_pplx', { client_name: 'Perplexity', redirect_uris: [perplexityCallback] }],
+      ],
+    });
+    const rPplx = await mcpUpgradeCheckoutHandler(new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer clerk-jwt',
+        'Content-Type': 'application/json',
+        Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}`,
+      },
+      body: JSON.stringify({ nonce: perplexityNonce }),
+    }), perplexity.deps);
+    assert.equal(rPplx.status, 200);
+    const pplxBody = JSON.parse(perplexity.relayCalls[0].init.body);
+    assert.equal(pplxBody.mcpClientSource, 'perplexity');
+    assert.equal(pplxBody.mcpClientName, 'Perplexity');
+
+    const hermesNonce = 'nonce_checkout_hermes_12345';
+    const hermesCallback = 'http://127.0.0.1:4312/callback';
+    const hermes = makeCheckoutDeps({
+      redisEntries: [
+        [`oauth:nonce:${hermesNonce}`, { client_id: 'cid_hermes', redirect_uri: hermesCallback, bind_hash: BIND_HASH }],
+        ['oauth:client:cid_hermes', { client_name: 'Hermes Agent', redirect_uris: [hermesCallback] }],
+      ],
+    });
+    const rHermes = await mcpUpgradeCheckoutHandler(new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer clerk-jwt',
+        'Content-Type': 'application/json',
+        Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}`,
+      },
+      body: JSON.stringify({ nonce: hermesNonce, mcpClientName: 'Spoofed Client' }),
+    }), hermes.deps);
+    assert.equal(rHermes.status, 200);
+    const hermesBody = JSON.parse(hermes.relayCalls[0].init.body);
+    assert.equal(hermesBody.mcpClientSource, 'other');
+    assert.equal(hermesBody.mcpClientName, 'Hermes Agent');
+  });
+
   it('rejects inactive Clerk sessions, ineligible web users, paid users, and maps Convex 409/429/503 cleanly', async () => {
     // Inactive Clerk session -> 401
     const inactive = makeCheckoutDeps({ verifySessionActive: async () => 'inactive', redisEntries: [[mcpEligibleUserKey(USER_ID), '1']] });

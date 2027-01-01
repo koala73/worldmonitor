@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 USD / lună",
-    "priceAnnual": "359,99 USD / an",
-    "annualSavingsNote": "3 luni gratuit"
+    "priceAnnual": "{{price}} USD / an"
   },
   "proShowcase": {
     "proTier": "NIVEL PRO",
@@ -240,6 +239,16 @@
     "ogDescription": "Întreabă, abonează-te, construiește. WM Analyst chat, un digest AI conform programului tău (zilnic, de două ori pe zi sau săptămânal), constructor de widget-uri personalizat și MCP pentru Claude/GPT — pe serviciile live într-un singur cont."
   },
   "pricing": {
+    "review": {
+      "title": "Verificați planul ales",
+      "compare": "Comparați planurile",
+      "unavailable": "Acest plan sau această perioadă de facturare nu este disponibilă. Alegeți un plan pentru a continua.",
+      "billing": "Perioada de facturare",
+      "included": "Ce este inclus",
+      "continue": "Continuați spre plată",
+      "total": "Verificați taxele, reducerile și totalul înainte de plată.",
+      "renewal": "Abonamentul se reînnoiește automat."
+    },
     "suffixForever": "pentru totdeauna",
     "suffixTailored": "adaptat pentru tine",
     "suffixPerMonth": "/lună",
@@ -250,7 +259,9 @@
     "headerSubtitle": "De la monitorizarea în timp real la infrastructura completă de intelligence. Alegeți nivelul potrivit pentru misiunea dumneavoastră.",
     "billingMonthly": "Lunar",
     "billingAnnual": "Anual",
-    "saveAnnual": "Economisiți 25%",
+    "copyPlanLink": "Copiază linkul planului",
+    "linkCopied": "Link copiat",
+    "saveAnnual": "Economisiți {{percent}}%",
     "mostPopular": "Cel Mai Popular",
     "promoCodeNote": "Aveți un cod promo? Introduceți-l la finalizarea comenzii.",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "Pentru constructori și agenți AI",
       "title": "Cum construiesc pe World Monitor din propriul meu stack?",
-      "sub": "Totul pe hartă este și un API. Conectează-l la Claude prin MCP cu {{mcpTools}} instrumente live, apelează punctele finale REST de oriunde, sau instalează un client nativ pentru Python, Ruby, Go, sau JavaScript — codul tău face cercetare cu date live în loc de amintiri din datele de antrenament. Un cont gratuit primește până la 5 apeluri MCP din cache pe zi. Pro ridică limita și deblochează instrumentele cu date live, de la ${{proMonthlyPrice}}/lună.",
+      "sub": "Conectează Claude la {{mcpTools}} de instrumente MCP. Alege Pro pentru cercetare personală sau Pro Business pentru activități destinate clienților sau angajatorului. Un cont gratuit primește până la 5 apeluri MCP din cache pe zi. Pro ridică limita și deblochează instrumentele cu date live, de la ${{proMonthlyPrice}}/lună.",
       "b1": "{{mcpTools}} instrumente MCP — scoruri de risc, puncte vulnerabile, conflicte, piețe, scurte rapoarte",
       "b2": "REST API documentat — o specificație OpenAPI 3.1, o cheie",
       "b3": "SDK-uri oficiale pe npm, PyPI, RubyGems și Go — fără dependințe, MCP-first",
@@ -579,7 +590,7 @@
       "termQuery": "Se înrăutățește exposiția noastră la Marea Roșie în această săptămână?",
       "termAnswer": "Numere de tranzit în scădere săptămână de săptămână; nivel de risc de război ridicat; două anomalii de densitate în ultimele 48 de ore.",
       "termDocs": "Vezi referința completă a instrumentului →",
-      "promise": "O cheie. Instrumente MCP. Un REST API complet. Clienți native de limbaj.",
+      "promise": "Cheile API pentru apelurile REST și SDK sunt disponibile începând cu planul API Starter.",
       "resources": {
         "title": "Alegeți punctul de intrare",
         "briefing": "Briefing agent",
@@ -607,7 +618,6 @@
       "proF4": "Acces MCP pentru Claude, ChatGPT și clienți AI (50 apeluri live/zi) + 2 chei desktop",
       "proF5": "Constructor de widget-uri personalizat pentru panourile tale",
       "cta": "Vezi planuri și prețuri",
-      "note": "De la $39,99/lună · 3 luni gratuite la plată anuală",
       "disclaimer": "World Monitor are exclusiv scop informativ și nu constituie consultanță financiară, de investiții, juridică, de securitate sau de siguranță. Verificați ceea ce vedeți și consultați un profesionist calificat înainte de a lua decizii în care o eroare ar putea cauza pierderi sau prejudicii."
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "Sursele pe care le monitorizăm"
+  },
+  "heroPreview": {
+    "tablistLabel": "Previzualizare domenii de informații",
+    "tabAll": "Toate semnalele",
+    "tabMarkets": "Piețe & Economie",
+    "tabGeo": "Geopolitică",
+    "tabCyber": "Cyber & Infrastructură",
+    "analystTag": "Chat analist",
+    "digestsTag": "Rapoarte & Alerte",
+    "mapBadge": "Lume",
+    "mapAriaLabel": "Hartă globală de semnale multi-domeniu care cuprinde acțiuni, macro, geopolitică și infrastructură cyber",
+    "legendMacro": "Economie",
+    "legendGeo": "Geopolitică",
+    "legendCyber": "Securitate cibernetică",
+    "allPrompt": "Cum evaluează piața ratele și lanțurile de aprovizionare din Asia pentru semiconductori?",
+    "allTag": "Multi-domeniu",
+    "allVerdictLabel": "Constructiv",
+    "allVerdict": "Flexibilizarea ratelor susține semiconductorii; riscul maritim APAC stabil",
+    "marketsPrompt": "Care acțiuni globale au cel mai mare potențial de creștere pe măsură ce ratele se flexibilizează?",
+    "marketsTag": "Acțiuni și rate",
+    "marketsVerdictLabel": "Pozitiv",
+    "marketsVerdict": "Tehnologia din SUA și UE conduce revizuirile de câștiguri pe măsură ce randamentul pe 10 ani scade cu 11 puncte de bază",
+    "geoPrompt": "Unde se deplasează riscurile maritime și de frontieră în această săptămână?",
+    "geoTag": "Maritim și riscuri",
+    "geoVerdictLabel": "Monitorare",
+    "geoVerdict": "Deviații din Marea Roșie stabile; patrulele din Marea Chinei de Sud în creștere cu 12%",
+    "cyberPrompt": "Există amenințări critice care vizează infrastructura energetică sau cloud din UE?",
+    "cyberTag": "Cyber și cabluri",
+    "cyberVerdictLabel": "Avertisment",
+    "cyberVerdict": "2 patch-uri ICS active marcate; rutele cablurilor submarine nominale",
+    "kpiSemis": "Semiconductori",
+    "kpiYield": "Bon de trezorerie 10 ani",
+    "kpiCorridor": "Coridor de aprovizionare",
+    "kpiTechUpside": "Potențial analist",
+    "kpiUsCpi": "Inflația SUA",
+    "kpiMarketBreadth": "Amplitudine piață",
+    "kpiRedSea": "Tranzite Marea Roșie",
+    "kpiIncidents": "Incidente coridor",
+    "kpiTaiwanRisk": "Risc Taiwan",
+    "kpiCriticalCves": "CVE-uri critice",
+    "kpiSubseaCables": "Cabluri submarine",
+    "kpiCloudUptime": "Stare rețea UE",
+    "sourced": "Sursa",
+    "briefBadge": "07:00 Briefing",
+    "briefTitle": "Clasificat după lista de monitorizare",
+    "briefDaily": "Zilnic",
+    "briefMarkets": "Semiconductorii conduc cu IPC mai scăzut; țintă NVDA ridicată",
+    "briefMacro": "BCE se menține; curba de swap stabilește o tăiere în iunie",
+    "briefCyber": "Avertisment ICS critic pe rețelele energetice din UE",
+    "customWidgets": "Paneluri personalizate",
+    "oneApiKey": "O singură cheie"
   }
 }

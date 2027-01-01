@@ -458,12 +458,10 @@ export function chokepointEvidenceNarrative({
     : 'Configured geopolitical baseline: no additional threat weight.';
   const observedInputs = [
     warnings,
-    severity ? `maximum AIS congestion severity ${severity}` : null,
     anomaly ? `PortWatch daily-transit anomaly: ${anomaly.replace(/[.]+$/, '')}` : null,
   ].filter(Boolean);
   const unavailableInputs = [
     warnings === null ? 'navigational warning count' : null,
-    severity === null ? 'maximum AIS congestion severity' : null,
   ].filter(Boolean);
   const observed = observedInputs.length
     ? `Observed score inputs: ${observedInputs.join('; ')}.`
@@ -471,7 +469,7 @@ export function chokepointEvidenceNarrative({
   const unavailable = unavailableInputs.length
     ? ` Unavailable score inputs: ${unavailableInputs.join('; ')}.`
     : '';
-  const context = `Context only (not score inputs): AIS event count ${aisEvents ? `(${aisEvents})` : 'unavailable'}; IMF PortWatch latest daily count ${official.latestTransits !== null ? `(${official.latestTransits} on ${official.latestDate})` : 'unavailable'}.`;
+  const context = `Context only (not score inputs): maximum AIS congestion severity ${severity ? `(${severity})` : 'unavailable'}; AIS event count ${aisEvents ? `(${aisEvents})` : 'unavailable'}; IMF PortWatch latest daily count ${official.latestTransits !== null ? `(${official.latestTransits} on ${official.latestDate})` : 'unavailable'}.`;
   const scoreDriver = `The score of ${formatted} (${band}) has this evidence basis. ${baseline} ${observed}${unavailable} ${context}`;
 
   return { passage, scoreDriver };
@@ -485,7 +483,9 @@ const MILITARY_UPPERCASE_TOKENS = new Set([
 function humanizeToken(value, prefixes = [], uppercaseTokens = null) {
   let token = String(value || '').trim();
   for (const prefix of prefixes) {
-    token = token.replace(new RegExp(`^${prefix}`, 'i'), '');
+    if (prefix && token.toLowerCase().startsWith(prefix.toLowerCase())) {
+      token = token.slice(prefix.length);
+    }
   }
   return token
     .replace(/[_-]+/g, ' ')

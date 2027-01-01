@@ -48,9 +48,7 @@ export function renderVariantNoscriptMainHtml(variant: VariantSeoKey, meta: Vari
       </main>`;
 }
 
-export function variantDashboardFileName(variant: string): string {
-  return `dashboard-${variant}.html`;
-}
+export { variantDashboardFileName } from '../../shared/site-variants';
 
 // HTML-escape for text content and double-quoted attribute values (same
 // contexts as middleware.ts escHtml — VARIANT_META values are hand-edited

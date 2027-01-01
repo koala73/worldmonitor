@@ -481,6 +481,7 @@ async function startFakeUpstash({
       strings.set(key, args[0]);
       return { result: 'OK' };
     }
+    if (operation === 'DEL') return { result: strings.delete(key) ? 1 : 0 };
     if (operation === 'ZCARD') return { result: geoMembers.get(key)?.length ?? 0 };
     if (operation === 'HLEN') return { result: hashes.get(key)?.size ?? 0 };
     if (operation === 'ZRANGE') {
@@ -2111,8 +2112,8 @@ test('a deferral is recorded for the next stall, after this tick classifies the 
   const set = redis.pipelines.flat().find((command) => command[0] === 'SET' && command[1] === sectionDeferralKey('test', 'VICTIM'));
   assert.ok(set, `expected SET ${sectionDeferralKey('test', 'VICTIM')}; pipelines=${JSON.stringify(redis.pipelines)}`);
   assert.ok(Number.isFinite(JSON.parse(set[2]).at));
-  // 1h interval: the 1-day floor applies.
-  assert.deepEqual(set.slice(3), ['EX', 24 * 60 * 60]);
+  // 1h interval: the 2-day floor applies.
+  assert.deepEqual(set.slice(3), ['EX', 2 * 24 * 60 * 60]);
 });
 
 test('a failure record older than the last good fetch does not excuse a stall', async () => {
@@ -2269,4 +2270,151 @@ test('regional backoff survives bundle restarts and retires on completed publica
     cleanup();
     await redis.close();
   }
+});
+
+describe('pauseRepeatedFailures', () => {
+  const HOUR = 3_600_000;
+  const fixtureEnvelope = fetchedAt => JSON.stringify({ _seed: { fetchedAt, sourceVersion: 'v1', state: 'OK', recordCount: 1 }, data: [1] });
+  const clocks = {
+    'canonical envelope': { section: { canonicalKey: 'paced' }, publish: at => [['paced', fixtureEnvelope(at)]] },
+    'completion marker': {
+      section: { canonicalKey: 'paced', completionMetaKey: 'seed-completion:paced' },
+      publish: at => [['paced', fixtureEnvelope(at)], ['seed-completion:paced', JSON.stringify({ fetchedAt: at })]],
+    },
+    'source freshness meta': { section: { freshnessMetaKey: 'seed-meta:paced' }, publish: at => [['seed-meta:paced', JSON.stringify({ fetchedAt: at })]] },
+    'legacy seed-meta': { section: { seedMetaKey: 'paced' }, publish: at => [['seed-meta:paced', JSON.stringify({ fetchedAt: at })]] },
+    'no successful run yet': { section: { canonicalKey: 'paced', requireCanonical: true } },
+  };
+
+  async function pacedTicks(name, clock, exitCode, body) {
+    const script = `_bundle-fixture-paced-${name.replaceAll(' ', '-')}-${exitCode}.mjs`;
+    const cleanup = writeFixture(script, `process.exit(${exitCode});`);
+    const redis = await startFakeUpstash();
+    const midnight = Date.UTC(2026, 11, 30);
+    const section = { label: 'PACED', script, intervalMs: DAY, ...clock.section };
+    const publish = (day, hour) => {
+      for (const [key, value] of clock.publish?.(midnight + day * DAY + hour * HOUR) ?? []) redis.strings.set(key, value);
+    };
+    // Every tick runs on a new build: deploys land between these ticks on most days.
+    let builds = 0;
+    const tick = (day, hour) => runBundleWithVirtualClock([section], { prefetchFreshness: true, pauseRepeatedFailures: true }, [], {
+      UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token, RAILWAY_GIT_COMMIT_SHA: String(++builds).padStart(40, '0'),
+    }, midnight + day * DAY + hour * HOUR);
+    try {
+      await body({ tick, publish, redis, exitWith: code => writeFixture(script, `process.exit(${code});`) });
+    } finally {
+      cleanup();
+      await redis.close();
+    }
+  }
+
+  for (const [name, clock] of Object.entries(clocks)) {
+    test(`${name}: one retry after the first failure, then one attempt per UTC day until a success`, async () => {
+      await pacedTicks(name, clock, GRACEFUL_FETCH_FAILURE_EXIT_CODE, async ({ tick, publish, redis }) => {
+        publish(-1, 8);
+        const failed = async (day, hour) => assert.match((await tick(day, hour)).stderr, /status=GRACEFUL_FAIL/, `day ${day} ${hour}:00`);
+        const paused = async (day, hour, failures) => {
+          const before = redis.strings.get(sectionFailureKey('test', 'PACED'));
+          const result = await tick(day, hour);
+          assert.equal(result.code, 0);
+          assert.match(result.stderr, new RegExp(`status=BACKOFF failures=${failures} nextEligibleAt=2026-12-3${day + 1}T00:00:00.000Z`), `day ${day} ${hour}:00`);
+          assert.match(result.stdout, /ran:0 skipped:1 deferred:0 failed:0/);
+          assert.equal(redis.strings.get(sectionFailureKey('test', 'PACED')), before, 'a paused tick leaves the record alone');
+        };
+        await failed(0, 8);
+        await failed(0, 9);
+        await paused(0, 10, 2);
+        if (!clock.publish) return;
+        await failed(1, 8);
+        publish(1, 8.5);
+        await failed(2, 8);
+        await failed(2, 9);
+        if (clock.section.canonicalKey) {
+          assert.ok(redis.commands.some(([op, key]) => op === 'GETRANGE' && key === 'paced'), 'pacing keeps the header-only read');
+        }
+      });
+    });
+  }
+
+  test('the daily attempt is the only one once a source has failed twice', async () => {
+    await pacedTicks('daily', clocks['legacy seed-meta'], GRACEFUL_FETCH_FAILURE_EXIT_CODE, async ({ tick }) => {
+      for (const [day, hour, status] of [[0, 9, 'GRACEFUL_FAIL'], [0, 10, 'GRACEFUL_FAIL'], [1, 8, 'GRACEFUL_FAIL'], [1, 9, 'BACKOFF failures=3'], [1, 10, 'BACKOFF failures=3']]) {
+        assert.match((await tick(day, hour)).stderr, new RegExp(`status=${status}`), `day ${day} ${hour}:00`);
+      }
+    });
+  });
+
+  test('a success clears the count, so an unreadable freshness key cannot bring it back', async () => {
+    await pacedTicks('recovered', clocks['legacy seed-meta'], GRACEFUL_FETCH_FAILURE_EXIT_CODE, async ({ tick, redis, exitWith }) => {
+      const key = sectionFailureKey('test', 'PACED');
+      await tick(0, 8);
+      assert.equal(JSON.parse(redis.strings.get(key)).consecutiveFailures, 1);
+      exitWith(0);
+      const recovered = await tick(0, 9);
+      assert.match(recovered.stdout, /status=OK/);
+      assert.doesNotMatch(recovered.stderr, /outcome records not written/);
+      assert.equal(redis.strings.has(key), false);
+      // No seed-meta is stored, which is what the gate sees when that read fails.
+      exitWith(GRACEFUL_FETCH_FAILURE_EXIT_CODE);
+      await tick(1, 8);
+      assert.match((await tick(1, 9)).stderr, /status=GRACEFUL_FAIL/, 'the first failure after a success still gets its retry');
+    });
+  });
+
+  test('a refused publish is paced too, and a crash is not', async () => {
+    await Promise.all([
+      pacedTicks('blocked', clocks['legacy seed-meta'], PUBLISH_BLOCKED_EXIT_CODE, async ({ tick }) => {
+        await tick(0, 8);
+        await tick(0, 9);
+        assert.match((await tick(0, 10)).stderr, /status=BACKOFF failures=2/);
+      }),
+      pacedTicks('crash', clocks['legacy seed-meta'], 1, async ({ tick }) => {
+        for (const hour of [8, 9, 10]) {
+          const result = await tick(0, hour);
+          assert.equal(result.code, 1, 'every tick of a crashing section stays loud');
+          assert.match(result.stderr, /status=FAILED/);
+        }
+      }),
+    ]);
+  });
+
+  test('a paused source leaves the budget to a healthy section it used to starve', async () => {
+    // seed-bundle-macro 2027-01-01: failing sources used 219s to 343s of the 550s
+    // budget on each tick, and three healthy sections aged past 2x their interval.
+    const script = '_bundle-fixture-paced-healthy.mjs';
+    const failing = '_bundle-fixture-paced-slow-fail.mjs';
+    const cleanups = [
+      writeFixture(script, "console.log('healthy-ran');\n"),
+      writeFixture(failing, `setTimeout(() => process.exit(${GRACEFUL_FETCH_FAILURE_EXIT_CODE}), 3_000);\n`),
+    ];
+    const run = async (opts) => {
+      const now = Date.now();
+      const redis = await startFakeUpstash({ strings: new Map([
+        ['seed-meta:dead', JSON.stringify({ fetchedAt: now - 9 * DAY })],
+        ['seed-meta:victim', JSON.stringify({ fetchedAt: now - 3 * HOUR })],
+        // One second ahead, so a UTC midnight between here and the tick cannot release the pause.
+        [sectionFailureKey('test', 'DEAD'), JSON.stringify({ at: now + 1_000, status: 'GRACEFUL_FAIL', reason: 'x', consecutiveFailures: 5 })],
+      ]) });
+      try {
+        return await runBundleWith([
+          { label: 'OTHER', script, intervalMs: 1, timeoutMs: 5_000 },
+          { label: 'DEAD', script: failing, seedMetaKey: 'dead', intervalMs: DAY, timeoutMs: 35_000 },
+          { label: 'VICTIM', script, seedMetaKey: 'victim', intervalMs: HOUR, timeoutMs: 35_000 },
+        ], { maxBundleMs: 70_000, prefetchFreshness: true, ...opts }, {
+          UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token, RAILWAY_GIT_COMMIT_SHA: '',
+        }, { compressTime: { clock: STARVE_TIME_SCALE } });
+      } finally {
+        await redis.close();
+      }
+    };
+    try {
+      const [before, after] = await Promise.all([run({}), run({ pauseRepeatedFailures: true })]);
+      assert.equal(before.code, 1, before.stdout);
+      assert.match(before.stdout, /ran:1 skipped:0 deferred:1 failed:0 graceful:1 stalled:1/);
+      assert.equal(after.code, 0, after.stderr);
+      assert.match(after.stdout, /ran:2 skipped:1 deferred:0 failed:0 graceful:0 stalled:0/);
+    } finally {
+      for (const cleanup of cleanups) cleanup();
+    }
+  });
 });

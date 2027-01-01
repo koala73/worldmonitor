@@ -1,5 +1,5 @@
 // Vetted copies of the trusted client documents, captured from each vendor's
-// live URL on 2026-10-17 (tests/fixtures/oauth-cimd/live-documents.json), trimmed
+// live URL (see tests/fixtures/oauth-cimd/live-documents.json for dates), trimmed
 // to the fields validateDocument reads.
 //
 // Used only when the live fetch fails in a retryable way. ChatGPT and Codex
@@ -571,6 +571,21 @@ export const CLIENT_METADATA_SNAPSHOTS = {
       'http://localhost:27893/callback',
       'http://127.0.0.1:27894/callback',
       'http://localhost:27894/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
+  'https://automatio.ai/api/integrations/mcp/oauth/client-metadata': {
+    client_id: 'https://automatio.ai/api/integrations/mcp/oauth/client-metadata',
+    client_name: 'Automatio',
+    redirect_uris: [
+      'https://automatio.ai/api/integrations/mcp/oauth/callback/client-metadata'
     ],
     token_endpoint_auth_method: 'none',
     grant_types: [

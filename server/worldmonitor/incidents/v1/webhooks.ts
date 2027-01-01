@@ -310,7 +310,7 @@ function createInitialSubscriptionCheckpointFromRecords(
   let watermarkId = '';
 
   for (const record of allRecords) {
-    const result = matchIncident(record, windowed, accessScope, snapshot.revokedUrls, snapshot.restrictedIncidentIds);
+    const result = matchIncident(record, windowed, accessScope, snapshot.revokedUrls, snapshot.restrictedIncidentIds, nowMs);
     if (result.matched) {
       matchedRecords.push(record);
       if (

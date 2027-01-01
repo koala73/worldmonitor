@@ -1918,16 +1918,4 @@ export const APT_GROUPS: APTGroup[] = [
     targetSectors: ['Government', 'Military'],
     active: false,
   },
-  {
-    id: 'inception',
-    name: 'Inception',
-    aka: 'Cloud Atlas / Inception Framework',
-    sponsor: 'Unknown (Russia suspected)',
-    lat: 55.0, lon: 37.0,
-    mitreId: 'G0100', mitreUrl: 'https://attack.mitre.org/groups/G0100/',
-    description: 'Cyber espionage group primarily targeting Russia, but also US, Europe, Middle East, and Africa. Uses cloud services like OneDrive for C2 to evade detection.',
-    tactics: ['Initial Access', 'Persistence', 'Command and Control', 'Collection'],
-    targetSectors: ['Government', 'Military', 'Finance', 'Energy'],
-    active: true,
-  },
 ];

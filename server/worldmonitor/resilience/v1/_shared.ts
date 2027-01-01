@@ -209,10 +209,6 @@ function currentEducationCacheState(): EducationCacheState {
   return isEducationEnabled() ? 'education-on' : 'education-off';
 }
 
-export function getCurrentEducationCacheState(): EducationCacheState {
-  return currentEducationCacheState();
-}
-
 export function getCurrentResilienceConstructVersions(): ResilienceConstructVersions {
   return {
     energy: isEnergyV2Enabled() ? 'v2' : 'legacy',
@@ -664,18 +660,27 @@ async function buildResilienceScoreGeneration(
   normalizedCountryCode: string,
   reader?: ResilienceSeedReader,
 ): Promise<ResilienceScoreGeneration> {
-  const staticMeta = await getCachedJson(RESILIENCE_STATIC_META_KEY, true) as { fetchedAt?: number } | null;
-  const dataVersion = staticMeta?.fetchedAt
-    ? new Date(staticMeta.fetchedAt).toISOString().slice(0, 10)
-    : todayIsoDate();
-
   // Plan §U7 (PR 6) — memoize the seed reader once at the top of the
   // build so the IMF labor seed read for the headline-eligible gate
   // (below) shares the cache with the dimension scorers' reads.
   const seedReader = reader ?? createMemoizedSeedReader();
   const constructVersions = getCurrentResilienceConstructVersions();
   const traceCollector = createIndicatorTraceCollector();
-  const scoreMap = await scoreAllDimensions(normalizedCountryCode, seedReader, { trace: traceCollector });
+  // Start scoring while the shared reader retries. Keep this country's result
+  // (even a miss) consistent across dataVersion, freshness and failedDatasets.
+  const staticMetaRead = Promise.resolve()
+    .then(() => seedReader(RESILIENCE_STATIC_META_KEY))
+    .catch(() => null);
+  const scoreMap = await scoreAllDimensions(
+    normalizedCountryCode,
+    (key) => key === RESILIENCE_STATIC_META_KEY ? staticMetaRead : seedReader(key),
+    { trace: traceCollector },
+  );
+  const staticMeta = await staticMetaRead as { fetchedAt?: number } | null;
+  // Preserve the missing-date fallback, but never publish a malformed date as today.
+  const dataVersion = staticMeta?.fetchedAt
+    ? new Date(staticMeta.fetchedAt).toISOString().slice(0, 10)
+    : todayIsoDate();
   const dimensions = buildDimensionList(scoreMap);
   const domains = buildDomainList(dimensions);
   const pillars = buildPillarList(domains, true);

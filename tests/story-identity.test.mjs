@@ -650,7 +650,8 @@ describe('list-feed-digest story-identity wiring (#4924 review)', () => {
   });
 
   it('canonical adoption requires persisted anchor eligibility', () => {
-    assert.match(digestSrc, /'anchorEligible', anchorEligible \? '1' : '0'/);
+    assert.match(digestSrc, /anchorEligible \? \['anchorEligible', '1'\] : \[\]/);
+    assert.match(digestSrc, /if \(!anchorEligible\) commands\.push\(\['HSETNX', trackKey, 'anchorEligible', '0'\]\)/);
     assert.match(
       digestSrc,
       /isIdentityAnchorEligible\(item, identity\.corroborationCount\)/,
@@ -967,7 +968,7 @@ describe('story key TTL ordering (#4924 external review P2)', () => {
     assert.match(src, /String\(STORY_TTL\)/, 'alias rows persisted with story TTL');
     assert.match(src, /aliasResults\.length !== aliasScriptChunk\.length/,
       'a short alias-script batch response must stop remaining groups');
-    assert.match(src, /aliasResults\.some\(\(result\) => result\?\.result !== 1\)/,
+    assert.match(src, /aliasResults\.some\(\(result\) => result\?\.result !== 1 \|\| result\.error != null\)/,
       'an unconfirmed or stale fenced alias publication must stop remaining groups');
     assert.match(
       src,
@@ -979,7 +980,7 @@ describe('story key TTL ordering (#4924 external review P2)', () => {
     // states observed at different moments.
     assert.match(
       src,
-      /runRedisTransaction\(\[\s*\.\.\.chunk\.map\(\(h\) => \['GET', STORY_ALIAS_KEY\(h\)\]\),\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs, measure\('member', offset, chunk\.length \* 2, timeoutMs\)\)/,
+      /runRedisTransaction\(\[\s*\['MGET', \.\.\.chunk\.map\(\(h\) => STORY_ALIAS_KEY\(h\)\)\],\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs, measure\('member', offset, expectedLength, timeoutMs\)\)/,
       'alias and story:track reads for a hash must share one atomic transaction',
     );
     // ...and that call must stay bounded: two commands per hash means the hash

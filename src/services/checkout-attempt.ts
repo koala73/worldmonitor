@@ -22,7 +22,6 @@ import { clearReferralOnAttribution } from './referral-capture';
 import {
   CHECKOUT_ATTEMPT_MAX_AGE_MS as SHARED_CHECKOUT_ATTEMPT_MAX_AGE_MS,
   CHECKOUT_ATTEMPT_STORAGE_KEY,
-  parseCheckoutAttemptRecord,
   type CheckoutAttemptRecord,
 } from '../../shared/checkout-attribution';
 
@@ -36,31 +35,7 @@ export type CheckoutAttemptClearReason =
   | 'signout'
   | 'dismissed';
 
-/**
- * Maximum age of a saved attempt before we treat it as stale and
- * ignore on read. Generous (24h) so a user declined this morning can
- * return this afternoon and retry the exact product they picked.
- * This is the SOLE staleness gate — there is no separate abandonment
- * sweep; records older than this are ignored by `loadCheckoutAttempt`.
- */
-export function saveCheckoutAttempt(attempt: CheckoutAttempt): void {
-  try {
-    sessionStorage.setItem(LAST_CHECKOUT_ATTEMPT_KEY, JSON.stringify(attempt));
-  } catch {
-    // Storage disabled (private browsing); retry banner will degrade
-    // gracefully to omitting the "Try again" button.
-  }
-}
-
-export function loadCheckoutAttempt(): CheckoutAttempt | null {
-  try {
-    const raw = sessionStorage.getItem(LAST_CHECKOUT_ATTEMPT_KEY);
-    if (!raw) return null;
-    return parseCheckoutAttemptRecord(JSON.parse(raw));
-  } catch {
-    return null;
-  }
-}
+export { loadCheckoutAttempt, saveCheckoutAttempt } from '../../shared/checkout-attempt-storage';
 
 export function clearCheckoutAttempt(reason: CheckoutAttemptClearReason): void {
   try {

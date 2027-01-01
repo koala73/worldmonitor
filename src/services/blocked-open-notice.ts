@@ -29,9 +29,8 @@ export function showBlockedOpenNotice(url: string): void {
   const host = siteName(url);
   if (!host || !document.body) return;
 
-  // One notice at a time, shared with showToast: a second blocked click
-  // replaces the first instead of stacking.
-  document.querySelector('.toast-notification')?.remove();
+  // Like other new actions, replace both the old action and any passive update.
+  document.querySelectorAll('.toast-notification').forEach(toast => toast.remove());
   clearTimeout(hideTimer);
 
   const el = document.createElement('div');
