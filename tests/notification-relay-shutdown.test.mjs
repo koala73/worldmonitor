@@ -117,12 +117,14 @@ test('a channel read that fails after the deadline does not queue the event a se
 
 test('SIGTERM waits for an earlier quiet-hours drain that a newer one has overtaken', async () => {
   const awake = { quietHoursEnabled: true, quietHoursStart: 0, quietHoursEnd: 0, quietHoursOverride: 'batch_on_wake' };
-  const world = { rules: [rule('u0', awake)], held: { 'digest:quiet-held:u0:full': [event('held')] }, pollEveryMs: 6 * 60_000, firstSendMs: 1200 };
+  // The newer drain skips u0, whose batch is still being sent, and overtakes it with u1.
+  const held = Object.fromEntries(users(2).map((u) => [`digest:quiet-held:${u}:full`, [event(`held for ${u}`)]]));
+  const world = { rules: users(2).map((u) => rule(u, awake)), held, pollEveryMs: 6 * 60_000, firstSendMs: 1200 };
   let sends = 0;
   const { sent } = await runRelay(world, (line, signal) => {
     if (line.startsWith('sending') && ++sends === 2) signal();
   });
-  assert.equal(sent.length, 2, 'both sends finished');
+  assert.deepEqual(sent, ['u1', 'u0'], 'both sends finished, each once');
 });
 
 test('a quiet-hours batch being sent is taken off the held list, and no other batch is started', async () => {
@@ -131,6 +133,29 @@ test('a quiet-hours batch being sent is taken off the held list, and no other ba
   const { sent, held: left } = await runRelay({ rules: users(2).map((u) => rule(u, awake)), held, sendMs: 200 }, once('sending'));
   assert.deepEqual(sent, ['u0']);
   assert.deepEqual(Object.values(left).map((items) => items.length), [0, 1]);
+});
+
+test('a settings flush that could not be re-queued goes back on the queue at SIGTERM', async () => {
+  const flush = JSON.stringify({ eventType: 'flush_quiet_held', userId: 'u0', variant: 'full' });
+  const world = {
+    rules: [rule('u0')], queue: [flush], held: { 'digest:quiet-held:u0:full': [event('held')] },
+    claimed: { 'digest:quiet-held-drain:u0:full': 'other-relay' }, failedPushes: 1,
+  };
+  const { sent, queue } = await runRelay(world, once('popped'));
+  assert.deepEqual(sent, []);
+  assert.deepEqual(queue, [flush]);
+});
+
+test('SIGTERM while a settings flush is being re-queued queues it once and pops nothing more', async () => {
+  const flush = JSON.stringify({ eventType: 'flush_quiet_held', userId: 'u0', variant: 'full' });
+  const world = {
+    rules: [rule('u0')], queue: [event('next'), flush], held: { 'digest:quiet-held:u0:full': [event('held')] },
+    claimed: { 'digest:quiet-held-drain:u0:full': 'other-relay' }, failedPushes: 1, pushMs: 200,
+  };
+  const { sent, popped, queue } = await runRelay(world, once('requeued'));
+  assert.equal(popped, 1);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(queue, [flush, event('next')]);
 });
 
 test('Railway runs node directly', () => {

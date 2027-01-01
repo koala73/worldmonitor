@@ -285,6 +285,18 @@ describe('redis-rest-proxy command gate', () => {
     }
   });
 
+  it('admits the exact held-drain renewal and conditional cleanup scripts', () => {
+    const gate = buildGate();
+    const relay = readFileSync(resolve(repoRoot, 'scripts/notification-relay.cjs'), 'utf8');
+    for (const name of ['RENEW_HELD_DRAIN_SCRIPT', 'RETIRE_HELD_PREFIX_SCRIPT']) {
+      const declaration = relay.match(new RegExp("const " + name + " = \\[[\\s\\S]*?\\]\\.join\\('\\\\n'\\);"))?.[0];
+      assert.ok(declaration, name);
+      const script = new Function(declaration + ' return ' + name)();
+      assert.ok(gate.ALLOWED_EVAL_SCRIPTS.has(script), name);
+      assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(script + ' '), false);
+    }
+  });
+
   it('admits a pinned script but never an arbitrary one', () => {
     const gate = buildGate();
     const pinned = [...gate.ALLOWED_EVAL_SCRIPTS];

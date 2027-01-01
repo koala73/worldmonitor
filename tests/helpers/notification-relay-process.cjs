@@ -12,7 +12,7 @@ Module._load = function (request, ...rest) {
 
 const {
   queue = [], held = {}, rules = [], popMs = 0, sendMs = 20, firstSendMs = sendMs, pollEveryMs = 0,
-  channels = 'up', lateClaim = false,
+  channels = 'up', lateClaim = false, claimed = {}, failedPushes = 0, pushMs = 0,
 } = JSON.parse(process.env.RELAY_WORLD);
 
 // The shutdown bounds are tens of seconds: run them, and only them, 100 times faster.
@@ -35,7 +35,8 @@ Date.now = () => realNow() + skippedMs;
 
 const wait = (ms) => new Promise((resolve) => realSetTimeout(resolve, ms));
 const say = (line) => writeSync(1, `${line}\n`);
-const claims = new Map();
+const claims = new Map(Object.entries(claimed));
+let pushesToFail = failedPushes;
 const sent = [];
 let popped = 0;
 let sends = 0;
@@ -90,11 +91,13 @@ globalThis.fetch = async (input, init) => {
       await wait(20);
       return new Response('down', { status: 500 });
     }
+    if (body[0] === 'LPUSH' && pushesToFail-- > 0) return new Response('down', { status: 503 });
     const result = redis(body);
     if (body[0] === 'RPOP' && result) {
       say('popped');
       await wait(popMs);
     }
+    if (body[0] === 'LPUSH') await wait(pushMs);
     if (body[0] === 'LPUSH' && channels.startsWith('late')) await wait(100);
     if (body[0] === 'RPOP' && !result) {
       say('idle');
