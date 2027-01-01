@@ -287,6 +287,13 @@ function locateReport(report) {
       if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
     }
   }
+  // Prefer an unambiguous French commune named in the headline before letting a
+  // major city mentioned only in the summary (e.g. a train destination) override it.
+  const titleBase = geolocateReport({ ...report, title, summary: '' });
+  if (titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence') {
+    const titleCommune = frenchLocality(redactPersonalAddress(title).sanitized, evidence);
+    if (titleCommune) return { ...titleCommune, redactedPersonalAddress: redacted };
+  }
   const base = geolocateReport({ ...report, title, summary });
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
   const commune = frenchLocality(evidence);

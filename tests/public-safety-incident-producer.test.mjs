@@ -1033,3 +1033,71 @@ test('French grouping requires event evidence and considers every supporting hea
   assert.equal(copies[0].corroboration.independentFamilyCount, 1);
   assert.equal(copies[0].confidence, 'single_source');
 });
+
+test('French contracted articles resolve Le/Les communes without summary destination override or generic noun false positives', async () => {
+  const withSnippet = (id, title, permittedSnippet = '') => ({
+    ...report,
+    reportId: 'fr-contract:' + id,
+    canonicalUrl: report.canonicalUrl + '-' + id,
+    title,
+    permittedSnippet,
+    rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+  });
+
+  // Live production Ouest-France report: "au Mans" in title must win over "du Mans vers Paris" in summary.
+  const leMansTrains = await produceIncidents(reader([withSnippet(
+    'lemans-trains',
+    'Tempête Éric : plus aucun train ne circule au Mans ce vendredi 1er janvier 2027, tous les TER et TGV sont supprimés',
+    'Après quelques rares départs ce vendredi 1er janvier 2027, plus aucun train ne circulera de la journée en gare du Mans : ni TGV, ni TER. Le dernier train est parti à 10 h 59 du Mans vers Paris.',
+  )]), now);
+  assert.equal(leMansTrains.store.incidents.length, 1);
+  assert.equal(leMansTrains.store.incidents[0].location.label, 'Le Mans');
+  assert.equal(leMansTrains.store.incidents[0].location.adminCodes.inseeCode, '72181');
+
+  // Second live Ouest-France report: "fermés au Mans" with no city in summary.
+  const leMansParks = await produceIncidents(reader([withSnippet(
+    'lemans-parks',
+    'Tempête Éric : la Sarthe placée en vigilance orange « vent » ce vendredi, tous les parcs et jardins fermés au Mans',
+    'Météo France vient de placer la Sarthe en vigilance orange « vent », vendredi 1er janvier 2027, en raison du passage de la tempête Éric.',
+  )]), now);
+  assert.equal(leMansParks.store.incidents.length, 1);
+  assert.equal(leMansParks.store.incidents[0].location.label, 'Le Mans');
+  assert.equal(leMansParks.store.incidents[0].location.adminCodes.inseeCode, '72181');
+
+  // Other contracted forms: au <Le>, aux <Les>, SITE_CUE du <Le>, and qualified Le Palais.
+  for (const [id, title, expectedLabel, expectedInsee] of [
+    ['lehavre', 'Incendie dans un entrepôt au Havre', 'Le Havre', '76351'],
+    ['sables', 'Tempête : la digue submergée aux Sables-d’Olonne', "Les Sables-d'Olonne", '85194'],
+    ['port-lehavre', 'Incendie dans un entrepôt au port du Havre', 'Le Havre', '76351'],
+    ['lepalais-qualified', 'Incendie dans un immeuble au Palais (Morbihan)', 'Le Palais', '56152'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title)]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.label, expectedLabel, title);
+    assert.equal(store.incidents[0].location.adminCodes.inseeCode, expectedInsee, title);
+  }
+
+  // Generic capitalized landmark nouns after au/aux must not pin to homonymous tiny villages without a department qualifier.
+  for (const [id, title] of [
+    ['halles', 'Incendie dans un immeuble aux Halles ce matin'],
+    ['palais', 'Incendie dans un immeuble au Palais ce matin'],
+    ['parc', 'Incendie dans un immeuble au Parc ce matin'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title)]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.precision, 'unknown', title);
+  }
+
+  // "aux Halles à Paris" still pins to Paris (not multi_area with Les Halles, Rhône).
+  const hallesParis = await produceIncidents(reader([withSnippet('halles-paris', 'Incendie dans un immeuble aux Halles à Paris')]), now);
+  assert.equal(hallesParis.store.incidents.length, 1);
+  assert.equal(hallesParis.store.incidents[0].location.label, 'Paris');
+
+  // Summary-only city still resolves when the headline names no locality.
+  const summaryOnly = await produceIncidents(reader([withSnippet(
+    'summary-only',
+    'Un incendie ravage un entrepôt ce matin',
+    'Le feu s’est déclaré tôt ce matin à Paris.',
+  )]), now);
+  assert.equal(summaryOnly.store.incidents[0].location.label, 'Paris');
+});

@@ -9,6 +9,11 @@ const internationalNames = new Set([
   'brest', 'cologne', 'durban', 'fribourg', 'joinville', 'lagos', 'laval', 'montreal',
   'pointe-noire', 'sion', 'surat', 'trois-rivieres', 'valence', 'venise', 'vienne',
 ]);
+// Capitalized venue nouns whose bare "au/aux <Noun>" usually refers to a landmark
+// (e.g. Châtelet–Les Halles, Palais de justice) rather than a small homonymous commune.
+const genericContractedNames = new Set([
+  'le bourg', 'le mont', 'le palais', 'le parc', 'le roc', 'les halles',
+]);
 const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
 const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
 const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
@@ -35,8 +40,8 @@ for (const { name, region, communes } of departments) {
 
 // Require an event-location construction or a local news heading. Bare dictionary
 // matching would turn common words (Orange, Sens, Tours) into false positives.
-const SITE_CUE = /(?:[Pp]ort|[Tt]unnel|[Cc]ommune|[Vv]ille|[Pp]rison|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville|[Cc]entre commercial) (?:de |d['’])/u;
-const PLACE = new RegExp(String.raw`(?:^|[.:!?]\s+|\b${SITE_CUE.source}|(?:^|\s)[àÀ] )((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`, 'gu');
+const SITE_CUE = /(?:[Pp]ort|[Tt]unnel|[Cc]ommune|[Vv]ille|[Pp]rison|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville|[Cc]entre commercial) (?:de |d['’]|du |des )/u;
+const PLACE = new RegExp(String.raw`(?:^|[.:!?]\s+|\b${SITE_CUE.source}|(?:^|\s)(?:[àÀ]|[Aa]ux?) )((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`, 'gu');
 const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
 // Consume one or both complete endpoints, including names such as Le Havre and
@@ -74,9 +79,12 @@ export function frenchLocality(text, fullEvidence = text) {
   for (const match of text.matchAll(PLACE)) {
     const prefix = text.slice(0, match.index);
     if (/(?:\b(?:pas|ni|non|contrairement|jusqu|de retour|envoyes?)|qu['’])$/iu.test(prefix)) continue;
-    const isHeading = !/(?:à|de|d['’])$/iu.test(match[0].slice(0, -match[1].length).trim());
+    const cue = match[0].slice(0, -match[1].length).trim();
+    const isHeading = !/(?:à|au|aux|de|du|des|d['’])$/iu.test(cue);
+    const contracted = /\b(?:au|du)$/iu.test(cue) ? 'Le ' : /\b(?:aux|des)$/iu.test(cue) ? 'Les ' : '';
+    if (contracted && /^(?:[Ll]es? |[Ll]a |[Ll]['’])/u.test(match[1])) continue;
     // Extend only while the gazetteer contains a longer name with this prefix.
-    let name = match[1];
+    let name = contracted + match[1];
     let after = text.slice(match.index + match[0].length);
     while (namePrefixes.has(normalize(name))) {
       const next = after.match(/^\s+([\p{L}’'-]+)/u);
@@ -114,7 +122,7 @@ export function frenchLocality(text, fullEvidence = text) {
       if (area) qualifiers.push(area);
       else if (/^\s+en\s+\p{Lu}/u.test(after)) continue;
     }
-    if (internationalNames.has(key) && !qualifiers.length) continue;
+    if ((internationalNames.has(key) || (contracted && genericContractedNames.has(key))) && !qualifiers.length) continue;
     const qualified = choices.filter(c => {
       const code = c.inseeCode.slice(0, c.inseeCode.startsWith('97') ? 3 : 2);
       return qualifiers.every(area =>
