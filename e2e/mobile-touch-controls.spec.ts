@@ -1,225 +1,133 @@
-﻿import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-async function openDashboard(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    localStorage.setItem('wm-layer-warning-dismissed', 'true');
-    localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
+async function openPanels(page: Page) {
+  await page.goto('/tests/runtime-harness.html');
+  await page.evaluate(async () => {
+    await import('/src/styles/base-layer.css');
+    const { initI18n } = await import('/src/services/i18n.ts');
+    await initI18n();
+    const { InvestmentsPanel } = await import('/src/components/InvestmentsPanel.ts');
+    const { AirlineIntelPanel } = await import('/src/components/AirlineIntelPanel.ts');
+    document.body.replaceChildren(new InvestmentsPanel().getElement(), new AirlineIntelPanel().getElement());
   });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.locator('#panelsGrid').waitFor({ timeout: 20000 });
+  await page.locator('.fdi-filter-toggle').click();
+  await page.locator('[data-tab="prices"]').click();
 }
 
-async function measureSharedPanelControls(page: Page) {
-  return page.evaluate(() => {
-    const grid = document.getElementById('panelsGrid');
-    if (!grid) throw new Error('#panelsGrid not found');
+for (const width of [375, 390]) {
+  test.describe(`Dashboard at ${width}px`, () => {
+    test.use({ viewport: { width, height: width === 375 ? 667 : 844 }, isMobile: true, hasTouch: true });
 
-    const probePanel = document.createElement('section');
-    probePanel.className = 'panel';
-    probePanel.dataset.panel = 'touch-probe';
-
-    const content = document.createElement('div');
-    content.className = 'panel-content';
-
-    const tabs = document.createElement('div');
-    tabs.className = 'panel-tabs';
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.className = 'panel-tab active';
-    tab.textContent = 'Overview';
-    tabs.appendChild(tab);
-
-    const filters = document.createElement('div');
-    filters.className = 'panel-filters';
-    const filterBtn = document.createElement('button');
-    filterBtn.type = 'button';
-    filterBtn.className = 'panel-filter active';
-    filterBtn.textContent = 'All';
-    filters.appendChild(filterBtn);
-
-    const fdiFilters = document.createElement('div');
-    fdiFilters.className = 'fdi-filters fdi-filters-open';
-
-    const selectEl = document.createElement('select');
-    selectEl.className = 'panel-select fdi-filter';
-    selectEl.setAttribute('aria-label', 'Filter probe');
-    const opt = document.createElement('option');
-    opt.value = 'all';
-    opt.textContent = 'All Sectors';
-    selectEl.appendChild(opt);
-
-    const selectEl2 = document.createElement('select');
-    selectEl2.className = 'panel-select fdi-filter';
-    selectEl2.setAttribute('aria-label', 'Filter probe 2');
-    const opt2 = document.createElement('option');
-    opt2.value = 'all';
-    opt2.textContent = 'All Countries';
-    selectEl2.appendChild(opt2);
-
-    fdiFilters.append(selectEl, selectEl2);
-
-    const inputEl = document.createElement('input');
-    inputEl.type = 'text';
-    inputEl.className = 'panel-input';
-    inputEl.placeholder = 'Filter...';
-
-    const textareaEl = document.createElement('textarea');
-    textareaEl.className = 'panel-input deduction-input';
-    textareaEl.placeholder = 'Context...';
-
-    const geoTextareaEl = document.createElement('textarea');
-    geoTextareaEl.className = 'panel-input deduction-geo-input';
-    geoTextareaEl.placeholder = 'Geo...';
-
-    const chatTextareaEl = document.createElement('textarea');
-    chatTextareaEl.className = 'panel-input chat-analyst-input';
-    chatTextareaEl.placeholder = 'Ask analyst...';
-
-    const priceControls = document.createElement('div');
-    priceControls.className = 'price-controls';
-    const priceFrom = document.createElement('input');
-    priceFrom.className = 'price-input panel-input';
-    priceFrom.setAttribute('maxlength', '3');
-    priceFrom.style.width = '54px';
-    const priceDep = document.createElement('input');
-    priceDep.className = 'price-input panel-input';
-    priceDep.type = 'date';
-    priceDep.style.width = '128px';
-    const priceCabin = document.createElement('select');
-    priceCabin.className = 'price-input panel-select';
-    priceCabin.style.width = '110px';
-    const cabinOpt = document.createElement('option');
-    cabinOpt.value = 'ECONOMY';
-    cabinOpt.textContent = 'Economy';
-    priceCabin.appendChild(cabinOpt);
-    priceControls.append(priceFrom, priceDep, priceCabin);
-
-    const fdiToggle = document.createElement('button');
-    fdiToggle.type = 'button';
-    fdiToggle.className = 'fdi-filter-toggle';
-    fdiToggle.textContent = 'F';
-
-    const fdiSort = document.createElement('button');
-    fdiSort.type = 'button';
-    fdiSort.className = 'fdi-sort';
-    fdiSort.textContent = 'Amount';
-
-    content.append(
-      tabs,
-      filters,
-      fdiFilters,
-      inputEl,
-      textareaEl,
-      geoTextareaEl,
-      chatTextareaEl,
-      priceControls,
-      fdiToggle,
-      fdiSort,
-    );
-    probePanel.appendChild(content);
-    grid.prepend(probePanel);
-
-    const measure = (el: HTMLElement) => {
-      const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return {
-        height: rect.height,
-        width: rect.width,
-        right: rect.right,
-        fontSize: Number.parseFloat(style.fontSize),
-      };
-    };
-
-    const panelRect = probePanel.getBoundingClientRect();
-    const result = {
-      tab: measure(tab),
-      filter: measure(filterBtn),
-      select: measure(selectEl),
-      select2: measure(selectEl2),
-      input: measure(inputEl),
-      textarea: measure(textareaEl),
-      geoTextarea: measure(geoTextareaEl),
-      chatTextarea: measure(chatTextareaEl),
-      priceFrom: measure(priceFrom),
-      priceDep: measure(priceDep),
-      priceCabin: measure(priceCabin),
-      fdiToggle: measure(fdiToggle),
-      fdiSort: measure(fdiSort),
-      panelClientWidth: probePanel.clientWidth,
-      panelScrollWidth: probePanel.scrollWidth,
-      contentClientWidth: content.clientWidth,
-      contentScrollWidth: content.scrollWidth,
-      panelRight: panelRect.right,
-      docClientWidth: document.documentElement.clientWidth,
-      docScrollWidth: document.documentElement.scrollWidth,
-    };
-
-    probePanel.remove();
-    return result;
-  });
-}
-
-for (const { width, height } of [
-  { width: 375, height: 667 },
-  { width: 390, height: 844 },
-]) {
-  test.describe(`Mobile touch controls & overflow (${width}x${height})`, () => {
-    test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
-
-    test('shared panel controls and category chips meet 44px touch targets with 16px inputs and no horizontal overflow', async ({ page }) => {
-      await openDashboard(page);
-
-      const navChips = page.locator('.mobile-panel-nav-chip');
-      await expect(navChips.first()).toBeVisible({ timeout: 20000 });
-
-      const chipHeights = await navChips.evaluateAll((els) =>
-        els.map((el) => el.getBoundingClientRect().height),
-      );
-      expect(chipHeights.length).toBeGreaterThan(0);
-      for (const h of chipHeights) {
-        expect(h).toBeGreaterThanOrEqual(44);
+    test('category chips, shared filters and textareas retain mobile sizing', async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem('wm-layer-warning-dismissed', 'true');
+        localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
+      });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      const chips = page.locator('.mobile-panel-nav-chip');
+      await expect(chips.first()).toBeVisible({ timeout: 20000 });
+      for (const height of await chips.evaluateAll(els => els.map(el => el.getBoundingClientRect().height))) {
+        expect(height).toBeGreaterThanOrEqual(44);
       }
 
-      const controls = await measureSharedPanelControls(page);
-      expect(controls.tab.height).toBeGreaterThanOrEqual(44);
-      expect(controls.filter.height).toBeGreaterThanOrEqual(44);
-      expect(controls.select.height).toBeGreaterThanOrEqual(44);
-      expect(controls.input.height).toBeGreaterThanOrEqual(44);
-      expect(controls.fdiToggle.height).toBeGreaterThanOrEqual(44);
-      expect(controls.fdiToggle.width).toBeGreaterThanOrEqual(44);
-      expect(controls.fdiSort.height).toBeGreaterThanOrEqual(44);
-
-      expect(controls.select.fontSize).toBeGreaterThanOrEqual(16);
-      expect(controls.input.fontSize).toBeGreaterThanOrEqual(16);
-      expect(controls.textarea.fontSize).toBeGreaterThanOrEqual(16);
-      expect(controls.geoTextarea.fontSize).toBeGreaterThanOrEqual(16);
-      expect(controls.chatTextarea.fontSize).toBeGreaterThanOrEqual(16);
-
-      expect(controls.priceFrom.width).toBeGreaterThanOrEqual(72);
-      expect(controls.priceDep.width).toBeGreaterThanOrEqual(160);
-      expect(controls.priceCabin.width).toBeGreaterThanOrEqual(140);
-      expect(controls.priceFrom.right).toBeLessThanOrEqual(controls.panelRight);
-      expect(controls.priceDep.right).toBeLessThanOrEqual(controls.panelRight);
-      expect(controls.priceCabin.right).toBeLessThanOrEqual(controls.panelRight);
-
-      expect(controls.panelScrollWidth).toBeLessThanOrEqual(controls.panelClientWidth);
-      expect(controls.contentScrollWidth).toBeLessThanOrEqual(controls.contentClientWidth);
-      expect(controls.select.right).toBeLessThanOrEqual(controls.panelRight);
-      expect(controls.select2.right).toBeLessThanOrEqual(controls.panelRight);
-      expect(controls.docScrollWidth).toBeLessThanOrEqual(controls.docClientWidth);
+      // These shared selectors are used outside the Investments and Airline panels.
+      const sizes = await page.locator('#panelsGrid').evaluate(grid => {
+        const panel = document.createElement('section');
+        panel.className = 'panel';
+        const filter = document.createElement('button');
+        filter.className = 'panel-filter';
+        filter.textContent = 'All';
+        const fields = ['deduction-input', 'deduction-geo-input', 'chat-analyst-input'].map(name => {
+          const field = document.createElement('textarea');
+          field.className = 'panel-input ' + name;
+          return field;
+        });
+        panel.append(filter, ...fields);
+        grid.prepend(panel);
+        const result = { height: filter.offsetHeight, fonts: fields.map(el => getComputedStyle(el).fontSize) };
+        panel.remove();
+        return result;
+      });
+      expect(sizes.height).toBeGreaterThanOrEqual(44);
+      expect(sizes.fonts).toEqual(['16px', '16px', '16px']);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     });
   });
 }
 
-test.describe('Desktop panel controls regression check (1440x900)', () => {
-  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
+for (const [width, touch] of [[375, true], [390, true], [667, false], [844, true], [1440, false]] as const) {
+  test.describe(`Panel controls at ${width}px, touch=${touch}`, () => {
+    test.use({ viewport: { width, height: 800 }, isMobile: touch, hasTouch: touch });
 
-  test('desktop shared panel controls keep compact sizing', async ({ page }) => {
-    await openDashboard(page);
-    const controls = await measureSharedPanelControls(page);
-    expect(controls.select.height).toBeLessThan(44);
-    expect(controls.tab.height).toBeLessThan(44);
-    expect(controls.filter.height).toBeLessThan(44);
-    expect(controls.select.fontSize).toBeLessThan(16);
+    test('Investments and Airline controls fit their content and pointer type', async ({ page }) => {
+      await openPanels(page);
+      const country = page.locator('[data-filter="investingCountry"]');
+      await expect(country).toBeVisible();
+      const mobileSizing = touch || width <= 768;
+      if (!mobileSizing) {
+        for (const selector of ['.panel-tab', '.fdi-filter', '#priceFromInput']) {
+          const control = page.locator(selector).first();
+          await expect(control).toHaveCSS('font-size', '11px');
+          expect(await control.evaluate(el => el.offsetHeight)).toBeLessThan(44);
+        }
+        return;
+      }
+
+      const controls = page.locator('.fdi-search, .fdi-filter, .price-input');
+      await expect(controls).toHaveCount(9);
+      for (const control of await controls.all()) {
+        await expect(control).toHaveCSS('font-size', '16px');
+        const size = await control.evaluate(el => {
+          const style = getComputedStyle(el);
+          return {
+            height: el.offsetHeight,
+            textHeight: el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+            lineHeight: parseFloat(style.lineHeight),
+          };
+        });
+        expect(size.textHeight).toBeGreaterThanOrEqual(Math.floor(size.lineHeight));
+        if (touch) expect(size.height).toBeGreaterThanOrEqual(44);
+      }
+      if (touch) {
+        for (const button of await page.locator('.panel-tab, .fdi-filter-toggle, .fdi-sort').all()) {
+          expect(await button.evaluate(el => el.offsetHeight)).toBeGreaterThanOrEqual(44);
+        }
+        expect(await page.locator('.fdi-filter-toggle').evaluate(el => el.offsetWidth)).toBeGreaterThanOrEqual(44);
+      }
+
+      // A select can clip its selected text even when its box fits the panel.
+      await page.locator('#priceFromInput').fill('DXB');
+      const cabin = page.locator('#priceCabinSelect');
+      await cabin.selectOption('PREMIUM_ECONOMY');
+      for (const select of [country, cabin]) {
+        const fit = await select.evaluate((el: HTMLSelectElement) => {
+          const style = getComputedStyle(el);
+          const ctx = document.createElement('canvas').getContext('2d')!;
+          ctx.font = style.font;
+          const label = el.selectedOptions[0]!.text;
+          const text = style.textTransform === 'uppercase' ? label.toUpperCase() : label;
+          return {
+            label,
+            needed: ctx.measureText(text).width,
+            available: el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          };
+        });
+        expect(fit.label).toContain(select === country ? '🌐' : 'Premium Economy');
+        expect(fit.available, fit.label).toBeGreaterThanOrEqual(fit.needed);
+      }
+      expect(await page.locator('.price-controls').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      for (const [selector, minimum] of [['#priceFromInput', 72], ['#priceDepInput', 160], ['#priceCabinSelect', 140]] as const) {
+        expect(await page.locator(selector).evaluate(el => el.offsetWidth)).toBeGreaterThanOrEqual(minimum);
+      }
+      await page.locator('[data-price-mode="dates"]').click();
+      const days = page.locator('#datesTripDurInput');
+      await days.fill('14');
+      expect(await days.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      for (const row of await page.locator('.fdi-filters, .price-controls, .panel-content').all()) {
+        expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+      await country.evaluate(el => el.closest<HTMLElement>('.panel')!.style.setProperty('--wm-panel-font-scale', '2'));
+      await expect(country).toHaveCSS('font-size', '22px');
+    });
   });
-});
+}
