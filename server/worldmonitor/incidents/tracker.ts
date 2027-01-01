@@ -411,9 +411,10 @@ const US_NON_SITE_WORDS = new Set(usTokens(`
   large least risk standby lockdown border work intersection roadway freeway expressway interstate
   boulevard drive lane way northbound southbound eastbound westbound north south east west block area side part
   respond responds responded responding
+  parking lot garage entrance exit lobby patio courtyard hallway roof rooftop basement floor wing sidewalk driveway ramp gate terminal concourse
 `));
 
-const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b/;
+const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b(?!\s+(?:victim|suspect|person|man|woman|teen|child|boy|girl|driver|passenger|officer|deputy|patient|arrest|death|fatality|body)\b)/;
 
 function usSeparateEventMarker(text: string): string {
   const m = text.match(US_SEPARATE_EVENT_RE)?.[1];

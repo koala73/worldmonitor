@@ -430,12 +430,22 @@ test('US local media corroborates same-city multi-outlet reports without merging
   ]);
   assert.equal(interveningGeneric.length, 2);
 
-  // Explicit new-event wording ("Second fatal shooting") must not merge into an earlier fatal shooting.
+  // Explicit new-event wording ("Second fatal shooting") must not merge into an earlier fatal shooting,
+  // while a numbered victim ("Second shooting victim") and sublocations ("parking lot") at the same venue corroborate.
   const explicitSecond = await produceFor([
     makeRow('es1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting in Phoenix', now - 60 * min),
     makeRow('es2', '12news.com', 'www.12news.com', 'Second fatal shooting reported in Phoenix', now - 30 * min),
   ]);
   assert.equal(explicitSecond.length, 2);
+
+  const numberedVictimAndSublocation = await produceFor([
+    makeRow('nv1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Central Mall in Phoenix', now - 90 * min),
+    makeRow('nv2', '12news.com', 'www.12news.com', 'Second shooting victim dies at Central Mall in Phoenix', now - 60 * min),
+    makeRow('nv3', 'fox10phoenix.com', 'www.fox10phoenix.com', 'Man killed after shooting at Central Mall parking lot in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(numberedVictimAndSublocation.length, 1);
+  assert.equal(numberedVictimAndSublocation[0].sources.length, 3);
+  assert.equal(numberedVictimAndSublocation[0].confidence, 'corroborated');
 
   const sameSite = await produceFor([
     makeRow('sm1', 'abc15.com', 'www.abc15.com', 'Shooting at Central Mall leaves 2 injured in Phoenix', now - 60 * min),
