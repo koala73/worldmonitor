@@ -1157,6 +1157,7 @@ export class DeckGLMap {
   private readonly onFatalError: ((error: unknown) => void) | null;
   private initPromise: Promise<void> = Promise.resolve();
   private styleLoadTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private cleanupStartupTileMonitor: (() => void) | null = null;
   private tileMonitorGeneration = 0;
 
 
@@ -1536,8 +1537,28 @@ export class DeckGLMap {
       });
     };
 
+    const primaryMap = this.maplibreMap;
+    let tileLoadOk = false;
+    let tileErrorCount = 0;
+    let startupMonitorRetired = false;
+
+    const retireStartupMonitor = () => {
+      if (startupMonitorRetired) return;
+      startupMonitorRetired = true;
+      primaryMap.off?.('error', onStartupError);
+      primaryMap.off?.('data', onStartupData);
+      if (this.styleLoadTimeoutId) {
+        clearTimeout(this.styleLoadTimeoutId);
+        this.styleLoadTimeoutId = null;
+      }
+      if (this.cleanupStartupTileMonitor === retireStartupMonitor) {
+        this.cleanupStartupTileMonitor = null;
+      }
+    };
+
     const recreateWithFallback = () => {
       if (this.usedFallbackStyle || this.destroyed) return;
+      retireStartupMonitor();
       const center = this.getCenter();
       this.state.zoom = this.maplibreMap?.getZoom() ?? this.state.zoom;
       // Style-load timeout still fires after webglcontextlost. Rebuilding
@@ -1545,10 +1566,6 @@ export class DeckGLMap {
       // window.onerror (Sentry WORLDMONITOR-133). Skip recreate and degrade.
       if (this.webglLost) {
         this.usedFallbackStyle = true;
-        if (this.styleLoadTimeoutId) {
-          clearTimeout(this.styleLoadTimeoutId);
-          this.styleLoadTimeoutId = null;
-        }
         reportFatalBasemapFailure(
           new Error('WebGL context lost during primary basemap fallback recreate'),
         );
@@ -1559,6 +1576,13 @@ export class DeckGLMap {
       console.warn(`[DeckGLMap] Primary basemap failed, recreating with fallback: ${fallback}`);
       const attr = this.container.querySelector('.map-attribution');
       if (attr) setTrustedHtml(attr, trustedHtml('© <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>', "legacy direct innerHTML migration"));
+      if (this.countryPulseRaf) {
+        cancelAnimationFrame(this.countryPulseRaf);
+        this.countryPulseRaf = null;
+      }
+      this.countryGeoJsonLoaded = false;
+      this.countryHoverSetup = false;
+      this.cachedPlaceLabelBeforeId = undefined;
       this.detachMapLibreInteractionHandlers();
       try {
         this.maplibreMap?.remove();
@@ -1618,10 +1642,8 @@ export class DeckGLMap {
       this.render();
     });
 
-    let tileLoadOk = false;
-    let tileErrorCount = 0;
-
-    this.maplibreMap.on('error', (e: { error?: { message?: string }; message?: string; sourceId?: string }) => {
+    const onStartupError = (e: { error?: { message?: string; status?: number }; message?: string; sourceId?: string }) => {
+      if (startupMonitorRetired) return;
       const msg = e.error?.message ?? e.message ?? '';
       console.warn('[DeckGLMap] map error:', msg);
       if (isBasemapTileError(e)) {
@@ -1630,20 +1652,24 @@ export class DeckGLMap {
           recreateWithFallback();
         }
       }
-    });
+    };
 
-    this.maplibreMap.on('data', (e: { dataType?: string; sourceId?: string; isSourceLoaded?: boolean; tile?: unknown }) => {
+    const onStartupData = (e: { dataType?: string; sourceId?: string; sourceDataType?: string; isSourceLoaded?: boolean; tile?: unknown }) => {
+      if (startupMonitorRetired) return;
       if (isBasemapTileReady(e)) {
         tileLoadOk = true;
-        if (this.styleLoadTimeoutId) {
-          clearTimeout(this.styleLoadTimeoutId);
-          this.styleLoadTimeoutId = null;
-        }
+        retireStartupMonitor();
       }
-    });
+    };
+
+    this.cleanupStartupTileMonitor = retireStartupMonitor;
+    primaryMap.on('error', onStartupError);
+    primaryMap.on('data', onStartupData);
 
     this.styleLoadTimeoutId = setTimeout(() => {
       this.styleLoadTimeoutId = null;
+      if (startupMonitorRetired) return;
+      retireStartupMonitor();
       if (!tileLoadOk) recreateWithFallback();
     }, 10000);
 
@@ -9800,6 +9826,8 @@ export class DeckGLMap {
         ? (isLightMapTheme(mapTheme) ? FALLBACK_LIGHT_STYLE : FALLBACK_DARK_STYLE)
         : await getStyleForProvider(provider, mapTheme);
     if (this.maplibreMap !== map || seq !== this.basemapSwitchSeq) return;
+    this.cleanupStartupTileMonitor?.();
+    this.tileMonitorGeneration++;
     if (this.countryPulseRaf) { cancelAnimationFrame(this.countryPulseRaf); this.countryPulseRaf = null; }
     this.countryGeoJsonLoaded = false;
     this.cachedPlaceLabelBeforeId = undefined;
@@ -9813,16 +9841,18 @@ export class DeckGLMap {
       this.updateCountryLayerPaint(paintTheme);
       this.render();
     });
+    const isFallbackStyle = style === FALLBACK_DARK_STYLE || style === FALLBACK_LIGHT_STYLE;
     if (!isHappyVariant && provider === 'pmtiles') {
-      this.usedFallbackStyle = false; // pragma: allowlist secret
+      this.usedFallbackStyle = isFallbackStyle;
     }
-    if (!isHappyVariant && provider !== 'openfreemap' && !this.usedFallbackStyle) {
+    if (!isHappyVariant && provider !== 'openfreemap' && !this.usedFallbackStyle && !isFallbackStyle) {
       this.monitorTileLoading(mapTheme);
     }
   }
 
   private monitorTileLoading(mapTheme: string): void {
     if (!this.maplibreMap) return;
+    this.cleanupStartupTileMonitor?.();
     const gen = ++this.tileMonitorGeneration;
     let ok = false;
     let errCount = 0;
@@ -9835,7 +9865,7 @@ export class DeckGLMap {
       if (timeoutId) { clearTimeout(timeoutId); timeoutId = null; }
     };
 
-    const onError = (e: { error?: { message?: string }; message?: string; sourceId?: string }) => {
+    const onError = (e: { error?: { message?: string; status?: number }; message?: string; sourceId?: string }) => {
       if (gen !== this.tileMonitorGeneration) { cleanup(); return; }
       if (isBasemapTileError(e)) {
         errCount++;
@@ -9846,9 +9876,9 @@ export class DeckGLMap {
       }
     };
 
-    const onData = (e: { dataType?: string; sourceId?: string; isSourceLoaded?: boolean; tile?: unknown }) => {
+    const onData = (e: { dataType?: string; sourceId?: string; sourceDataType?: string; isSourceLoaded?: boolean; tile?: unknown }) => {
       if (gen !== this.tileMonitorGeneration) { cleanup(); return; }
-      if (isBasemapTileReady(e)) { ok = true; cleanup(); } // pragma: allowlist secret
+      if (isBasemapTileReady(e)) { ok = true; cleanup(); }
     };
 
     map.on('error', onError);
@@ -9964,6 +9994,7 @@ export class DeckGLMap {
       this.moveTimeoutId = null;
     }
 
+    this.cleanupStartupTileMonitor?.();
     if (this.styleLoadTimeoutId) {
       clearTimeout(this.styleLoadTimeoutId);
       this.styleLoadTimeoutId = null;
