@@ -114,8 +114,18 @@ function mapAggregates<T extends { id: string }>(items: T[]): Record<string, T> 
   return Object.fromEntries(items.map((item) => [item.id, item]));
 }
 
+// A key suffixed with a year after the capture year (the UNHCR
+// `displacement:summary:v1:<year>` key) did not exist when the freeze ran, so
+// the recompute reads it as the miss it was. Scorers that key by the live clock
+// then fall back to the captured year instead of failing every Jan 1 (#13237).
+function postdatesCapture(manifest: ResilienceReferenceManifest, key: string): boolean {
+  const match = /:(\d{4})$/.exec(key);
+  return match != null && Number(match[1]) > new Date(manifest.capturedAt).getUTCFullYear();
+}
+
 export function makeManifestSeedReader(manifest: ResilienceReferenceManifest): ResilienceSeedReader {
   return async (key: string) => {
+    if (!hasOwn(manifest.redis.values, key) && postdatesCapture(manifest, key)) return null;
     if (!hasOwn(manifest.redis.values, key)) {
       throw new Error(`reference manifest is missing Redis key: ${key}`);
     }
