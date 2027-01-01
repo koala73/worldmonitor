@@ -108,7 +108,8 @@ describe('fetchOrbitalCatalog', () => {
   it('keeps the network cause of a failed connection', async () => {
     const cause = Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' });
     const fetchImpl = async () => { throw new TypeError('fetch failed', { cause }); };
-    await assert.rejects(fetchOrbitalCatalog({ fetchImpl, readPrevious }), (err) => {
+    // proxyAuth defaults to PROXY_URL, and a developer's shell may set it.
+    await assert.rejects(fetchOrbitalCatalog({ fetchImpl, readPrevious, proxyAuth: null }), (err) => {
       assert.equal(err.cause, cause);
       assert.equal(err.preservableFetchFailure, true);
       assert.equal(err.nonRetryable, true);
