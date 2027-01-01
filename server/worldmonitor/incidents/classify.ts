@@ -235,6 +235,24 @@ export function normalizeIncidentText(text: string): string {
     .trim();
 }
 
+const EN_ATTRIBUTION_SUFFIX = /, (?:police|officials|authorities|firefighters|deputies|sheriff)(?: (?:say|says|said|report|reported|confirm|confirmed))$/;
+const EN_DAY_SUFFIX = / (?:(?:on |early |late )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: morning| afternoon| evening| night)?|overnight|last night)$/;
+
+/**
+ * Identity of a headline for reprint detection. End punctuation, and in English a
+ * closing attribution or day, supply no additional evidence.
+ */
+export function incidentHeadlineKey(title: string, language: string): string {
+  let headline = normalizeIncidentText(title).replace(/[.?!…！？]+$/u, '').trimEnd();
+  if (language !== 'en') return headline;
+  // The two suffixes appear in either order ("Friday, police say", "police say Friday").
+  for (let previous = ''; previous !== headline;) {
+    previous = headline;
+    headline = headline.replace(EN_ATTRIBUTION_SUFFIX, '').replace(EN_DAY_SUFFIX, '');
+  }
+  return headline;
+}
+
 // Ignore only the negated phrase. A separate incident in the same headline
 // can still qualify, and this is not a withdrawal of an earlier report.
 export function withoutNegatedAssaults(normalizedText: string): string {
@@ -878,11 +896,9 @@ export function computeCorroboration(
 
   const wireAware = wireAwareFamilyFor(syndicationInputs, baseFamilyOf);
   const syndication = detectSyndication(syndicationInputs, wireAware, ({ report }) => {
-    if (report.language !== 'fr' || !report.title.trim()) return undefined;
-    // Terminal punctuation alone supplies no additional evidence. Keep short
-    // copies subject to the same publisher and reprint guards as longer text.
-    const headline = normalizeIncidentText(report.title).replace(/[.?!…！？]+$/u, '').trimEnd();
-    return JSON.stringify([headline, normalizeIncidentText(report.summary ?? '')]);
+    if ((report.language !== 'fr' && report.language !== 'en') || !report.title.trim()) return undefined;
+    // Keep short copies subject to the same publisher and reprint guards as longer text.
+    return JSON.stringify([incidentHeadlineKey(report.title, report.language), normalizeIncidentText(report.summary ?? '')]);
   });
 
   // Merge syndication families transitively so a family sharing a syndicationKey with
