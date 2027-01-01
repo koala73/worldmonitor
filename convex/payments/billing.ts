@@ -4781,13 +4781,17 @@ async function resolvePlanChangeCreditCode(
 ): Promise<string | null> {
   const { dodoSubscriptionId, toProductId } = candidate;
   const options = requestOptions();
-  const [subscription, payments] = await Promise.all([
+  const [subscriptionRead, paymentsRead] = await Promise.allSettled([
     client.subscriptions.retrieve(dodoSubscriptionId, options),
     client.payments.list({ subscription_id: dodoSubscriptionId, status: "succeeded", page_size: 20 }, options),
   ]);
-  // Already moved (a repeated confirm, the portal): the caller's own checks answer.
+  if (subscriptionRead.status === "rejected") throw subscriptionRead.reason;
+  const subscription = subscriptionRead.value;
+  // Already moved (a repeated confirm, the portal): the caller's own checks
+  // answer, whether or not the payments could be read.
   if (subscription.product_id !== candidate.fromProductId) return null;
-  const paymentId = findPeriodPaymentId(payments.items ?? [], dodoSubscriptionId, subscription.previous_billing_date);
+  if (paymentsRead.status === "rejected") throw paymentsRead.reason;
+  const paymentId = findPeriodPaymentId(paymentsRead.value.items ?? [], dodoSubscriptionId, subscription.previous_billing_date);
   if (!paymentId) throw new Error("no payment found for the running period");
   const payment = await client.payments.retrieve(paymentId, requestOptions());
   const share = periodPriceShare(subscription, payment);
@@ -4837,12 +4841,18 @@ async function resolvePlanChangeCreditCode(
       }, requestOptions());
       return code;
     } catch (err) {
-      // An earlier quote today made it. Any other refusal leaves no such code.
+      // An earlier quote today made it, or Dodo refused and there is no such code.
       const status = (err as { status?: unknown } | null)?.status;
       if (typeof status !== "number" || status < 400 || status >= 500 || status === 429) throw err;
-      const existing = (await client.discounts.retrieveByCode(code, requestOptions()).catch(() => null)) as
-        { amount?: unknown; times_used?: number; times_reserved?: number } | null;
-      if (existing?.amount !== amount) throw err;
+      let existing: { amount?: unknown; times_used?: number; times_reserved?: number };
+      try {
+        existing = await client.discounts.retrieveByCode(code, requestOptions());
+      } catch (lookupErr) {
+        // Dodo answers 422 for a spent code and 404 for one that does not exist.
+        if ((lookupErr as { status?: unknown } | null)?.status === 422) continue;
+        throw err;
+      }
+      if (existing.amount !== amount) throw err;
       // A declined card may have spent it. The plan did not change, so the credit is still due.
       if ((existing.times_used ?? 0) + (existing.times_reserved ?? 0) === 0) return code;
     }

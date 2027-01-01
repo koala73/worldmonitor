@@ -89,7 +89,13 @@ function serve(options: { paid?: Discount[]; stored?: number; renewal?: Discount
     codes.set(body.code, body);
     return body;
   });
-  dodo.retrieveByCode.mockImplementation(async (code: string) => codes.get(code));
+  // Live answers, 2027-01-01: 422 for a spent code, 404 for an unknown one.
+  dodo.retrieveByCode.mockImplementation(async (code: string) => {
+    const found = codes.get(code);
+    if (!found) throw Object.assign(new Error("404 NOT_FOUND"), { status: 404 });
+    if (found.times_used) throw Object.assign(new Error("422 DISCOUNT_CODE_USAGE_LIMIT_EXCEEDED"), { status: 422 });
+    return found;
+  });
   dodo.changePlan.mockResolvedValue({ payment_id: "pay_change" });
 }
 
@@ -254,6 +260,16 @@ describe("credit for the unused period", () => {
       expect(sent.discount_code).not.toBe(first);
       expect(codes.get(sent.discount_code)!.amount).toBe(body!.amount);
     });
+
+  test("a repeated confirm still reports the finished upgrade when payments cannot be read", async () => {
+    serve({ paid: [percent(6000)] });
+    const sub = await dodo.retrieve();
+    dodo.retrieve.mockResolvedValue({ ...sub, product_id: BUSINESS.dodoProductId });
+    dodo.listPayments.mockRejectedValue(new Error("503 unavailable"));
+    await expect((await setup()).action(api.payments.billing.upgradeToProBusiness, { confirm: true }))
+      .resolves.toMatchObject({ kind: "upgraded" });
+    expect(dodo.changePlan).not.toHaveBeenCalled();
+  });
 
   test("a quote confirmed just after midnight keeps the credit it showed", async () => {
     serve({ paid: [percent(6000)] });
