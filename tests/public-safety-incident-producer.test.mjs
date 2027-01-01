@@ -1033,3 +1033,236 @@ test('French grouping requires event evidence and considers every supporting hea
   assert.equal(copies[0].corroboration.independentFamilyCount, 1);
   assert.equal(copies[0].confidence, 'single_source');
 });
+
+test('French contracted articles resolve Le/Les communes without summary destination override or generic noun false positives', async () => {
+  const withSnippet = (id, title, permittedSnippet = '') => ({
+    ...report,
+    reportId: 'fr-contract:' + id,
+    canonicalUrl: report.canonicalUrl + '-' + id,
+    title,
+    permittedSnippet,
+    rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+  });
+
+  // Live production Ouest-France report: "au Mans" in title must win over "du Mans vers Paris" in summary.
+  const leMansTrains = await produceIncidents(reader([withSnippet(
+    'lemans-trains',
+    'Tempête Éric : plus aucun train ne circule au Mans ce vendredi 1er janvier 2027, tous les TER et TGV sont supprimés',
+    'Après quelques rares départs ce vendredi 1er janvier 2027, plus aucun train ne circulera de la journée en gare du Mans : ni TGV, ni TER. Le dernier train est parti à 10 h 59 du Mans vers Paris.',
+  )]), now);
+  assert.equal(leMansTrains.store.incidents.length, 1);
+  assert.equal(leMansTrains.store.incidents[0].location.label, 'Le Mans');
+  assert.equal(leMansTrains.store.incidents[0].location.adminCodes.inseeCode, '72181');
+
+  // Second live Ouest-France report: "fermés au Mans" with no city in summary.
+  const leMansParks = await produceIncidents(reader([withSnippet(
+    'lemans-parks',
+    'Tempête Éric : la Sarthe placée en vigilance orange « vent » ce vendredi, tous les parcs et jardins fermés au Mans',
+    'Météo France vient de placer la Sarthe en vigilance orange « vent », vendredi 1er janvier 2027, en raison du passage de la tempête Éric.',
+  )]), now);
+  assert.equal(leMansParks.store.incidents.length, 1);
+  assert.equal(leMansParks.store.incidents[0].location.label, 'Le Mans');
+  assert.equal(leMansParks.store.incidents[0].location.adminCodes.inseeCode, '72181');
+
+  // Other contracted forms: au <Le>, aux <Les>, SITE_CUE du <Le>, and qualified Le Palais.
+  for (const [id, title, expectedLabel, expectedInsee] of [
+    ['lehavre', 'Incendie dans un entrepôt au Havre', 'Le Havre', '76351'],
+    ['sables', 'Tempête : la digue submergée aux Sables-d’Olonne', "Les Sables-d'Olonne", '85194'],
+    ['port-lehavre', 'Incendie dans un entrepôt au port du Havre', 'Le Havre', '76351'],
+    ['lepalais-qualified', 'Incendie dans un immeuble au Palais (Morbihan)', 'Le Palais', '56152'],
+    ['lechatelet-qualified', 'Incendie dans un immeuble au Châtelet (Cher)', 'Le Châtelet', '18059'],
+    ['lecaire-qualified', 'Incendie dans un immeuble au Caire (Alpes-de-Haute-Provence)', 'Le Caire', '04037'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title)]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.label, expectedLabel, title);
+    assert.equal(store.incidents[0].location.adminCodes.inseeCode, expectedInsee, title);
+  }
+
+  // Generic capitalized landmark nouns after au/aux must not pin to homonymous tiny villages without a department qualifier.
+  for (const [id, title, summary] of [
+    ['halles', 'Incendie dans un immeuble aux Halles ce matin'],
+    ['palais', 'Incendie dans un immeuble au Palais ce matin'],
+    ['parc', 'Incendie dans un immeuble au Parc ce matin'],
+    ['chatelet', 'Incendie dans un immeuble au Châtelet ce matin'],
+    ['pompidou', 'Incendie dans un immeuble au Pompidou ce matin'],
+    ['ternes', 'Incendie dans un immeuble aux Ternes ce matin'],
+    // Foreign places whose French names match a small commune.
+    ['caire', 'Incendie dans un immeuble au Caire : trois blessés'],
+    ['vermont', 'Incendie dans un immeuble au Vermont : trois blessés'],
+    // Explicit foreign context in the summary vetoes the headline commune.
+    ['belgique', 'Incendie dans un entrepôt au Mans', 'La scène se passe en Belgique.'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title, summary)]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.precision, 'unknown', title);
+  }
+
+  // "aux Halles à Paris" still pins to Paris (not multi_area with Les Halles, Rhône).
+  const hallesParis = await produceIncidents(reader([withSnippet('halles-paris', 'Incendie dans un immeuble aux Halles à Paris')]), now);
+  assert.equal(hallesParis.store.incidents.length, 1);
+  assert.equal(hallesParis.store.incidents[0].location.label, 'Paris');
+
+  // A street address redacted from the summary stays flagged on a headline commune.
+  const redactedSummary = await produceIncidents(reader([withSnippet(
+    'redacted-summary', 'Incendie dans un entrepôt au Mans', 'Les faits au 12 rue de la Paix.',
+  )]), now);
+  assert.equal(redactedSummary.store.incidents[0].location.label, 'Le Mans');
+  assert.equal(redactedSummary.store.incidents[0].location.redactedPersonalAddress, true);
+
+  // Summary-only city still resolves when the headline names no locality.
+  const summaryOnly = await produceIncidents(reader([withSnippet(
+    'summary-only',
+    'Un incendie ravage un entrepôt ce matin',
+    'Le feu s’est déclaré tôt ce matin à Paris.',
+  )]), now);
+  assert.equal(summaryOnly.store.incidents[0].location.label, 'Paris');
+
+  // Residence mention in headline must not override an explicit incident city in the summary.
+  const residentVsSite = await produceIncidents(reader([withSnippet(
+    'resident-vs-site',
+    'Un homme résidant à Lyon blessé par balle',
+    'La fusillade a eu lieu à Paris.',
+  )]), now);
+  assert.equal(residentVsSite.store.incidents.length, 1);
+  assert.equal(residentVsSite.store.incidents[0].location.label, 'Paris');
+
+  // Explicit incident at the victim's residence still preserves the headline commune,
+  // including when a suspect is mentioned afterward, "À son domicile" leads the sentence,
+  // or the summary states the attack occurred at the resident's home.
+  for (const [id, title, summary, expectedLabel, expectedInsee] of [
+    ['at-residence', 'Un homme domicilié au Mans poignardé à son domicile', '', 'Le Mans', '72181'],
+    ['at-residence-suspect', 'Un homme résidant à Granville poignardé à son domicile par un suspect', '', 'Granville', '50218'],
+    ['at-residence-leading', 'À son domicile, un homme résidant à Granville poignardé', '', 'Granville', '50218'],
+    ['at-residence-summary', 'Un homme domicilié à Granville poignardé', 'Il a été attaqué à son domicile.', 'Granville', '50218'],
+    ['at-residence-after-suspect', 'Un homme domicilié à Granville poignardé', 'Le suspect a pris la fuite. La victime a été attaquée à son domicile.', 'Granville', '50218'],
+    ['at-residence-apartment', 'Une femme domiciliée à Granville poignardée dans son appartement', '', 'Granville', '50218'],
+    ['at-residence-chez-elle', 'Une femme domiciliée à Granville poignardée chez elle', '', 'Granville', '50218'],
+    ['fire-origin-granville', 'Un incendie né à Granville ravage un immeuble', '', 'Granville', '50218'],
+    ['fire-origin-aux-granville', 'Un incendie est né à Granville et ravage un immeuble', '', 'Granville', '50218'],
+    ['fire-origin-adj-granville', 'Un incendie criminel né à Granville ravage un immeuble', '', 'Granville', '50218'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title, summary)]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.label, expectedLabel, title);
+    assert.equal(store.incidents[0].location.adminCodes.inseeCode, expectedInsee, title);
+  }
+
+  // Origin and birthplace ("originaire de", "née au") are never a current home even when "À son domicile" appears,
+  // and biographical residence forms ("qui réside", "qui habite", "demeurant") yield to an explicit summary site.
+  for (const [id, title, summary] of [
+    ['origin-with-home', 'À son domicile, une femme originaire de la commune de Granville poignardée', 'L’agression a eu lieu à Paris.'],
+    ['birthplace-lemans', 'Une femme née au Mans poignardée', 'L’agression a eu lieu à Paris.'],
+    ['birthplace-age-lemans', 'Une femme de 30 ans née au Mans poignardée', 'L’agression a eu lieu à Paris.'],
+    ['birthplace-age-granville', 'Un homme de 40 ans né à Granville blessé par balle', 'La fusillade a eu lieu à Paris.'],
+    ['qui-reside', 'Un homme qui réside à Samatan évacué après un incendie dans un immeuble', 'L’incendie s’est déclaré à Paris.'],
+    ['demeurant', 'Un retraité demeurant à Samatan blessé par balle', 'La fusillade a eu lieu à Paris.'],
+    ['habitant', 'Une femme habitant à Granville blessée par balle', 'La fusillade a eu lieu à Paris.'],
+    ['qui-vit', 'Une femme qui vit à Granville blessée par balle', 'La fusillade a eu lieu à Paris.'],
+    ['ternes-paris', 'Incendie dans un immeuble aux Ternes', 'Le feu a pris à Paris.'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title, summary)]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.label, 'Paris', title);
+  }
+
+  // A suspect/arrest sentence before a later "chez lui" in the summary must not pin the resident's town.
+  const crossSentenceSuspectHome = await produceIncidents(reader([withSnippet(
+    'cross-sentence-suspect-home',
+    'Un homme domicilié à Granville blessé par balle',
+    'Le suspect a été arrêté. Une arme a été retrouvée chez lui.',
+  )]), now);
+  assert.equal(crossSentenceSuspectHome.store.incidents.length, 1);
+  assert.equal(crossSentenceSuspectHome.store.incidents[0].location.precision, 'unknown');
+
+  // Another person's home arrest in a later clause must not disable the residence exclusion.
+  const suspectHomeArrest = await produceIncidents(reader([withSnippet(
+    'suspect-home-arrest',
+    'Un homme domicilié au Mans blessé par balle, le suspect interpellé chez lui',
+    'La fusillade a eu lieu à Paris.',
+  )]), now);
+  assert.equal(suspectHomeArrest.store.incidents.length, 1);
+  assert.equal(suspectHomeArrest.store.incidents[0].location.label, 'Paris');
+
+  // Department desk heading before a contracted generic name ("Morbihan : au Palais") stays qualified.
+  const headingQualified = await produceIncidents(reader([withSnippet(
+    'morbihan-palais',
+    'Morbihan : au Palais, un incendie ravage un immeuble',
+  )]), now);
+  assert.equal(headingQualified.store.incidents.length, 1);
+  assert.equal(headingQualified.store.incidents[0].location.label, 'Le Palais');
+  assert.equal(headingQualified.store.incidents[0].location.adminCodes.inseeCode, '56152');
+
+  // Capitalized SITE_CUE after "au" ("au Port de Granville") must keep the full site cue.
+  const portGranville = await produceIncidents(reader([withSnippet(
+    'port-granville',
+    'Incendie dans un entrepôt au Port de Granville',
+  )]), now);
+  assert.equal(portGranville.store.incidents.length, 1);
+  assert.equal(portGranville.store.incidents[0].location.label, 'Granville');
+  assert.equal(portGranville.store.incidents[0].location.adminCodes.inseeCode, '50218');
+
+  // Sentence-initial and post-punctuation contracted cues ("Aux Sables-d’Olonne") must resolve.
+  for (const [id, title] of [
+    ['initial-aux', 'Aux Sables-d’Olonne, un incendie ravage un immeuble'],
+    ['post-period-aux', 'Tempête Éric. Aux Sables-d’Olonne, un incendie ravage un immeuble'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title, 'Les pompiers de Paris envoient des renforts.')]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.label, "Les Sables-d'Olonne", title);
+    assert.equal(store.incidents[0].location.adminCodes.inseeCode, '85194', title);
+  }
+});
+
+test('French headline communes yield to an incident site stated in the summary', async () => {
+  const locate = async (id, title, permittedSnippet = '') => {
+    const { store } = await produceIncidents(reader([{
+      ...report,
+      reportId: 'fr-precedence:' + id,
+      canonicalUrl: report.canonicalUrl + '-' + id,
+      title,
+      permittedSnippet,
+      rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+    }]), now);
+    assert.equal(store.incidents.length, 1, title);
+    return store.incidents[0].location;
+  };
+  for (const [id, title, summary, label] of [
+    // The headline town is a hospital, arrest or travel destination, or a biographical mention.
+    ['transfer', 'Incendie dans un immeuble : un blessé transféré au Mans', 'L’incendie a eu lieu à Nantes.', 'Nantes'],
+    ['arrest', 'Un suspect arrêté à Granville après une fusillade', 'La fusillade a eu lieu à Nantes.', 'Nantes'],
+    ['travel', 'Incendie dans un entrepôt sur la route menant au Havre', 'Le feu a pris à Rouen.', 'Rouen'],
+    ['born-rixe', 'L’homme blessé par balle lors de la rixe est né au Mans', 'La fusillade a eu lieu à Paris.', 'Paris'],
+    ['treated-home', 'Un homme domicilié au Mans blessé par balle puis soigné à son domicile', 'L’agression a eu lieu à Paris.', 'Paris'],
+    // Not an alternative site: route endpoint, hospital, arrest, residence, or a mention of the headline town.
+    ['vers', 'Incendie dans un immeuble au Mans', 'Aucun train du Mans vers Paris.', 'Le Mans'],
+    ['route', 'Incendie dans un immeuble au Mans', 'Aucun train ne va de Lille à Paris.', 'Le Mans'],
+    ['hospital', 'Incendie dans un immeuble à Granville', 'Un blessé a été transporté par hélicoptère à Nantes.', 'Granville'],
+    ['suspect-held', 'Un homme tué par balle à Granville', 'Le suspect a été interpellé à Nantes.', 'Granville'],
+    ['summary-resident', 'Un homme tué par balle à Granville', 'La victime, domiciliée à Nantes, avait 30 ans.', 'Granville'],
+    ['summary-living', 'Un homme tué par balle à Granville', 'La victime, vivant à Nantes, avait 30 ans.', 'Granville'],
+    ['repeated', 'Incendie dans un immeuble au Mans', 'Au Mans, un immeuble a brûlé. Un autre feu est signalé à Paris.', 'Le Mans'],
+    // Live reports: any mention of the headline commune in the summary confirms it.
+    ['cannes', 'Un homme tué par balle à Cannes', 'Il a été abattu mardi en plein Cannes. Son passager a été opéré dans la nuit à Nice.', 'Cannes'],
+    ['barr', 'Incendie dans un immeuble à Barr', 'Trois véhicules ont brûlé à Sélestat. A Barr, des policiers ont été pris à partie.', 'Barr'],
+    ['barr-prefix', 'Incendie dans un immeuble à Barr', 'L’incendie a eu lieu à Strasbourg, près du quartier Barrès.', 'Strasbourg'],
+    // "installé à" also describes objects.
+    ['radar', 'Incendie dans un immeuble près de la RN88', 'Le radar est installé à Saint-Ferréol-d’Auroure.', "Saint-Ferréol-d'Auroure"],
+    // A fire in the resident's own home is at the residence.
+    ['own-house-fire', 'Un homme domicilié à Granville meurt dans l’incendie de sa maison', '', 'Granville'],
+    // School, tunnel and mall names after du/des are usually common nouns.
+    ['college-pins-city', 'Incendie au collège des Pins', 'Le feu a pris à Lyon.', 'Lyon'],
+  ]) assert.equal((await locate(id, title, summary)).label, label, title + ' | ' + summary);
+
+  // Conflicting small communes, common-noun venues and biographical mentions stay unpinned.
+  for (const [id, title, summary] of [
+    ['two-communes', 'Incendie dans un immeuble à Granville', 'L’incendie a aussi touché une maison à Donville-les-Bains.'],
+    ['college-pins', 'Incendie au collège des Pins'],
+    ['lycee-tilleul', 'Incendie au lycée du Tilleul'],
+    ['tunnel-chemin', 'Incendie dans le tunnel du Chemin'],
+    ['mall-pontets', 'Incendie au centre commercial des Pontets'],
+    ['vivant', 'Un homme vivant à Granville blessé par balle'],
+    ['born-year', 'Un homme né en 1990 au Mans blessé par balle'],
+    ['born-date', 'Un homme né le 3 mai à Granville blessé par balle'],
+  ]) assert.equal((await locate(id, title, summary)).precision, 'unknown', title);
+});

@@ -3,11 +3,16 @@ import centroids from '../data/country-centroids.json' with { type: 'json' };
 import departments from './france-communes.json' with { type: 'json' };
 
 const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
-// These French names also denote prominent foreign cities. Require evidence
+// These French names also denote prominent foreign places. Require evidence
 // of the French department even if there is just one domestic match.
 const internationalNames = new Set([
-  'brest', 'cologne', 'durban', 'fribourg', 'joinville', 'lagos', 'laval', 'montreal',
+  'brest', 'cologne', 'durban', 'fribourg', 'joinville', 'lagos', 'laval', 'le caire', 'le vermont', 'montreal',
   'pointe-noire', 'sion', 'surat', 'trois-rivieres', 'valence', 'venise', 'vienne',
+]);
+// Capitalized venue nouns whose bare "au/aux <Noun>" usually refers to a landmark
+// (e.g. Châtelet–Les Halles, Palais de justice) rather than a small homonymous commune.
+const genericContractedNames = new Set([
+  'le bourg', 'le chatelet', 'le mont', 'le palais', 'le parc', 'le pompidou', 'le roc', 'les halles', 'les ternes',
 ]);
 const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
 const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
@@ -35,8 +40,69 @@ for (const { name, region, communes } of departments) {
 
 // Require an event-location construction or a local news heading. Bare dictionary
 // matching would turn common words (Orange, Sens, Tours) into false positives.
-const SITE_CUE = /(?:[Pp]ort|[Tt]unnel|[Cc]ommune|[Vv]ille|[Pp]rison|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville|[Cc]entre commercial) (?:de |d['’])/u;
-const PLACE = new RegExp(String.raw`(?:^|[.:!?]\s+|\b${SITE_CUE.source}|(?:^|\s)[àÀ] )((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`, 'gu');
+// Towns also follow "du/des" (port du Havre). Schools, tunnels and malls named with
+// "du/des" usually carry a common noun instead (collège des Pins).
+const SITE_CUE = /(?:(?:[Pp]ort|[Cc]ommune|[Vv]ille|[Pp]rison|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville) (?:de |d['’]|du |des )|(?:[Tt]unnel|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Cc]entre commercial) (?:de |d['’]))/u;
+const PLACE = new RegExp(
+  String.raw`(?:(?:^|[.:!?]\s+|\s)(?:(?:[àÀ]|[Aa]ux?)\s+)?\b${SITE_CUE.source}|\b${SITE_CUE.source}|(?:^|[.:!?]\s+|\s)(?:[àÀ]|[Aa]ux?) |^|[.:!?]\s+)((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`,
+  'gu',
+);
+const ORIGIN_ONLY_PREFIX = /\boriginaires?\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
+const BORN_PREFIX = /\bnee?s?\s+(?:(?:en \d{4}|le \d{1,2}(?:er)? [a-z]+(?: \d{4})?),?\s+)?(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
+const INCIDENT_ORIGIN_SUBJECT = /\b(?:incendie|feu|sinistre|brasier|foyer|orage|tempete|inondation|crue|panne|fuite|explosion|conflit|mouvement|blocage|greve|trouble|emeute|bagarre|rixe|altercation|dispute|rumeur|alerte|crise|accident|drame)s?\b/;
+const RESIDENCE_PREFIX = /\b(?:residant|domiciliee?s?|demeurant|habitant|vivant|qui\s+(?:reside(?:nt)?|habite(?:nt)?|vit|vivent))\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
+const INCIDENT_AT_RESIDENCE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison)|(?:incendie|feu|explosion) de (?:sa|son|leur) (?:appartement|domicile|logement|maison|pavillon))\b/;
+const OTHER_PERSON_HOME_PREFIX = /\b(?:(?:le|la|les|un|une)\s+(?:suspect|auteur|agresseur|tireur)|interpelle|arrete|place en garde|garde a vue)\b/;
+const VICTIM_HOME_CONTEXT = /\b(?:la victime|le resident|la residente|attaque|agresse|poignarde|blesse|tue|frappe)e?s?\b/;
+
+function isOriginOrBirthplace(normBefore) {
+  if (ORIGIN_ONLY_PREFIX.test(normBefore)) return true;
+  const born = normBefore.match(BORN_PREFIX);
+  if (!born) return false;
+  const clauseBeforeBorn = normBefore.slice(0, born.index).split(/[,;.:!?]/).at(-1);
+  return !INCIDENT_ORIGIN_SUBJECT.test(clauseBeforeBorn);
+}
+
+function mentionsIncidentAtOwnHome(segment, scanMultipleClauses = false) {
+  const clauses = scanMultipleClauses ? segment.split(/[,;.:!?]/) : [segment];
+  let suspectActive = false;
+  for (const clause of clauses) {
+    const hit = clause.match(INCIDENT_AT_RESIDENCE);
+    const beforeHit = hit ? clause.slice(0, hit.index) : clause;
+    if (VICTIM_HOME_CONTEXT.test(beforeHit) && !OTHER_PERSON_HOME_PREFIX.test(beforeHit)) {
+      suspectActive = false;
+    } else if (OTHER_PERSON_HOME_PREFIX.test(beforeHit)) {
+      suspectActive = true;
+    }
+    if (hit && !suspectActive) return true;
+    if (hit && OTHER_PERSON_HOME_PREFIX.test(clause.slice(hit.index))) suspectActive = true;
+  }
+  return false;
+}
+// A hospital, arrest or court town, or the far end of a route, is not the incident site.
+const NON_SITE_PREFIX = /\b(?:transporte|transfere|hospitalise|conduit|opere|soigne|admis|interpelle|arrete|ecroue|incarcere|juge|condamne)e?s?(?: [^\s,;:.]+){0,4} (?:a|au|aux) $/;
+const ROUTE_START = /(?<!\p{L})(?:du |des |de (?:la )?|d['’])\p{Lu}[\p{L}’'-]* (?:à|aux?) $/u;
+const CITED_PLACE = /(?<!\p{L})(?:[àÀ]|[Aa]ux?) (?=((?:[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]*(?: (?:(?:sur|sous|du|des|de|la|les?) )*\p{Lu}[\p{L}’'-]*)*(?: \([^)]*\))?))/gu;
+
+// "à/au <Place>" mentions that can state where an incident happened.
+export function citedSites(text) {
+  const sites = [];
+  for (const match of text.matchAll(CITED_PLACE)) {
+    const before = text.slice(0, match.index + match[0].length);
+    const normBefore = normalize(before);
+    if (ROUTE_START.test(before) || NON_SITE_PREFIX.test(normBefore)
+      || RESIDENCE_PREFIX.test(normBefore) || isOriginOrBirthplace(normBefore)) continue;
+    sites.push(match[0] + match[1]);
+  }
+  return sites;
+}
+
+// True when the text names the commune in any form ("en plein Cannes", "gare du Mans").
+export function mentionsCommune(text, label) {
+  const name = normalize(label).replace(/^(?:les? |la |l')/, '');
+  return (' ' + normalize(text).replace(/[^a-z0-9-]+/g, ' ') + ' ').includes(' ' + name.replace(/[^a-z0-9-]+/g, ' ') + ' ');
+}
+
 const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
 // Consume one or both complete endpoints, including names such as Le Havre and
@@ -74,10 +140,23 @@ export function frenchLocality(text, fullEvidence = text) {
   for (const match of text.matchAll(PLACE)) {
     const prefix = text.slice(0, match.index);
     if (/(?:\b(?:pas|ni|non|contrairement|jusqu|de retour|envoyes?)|qu['’])$/iu.test(prefix)) continue;
-    const isHeading = !/(?:à|de|d['’])$/iu.test(match[0].slice(0, -match[1].length).trim());
+    const beforePlace = text.slice(0, match.index + match[0].length - match[1].length);
+    const cue = match[0].slice(0, -match[1].length).trim();
+    const isHeading = !/(?:à|au|aux|de|du|des|d['’])$/iu.test(cue);
+    const contracted = /\b(?:au|du)$/iu.test(cue) ? 'Le ' : /\b(?:aux|des)$/iu.test(cue) ? 'Les ' : '';
+    if (contracted && /^(?:[Ll]es? |[Ll]a |[Ll]['’])/u.test(match[1])) continue;
     // Extend only while the gazetteer contains a longer name with this prefix.
-    let name = match[1];
+    let name = contracted + match[1];
     let after = text.slice(match.index + match[0].length);
+    const normBefore = normalize(beforePlace);
+    if (isOriginOrBirthplace(normBefore)) continue;
+    const sentenceBefore = normBefore.split(/[.!?;]/).at(-1);
+    const normAfter = normalize(after);
+    const clauseAfter = normAfter.replace(/^,\s*/, '').split(/[,;.:!?]/)[0];
+    const hasOwnHomeIncident =
+      mentionsIncidentAtOwnHome(sentenceBefore) ||
+      mentionsIncidentAtOwnHome(text === fullEvidence ? normAfter : clauseAfter, text === fullEvidence);
+    if (RESIDENCE_PREFIX.test(normBefore) && !hasOwnHomeIncident) continue;
     while (namePrefixes.has(normalize(name))) {
       const next = after.match(/^\s+([\p{L}’'-]+)/u);
       if (!next) break;
@@ -95,7 +174,7 @@ export function frenchLocality(text, fullEvidence = text) {
     if (!choices) continue;
     // Accept a local desk heading or a qualifier immediately after the place.
     // A department mentioned elsewhere may refer to a different event.
-    const heading = normalize(prefix).split(/[.!?;]/).at(-1).split(':');
+    const heading = normalize(beforePlace).split(/[.!?;]/).at(-1).split(':');
     const suffix = normalize(after).trimStart();
     // A canton or province is not a French department qualifier. Do not
     // fall back to a unique commune when that context cannot be verified.
@@ -114,7 +193,7 @@ export function frenchLocality(text, fullEvidence = text) {
       if (area) qualifiers.push(area);
       else if (/^\s+en\s+\p{Lu}/u.test(after)) continue;
     }
-    if (internationalNames.has(key) && !qualifiers.length) continue;
+    if ((internationalNames.has(key) || (contracted && genericContractedNames.has(key))) && !qualifiers.length) continue;
     const qualified = choices.filter(c => {
       const code = c.inseeCode.slice(0, c.inseeCode.startsWith('97') ? 3 : 2);
       return qualifiers.every(area =>
