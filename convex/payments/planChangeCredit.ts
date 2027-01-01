@@ -61,8 +61,8 @@ export function periodPriceShare(subscription: DiscountHolder, periodPayment: Di
   return share > 1 - SHARE_EPSILON ? 1 : share;
 }
 
-/** A charge can be recorded shortly before the period it starts. */
-const PAYMENT_LEAD_MS = 3_600_000;
+/** Two timestamps this close are the same instant. */
+const SAME_INSTANT_MS = 5_000;
 
 interface PeriodPayment {
   payment_id?: unknown;
@@ -87,9 +87,9 @@ export function findPeriodPaymentId(
   const exact = withId.find((p) => Array.isArray(p.service_periods) &&
     (p.service_periods as Array<{ subscription_id?: unknown; starts_at?: unknown } | null>).some((period) =>
       period?.subscription_id === subscriptionId &&
-      Math.abs(Date.parse(String(period.starts_at)) - startMs) < 5_000));
+      Math.abs(Date.parse(String(period.starts_at)) - startMs) < SAME_INSTANT_MS));
   if (exact) return exact.payment_id;
-  const latest = withId.filter((p) => Date.parse(String(p.created_at)) >= startMs - PAYMENT_LEAD_MS).sort((a, b) =>
+  const latest = withId.filter((p) => Date.parse(String(p.created_at)) > startMs - SAME_INSTANT_MS).sort((a, b) =>
     (Date.parse(String(b.created_at)) || 0) - (Date.parse(String(a.created_at)) || 0))[0];
   return latest?.payment_id ?? null;
 }
