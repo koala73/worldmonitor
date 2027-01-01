@@ -40,6 +40,7 @@ interface HarnessState {
   fetchBodies: Array<Record<string, unknown>>;
   assignedUrls: string[];
   handoffs: string[];
+  outcomes: string[];
   dialogCalls: PendingDialogOptions[];
   clearAttemptReasons: string[];
   entitlementTimeoutCount: number;
@@ -152,6 +153,7 @@ function resetHarness(): void {
     fetchBodies: [],
     assignedUrls: [],
     handoffs: [],
+    outcomes: [],
     dialogCalls: [],
     clearAttemptReasons: [],
     entitlementTimeoutCount: 0,
@@ -207,9 +209,10 @@ const stubSources: Record<string, string> = {
   // these stubs don't provide) stays out of the bundle; the facade's own
   // behavior is covered by tests/secondary-startup.test.mts.
   './analytics': `
+    export const track = event => globalThis.__pendingDialogHarness.outcomes.push(event);
     export const trackCheckoutHandoff = (id) => globalThis.__pendingDialogHarness.handoffs.push(id);
     export const trackCheckoutStart = () => {};
-    export const trackCheckoutUnavailable = () => {};
+    export const trackCheckoutUnavailable = () => globalThis.__pendingDialogHarness.outcomes.push('checkout-unavailable');
     export const trackCheckoutEntitlementTimeout = () => {
       globalThis.__pendingDialogHarness.entitlementTimeoutCount =
         (globalThis.__pendingDialogHarness.entitlementTimeoutCount ?? 0) + 1;
@@ -353,6 +356,19 @@ async function loadCheckoutModule(): Promise<{
 const flush = () => new Promise((r) => setTimeout(r, 25));
 
 describe('checkout pending-payment dialog wiring (#4438)', () => {
+  for (const [error, outcome] of [
+    ['ACTIVE_SUBSCRIPTION_EXISTS', 'checkout-active-subscription'],
+    ['UNKNOWN_CONFLICT', 'checkout-unavailable'],
+  ] as const) {
+    it(`reports only ${outcome} for a 409 with ${error}`, async () => {
+      resetHarness();
+      globalThis.fetch = async () => Response.json({ error }, { status: 409 });
+      const checkout = await loadCheckoutModule();
+      await checkout.startCheckout('prod_monthly');
+      assert.deepEqual(globalThis.__pendingDialogHarness.outcomes, [outcome]);
+    });
+  }
+
   it('shows the dialog and does NOT navigate on a PAYMENT_IN_PROGRESS block', async () => {
     resetHarness();
     const checkout = await loadCheckoutModule();
@@ -361,6 +377,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     const harness = globalThis.__pendingDialogHarness;
 
     assert.deepEqual(harness.handoffs, []);
+    assert.deepEqual(harness.outcomes, ['checkout-payment-pending']);
     assert.equal(opened, false, 'a blocked checkout does not open');
     assert.equal(harness.assignedUrls.length, 0, 'must not navigate while a payment is pending');
     assert.equal(harness.dialogCalls.length, 1, 'the pending dialog is shown exactly once');

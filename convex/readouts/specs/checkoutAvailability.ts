@@ -46,6 +46,8 @@ export const CHECKOUT_AVAILABILITY_EVENTS = [
   "checkout-handoff",
   "checkout-hosted-return",
   "checkout-cancel-return",
+  "checkout-active-subscription",
+  "checkout-payment-pending",
   CHECKOUT_UNAVAILABLE_EVENT,
   AUTH_UNAVAILABLE_EVENT,
   AUTH_FORM_DELAYED_EVENT,
@@ -188,6 +190,8 @@ export function evaluateCheckoutAvailability(
   const startsDashboardResume = startSurface["dashboard-resume"] ?? 0;
 
   const unavailableTotal = totals[CHECKOUT_UNAVAILABLE_EVENT] ?? 0;
+  const activeSubscriptionBlocks = totals["checkout-active-subscription"] ?? 0;
+  const pendingPaymentBlocks = totals["checkout-payment-pending"] ?? 0;
   const unavailSurface = props[CHECKOUT_UNAVAILABLE_EVENT]?.surface ?? {};
   const unavailProPage = unavailSurface["pro-page"] ?? umami.totalsBySurface[CHECKOUT_UNAVAILABLE_EVENT]?.proPage ?? 0;
   const unavailDashboard = unavailSurface.dashboard ?? umami.totalsBySurface[CHECKOUT_UNAVAILABLE_EVENT]?.dashboard ?? 0;
@@ -434,6 +438,10 @@ export function evaluateCheckoutAvailability(
           value: reasonBreakdown,
         },
         {
+          label: "Expected checkout blocks",
+          value: `Active subscription=${activeSubscriptionBlocks} · payment pending=${pendingPaymentBlocks}`,
+        },
+        {
           label: "auth-unavailable",
           value:
             authUnavailableTotal === 0
@@ -506,6 +514,8 @@ export function evaluateCheckoutAvailability(
     guardrails,
     snapshot: {
       unavailableTotal,
+      activeSubscriptionBlocks,
+      pendingPaymentBlocks,
       unavailProPage,
       unavailDashboard,
       unavailReasons,

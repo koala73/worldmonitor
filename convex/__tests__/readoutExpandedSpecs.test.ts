@@ -1766,7 +1766,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     // 2. Single buyer hits 2 unavailable errors (below red threshold) -> INCONCLUSIVE + needsAction amber
     const amber = evaluateCheckoutAvailability(
       makeUmamiResult(
-        { "checkout-start": 40, "checkout-unavailable": 2 },
+        { "checkout-start": 40, "checkout-unavailable": 2, "checkout-active-subscription": 6, "checkout-payment-pending": 3 },
         {
           "checkout-start": { surface: { "pro-page": 25, dashboard: 15 } },
           "checkout-unavailable": {
@@ -1965,7 +1965,10 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         // Some forms were already delayed when the rolling window opened.
         const metrics = [{ x: "checkout-start", y: 3 }];
         if (url.includes(`startAt=${now - 86_400_000}`)) {
-          metrics.push({ x: "auth-form-delayed", y: 2 }, { x: "auth-form-recovered", y: 3 });
+          metrics.push(
+            { x: "auth-form-delayed", y: 2 }, { x: "auth-form-recovered", y: 3 },
+            { x: "checkout-active-subscription", y: 2 }, { x: "checkout-payment-pending", y: 1 },
+          );
         }
         return new Response(JSON.stringify(metrics), { status: 200 });
       },
@@ -1973,5 +1976,10 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(liveEval.snapshot).toMatchObject({ authFormDelayed: 2, authFormRecovered: 3, authFormPersistent: 0 });
     expect(liveEval.verdict).toBe("PASS");
     expect(liveEval.primaryValue).toBe("0 errors (1 sessions)");
+    expect(liveEval.snapshot).toMatchObject({ activeSubscriptionBlocks: 2, pendingPaymentBlocks: 1 });
+    expect(liveEval.detailSlots.find((s) => s.kind === "facts")?.rows).toContainEqual({
+      label: "Expected checkout blocks",
+      value: "Active subscription=2 · payment pending=1",
+    });
   });
 });

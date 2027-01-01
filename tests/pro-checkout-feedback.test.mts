@@ -147,6 +147,18 @@ for (const [name, options] of [
   });
 }
 
+for (const [error, event] of [
+  ['ACTIVE_SUBSCRIPTION_EXISTS', 'checkout-active-subscription'],
+  ['PAYMENT_IN_PROGRESS', 'checkout-payment-pending'],
+  ['UNKNOWN_CONFLICT', 'checkout-unavailable'],
+] as const) {
+  it(`reports only ${event} for a 409 with ${error}`, async () => {
+    const f = await fixture({ response: async () => Response.json({ error }, { status: 409 }) });
+    await f.checkout.startCheckout('synthetic-product');
+    assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', event]);
+  });
+}
+
 it('tells the buyer to allow site data, without paging Sentry, when the browser blocks it', async () => {
   const f = await fixture({ siteDataBlocked: true });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);

@@ -806,6 +806,7 @@ async function doCheckout(
           extra: { retryAfterSeconds },
         });
       } else if (resp.status === 409 && err?.error === ACTIVE_SUBSCRIPTION_EXISTS) {
+        trackFunnelEvent('checkout-active-subscription', { surface: 'pro-page' });
         // Confirm with the user before taking them to the portal.
         // Uses the whitelisted plan name ONLY — raw server message is
         // logged to Sentry above but never rendered. Dialog is inline
@@ -890,6 +891,7 @@ async function doCheckout(
           extra: { serverMessage: err?.message },
         });
       } else if (resp.status === 409 && err?.error === PAYMENT_IN_PROGRESS) {
+        trackFunnelEvent('checkout-payment-pending', { surface: 'pro-page' });
         restorePendingCheckoutAttempt(previous, returnId);
         // #4438: a recent same-tier 3DS payment is still pending. Confirm before
         // stacking a duplicate — the pending one may still be completing. On
