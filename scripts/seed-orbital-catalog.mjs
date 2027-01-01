@@ -11,7 +11,7 @@ import {
   parseGpCsv,
   RING_DAYS,
 } from './_orbital-catalog.mjs';
-import { httpsProxyFetchRaw, loadEnvFile, markPreservableFetchFailure, readCanonicalValue, resolveProxyForConnect, runSeed } from './_seed-utils.mjs';
+import { httpsProxyFetchRaw, loadEnvFile, markPreservableFetchFailure, readCanonicalValue, runSeed } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 
 loadEnvFile(import.meta.url);
@@ -93,7 +93,8 @@ export async function fetchOrbitalCatalog({
   fetchImpl = (...args) => globalThis.fetch(...args),
   readPrevious = () => readCanonicalValue(ORBITAL_CATALOG_KEY, { strict: true }),
   nowMs = Date.now(),
-  proxyAuth = resolveProxyForConnect(),
+  // Passed as configured: resolveProxyForConnect() decodes the password and does not encode it again.
+  proxyAuth = process.env.PROXY_URL,
   proxyFetchImpl = httpsProxyFetchRaw,
 } = {}) {
   // Before the download: a failed Redis read retries the run, and a repeat download

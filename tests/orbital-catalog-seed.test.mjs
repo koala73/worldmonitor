@@ -10,6 +10,8 @@ import { describe, it } from 'node:test';
 
 import Papa from 'papaparse';
 
+import { parseProxyConfig } from '../scripts/_proxy-utils.cjs';
+
 import { buildCatalog, CELESTRAK_ACTIVE_URL, mergeRing, parseGpCsv, RING_DAYS, utcDay } from '../scripts/_orbital-catalog.mjs';
 import { fetchOrbitalCatalog, ORBITAL_CATALOG_ACTIVATION_KEY, ORBITAL_CATALOG_KEY } from '../scripts/seed-orbital-catalog.mjs';
 import { GRACEFUL_FETCH_FAILURE_EXIT_CODE, PUBLISH_BLOCKED_EXIT_CODE } from '../scripts/_seed-utils.mjs';
@@ -119,7 +121,8 @@ describe('fetchOrbitalCatalog', () => {
 
   describe('proxy fallback', () => {
     const failure = (code) => new TypeError('fetch failed', { cause: Object.assign(new Error(`connect ${code}`), { code }) });
-    const run = async ({ direct, proxied = async () => ({ buffer: Buffer.from(recorded.csv) }), proxyAuth = 'user:pass@proxy.test:1' }) => {
+    const run = async ({ direct, proxied = async () => ({ buffer: Buffer.from(recorded.csv) }), ...rest }) => {
+      const { proxyAuth } = { proxyAuth: 'user:pass@proxy.test:1', ...rest };
       const proxyCalls = [];
       const proxyFetchImpl = async (...args) => { proxyCalls.push(args); return proxied(); };
       const result = await fetchOrbitalCatalog({ fetchImpl: direct, readPrevious, proxyAuth, proxyFetchImpl })
@@ -164,6 +167,18 @@ describe('fetchOrbitalCatalog', () => {
       assert.equal(gateway.error.nonRetryable, true);
       assert.equal(gateway.error.preservableFetchFailure, true);
       assert.match(gateway.error.cause.message, /Proxy CONNECT/);
+    });
+
+    it('keeps an encoded proxy password intact', async () => {
+      const before = process.env.PROXY_URL;
+      process.env.PROXY_URL = 'https://user:a%2Fb%23c@proxy.test:1';
+      try {
+        const { proxyCalls } = await run({ direct: async () => { throw failure('ETIMEDOUT'); }, proxyAuth: undefined });
+        assert.equal(parseProxyConfig(proxyCalls[0][1]).auth, 'user:a/b#c');
+      } finally {
+        if (before === undefined) delete process.env.PROXY_URL;
+        else process.env.PROXY_URL = before;
+      }
     });
 
     it('keeps the direct failure when no proxy is configured', async () => {
