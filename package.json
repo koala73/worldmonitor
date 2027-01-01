@@ -293,7 +293,7 @@
     "happy-dom": "^21.0.4",
     "js-yaml": "^4.3.3",
     "jsdom": "^29.1.1",
-    "markdownlint-cli2": "^0.21.0",
+    "markdownlint-cli2": "^0.25.0",
     "opencc-js": "^1.4.1",
     "pdfjs-dist": "6.2.108",
     "react-dom": "19.3.1",

@@ -495,6 +495,11 @@ describe('security audit baseline', () => {
     for (const [tree, lock] of [['root', rootLock], ['blog-site', blogLock]]) {
       for (const [path, entry] of Object.entries(lock.packages)) {
         if (!path.endsWith('/node_modules/js-yaml') && path !== 'node_modules/js-yaml') continue;
+        // GHSA-5p4m-2wfm-xmqj and GHSA-2xrw-5p2q-h55j affect only 3.x and 4.x.
+        if (tree === 'root' && path === 'node_modules/markdownlint-cli2/node_modules/js-yaml' && entry.dev && entry.version.startsWith('5.')) {
+          assert.ok(atLeast(entry.version, '5.5.1'), `markdownlint-cli2 js-yaml ${entry.version} is below the reviewed version`);
+          continue;
+        }
         const minimum = { 3: '3.15.1', 4: '4.3.1' }[entry.version.split('.')[0]];
         assert.ok(minimum, `${tree} ${path} has an unreviewed js-yaml major: ${entry.version}`);
         assert.ok(atLeast(entry.version, minimum), `${tree} ${path} ${entry.version} is below the patched ${minimum}`);
