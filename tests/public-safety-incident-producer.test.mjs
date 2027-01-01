@@ -1110,14 +1110,18 @@ test('French contracted articles resolve Le/Les communes without summary destina
   assert.equal(residentVsSite.store.incidents.length, 1);
   assert.equal(residentVsSite.store.incidents[0].location.label, 'Paris');
 
-  // Explicit incident at the victim's residence still preserves the headline commune.
-  const atResidence = await produceIncidents(reader([withSnippet(
-    'at-residence',
-    'Un homme domicilié au Mans poignardé à son domicile',
-  )]), now);
-  assert.equal(atResidence.store.incidents.length, 1);
-  assert.equal(atResidence.store.incidents[0].location.label, 'Le Mans');
-  assert.equal(atResidence.store.incidents[0].location.adminCodes.inseeCode, '72181');
+  // Explicit incident at the victim's residence still preserves the headline commune,
+  // including when a suspect is mentioned afterward or "À son domicile" leads the sentence.
+  for (const [id, title, expectedLabel, expectedInsee] of [
+    ['at-residence', 'Un homme domicilié au Mans poignardé à son domicile', 'Le Mans', '72181'],
+    ['at-residence-suspect', 'Un homme résidant à Granville poignardé à son domicile par un suspect', 'Granville', '50218'],
+    ['at-residence-leading', 'À son domicile, un homme résidant à Granville poignardé', 'Granville', '50218'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title)]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.label, expectedLabel, title);
+    assert.equal(store.incidents[0].location.adminCodes.inseeCode, expectedInsee, title);
+  }
 
   // Another person's home arrest in a later clause must not disable the residence exclusion.
   const suspectHomeArrest = await produceIncidents(reader([withSnippet(

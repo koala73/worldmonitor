@@ -47,7 +47,12 @@ const PLACE = new RegExp(
 );
 const RESIDENCE_PREFIX = /\b(?:residant|domiciliee?s?|originaires?)\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
 const INCIDENT_AT_RESIDENCE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison))\b/;
-const OTHER_PERSON_HOME_CLAUSE = /\b(?:suspect|auteur|agresseur|tireur|interpelle|arrete|garde a vue)\b/;
+const OTHER_PERSON_HOME_PREFIX = /\b(?:(?:le|la|les|un|une)\s+(?:suspect|auteur|agresseur|tireur)|interpelle|arrete|place en garde|garde a vue)\b/;
+
+function mentionsIncidentAtOwnHome(segment) {
+  const hit = segment.match(INCIDENT_AT_RESIDENCE);
+  return Boolean(hit && !OTHER_PERSON_HOME_PREFIX.test(segment.slice(0, hit.index)));
+}
 const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
 // Consume one or both complete endpoints, including names such as Le Havre and
@@ -93,9 +98,12 @@ export function frenchLocality(text, fullEvidence = text) {
     // Extend only while the gazetteer contains a longer name with this prefix.
     let name = contracted + match[1];
     let after = text.slice(match.index + match[0].length);
+    const normBefore = normalize(beforePlace);
+    const sentenceBefore = normBefore.split(/[.!?;]/).at(-1);
     const clauseAfter = normalize(after).replace(/^,\s*/, '').split(/[,;.:!?]/)[0];
-    if (RESIDENCE_PREFIX.test(normalize(beforePlace)) &&
-        (!INCIDENT_AT_RESIDENCE.test(clauseAfter) || OTHER_PERSON_HOME_CLAUSE.test(clauseAfter))) continue;
+    if (RESIDENCE_PREFIX.test(normBefore) &&
+        !mentionsIncidentAtOwnHome(clauseAfter) &&
+        !mentionsIncidentAtOwnHome(sentenceBefore)) continue;
     while (namePrefixes.has(normalize(name))) {
       const next = after.match(/^\s+([\p{L}’'-]+)/u);
       if (!next) break;
