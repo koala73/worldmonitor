@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync } from 'node:fs';
+import { constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
@@ -32,11 +32,22 @@ export function copyWorkingTree(sourceRoot, targetRoot, { env } = {}) {
 // listed above can be gone by the time it is copied; it is no longer part of
 // the working tree, so skip it instead of failing the caller's test.
 export function copyFiles(sourceRoot, targetRoot, paths) {
+  const createdDirs = new Set();
   for (const path of paths) {
     const source = join(sourceRoot, path);
-    mkdirSync(dirname(join(targetRoot, path)), { recursive: true });
+    const target = join(targetRoot, path);
+    const parent = dirname(target);
+    if (!createdDirs.has(parent)) {
+      mkdirSync(parent, { recursive: true });
+      createdDirs.add(parent);
+    }
     try {
-      cpSync(source, join(targetRoot, path), { recursive: true, verbatimSymlinks: true });
+      const stat = lstatSync(source);
+      if (stat.isFile()) {
+        copyFileSync(source, target, constants.COPYFILE_FICLONE);
+      } else {
+        cpSync(source, target, { recursive: true, verbatimSymlinks: true });
+      }
     } catch (error) {
       if (error?.code === 'ENOENT' && !existsSync(source)) continue;
       throw error;

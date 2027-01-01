@@ -1,5 +1,6 @@
 import { initTestI18n } from './helpers/i18n.mts';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { installVirtualBilateralClock, type VirtualBilateralClock } from './helpers/bilateral-hs4-clock.mts';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDecisionBriefOutput, renderDecisionBrief } from '@/components/CountryBriefOutput';
 import { buildDecisionBrief, buildCommodityBrief } from '@/utils/decision-brief';
 import type { DecisionBriefCapture, DecisionBriefSelection } from '@/types/decision-brief';
@@ -27,7 +28,9 @@ function snapshot(missing = false) {
   return buildDecisionBrief(selection, captures);
 }
 const click = (root: HTMLElement, text: string) => (Array.from(root.querySelectorAll('button')).find(b => b.textContent === text)!).click();
-afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
+let clock: VirtualBilateralClock;
+beforeEach(() => { clock = installVirtualBilateralClock(); });
+afterEach(() => { clock.dispose(); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 it('keeps energy identity while invalid worksheet edits clear preview and exported operational results', async () => {
   const data = snapshot();

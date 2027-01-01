@@ -8,6 +8,7 @@ import { evidenceScreenshot } from './evidence-screenshot';
 
 // The news view's entry chunk (plugin-<hash>.js), not shared chunks such as plugin-display-mode-<hash>.js.
 const PLUGIN_ENTRY_CHUNK = /^plugin-[\w-]{8}\.js$/;
+const observedSearchBundleCache = new Map<string, string>();
 
 test.use({ serviceWorkers: 'block' });
 type HostCall = { name: string; arguments: Record<string, unknown> };
@@ -43,20 +44,22 @@ async function installNewsHost(page: Page, deniedInitially = false, serverTools 
     const path = join(process.cwd(), 'dist/plugin/assets', assetName);
     const headers = { 'Access-Control-Allow-Origin': '*' };
     if (blankSearch && observeSearch && PLUGIN_ENTRY_CHUNK.test(assetName)) {
-      const source = await readFile(path, 'utf8');
-      const parsed = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-      const classes: Record<string, string> = {};
-      const visit = (node: ts.Node) => {
-        if (ts.isClassDeclaration(node) && node.name) {
-          for (const member of node.members) {
-            if (member.name && ts.isIdentifier(member.name)) classes[member.name.text] = node.name.text;
+      let body = observedSearchBundleCache.get(path);
+      if (!body) {
+        const source = await readFile(path, 'utf8');
+        const parsed = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+        const classes: Record<string, string> = {};
+        const visit = (node: ts.Node) => {
+          if (ts.isClassDeclaration(node) && node.name) {
+            for (const member of node.members) {
+              if (member.name && ts.isIdentifier(member.name)) classes[member.name.text] = node.name.text;
+            }
           }
-        }
-        ts.forEachChild(node, visit);
-      };
-      visit(parsed);
-      for (const method of ['registerSource', 'renderNews', 'setNewsLocations']) expect(classes[method]).toBeTruthy();
-      const observation = `
+          ts.forEachChild(node, visit);
+        };
+        visit(parsed);
+        for (const method of ['registerSource', 'renderNews', 'setNewsLocations']) expect(classes[method]).toBeTruthy();
+        const observation = `
         const register = ${classes.registerSource}.prototype.registerSource;
         ${classes.registerSource}.prototype.registerSource = function(...args) {
           globalThis.__newsSearch = this;
@@ -72,7 +75,10 @@ async function installNewsHost(page: Page, deniedInitially = false, serverTools 
           globalThis.__newsMap = this;
           return locations.apply(this, args);
         };`;
-      return route.fulfill({ body: source + observation, contentType: 'text/javascript', headers });
+        body = source + observation;
+        observedSearchBundleCache.set(path, body);
+      }
+      return route.fulfill({ body, contentType: 'text/javascript', headers });
     }
     if (observeRenderer && PLUGIN_ENTRY_CHUNK.test(assetName)) {
       const source = await readFile(path, 'utf8');
