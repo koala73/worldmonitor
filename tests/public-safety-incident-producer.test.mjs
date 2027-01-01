@@ -1131,6 +1131,8 @@ test('French contracted articles resolve Le/Les communes without summary destina
   for (const [id, title, summary] of [
     ['origin-with-home', 'À son domicile, une femme originaire de la commune de Granville poignardée', 'L’agression a eu lieu à Paris.'],
     ['birthplace-lemans', 'Une femme née au Mans poignardée', 'L’agression a eu lieu à Paris.'],
+    ['birthplace-age-lemans', 'Une femme de 30 ans née au Mans poignardée', 'L’agression a eu lieu à Paris.'],
+    ['birthplace-age-granville', 'Un homme de 40 ans né à Granville blessé par balle', 'La fusillade a eu lieu à Paris.'],
     ['qui-reside', 'Un homme qui réside à Samatan évacué après un incendie dans un immeuble', 'L’incendie s’est déclaré à Paris.'],
     ['demeurant', 'Un retraité demeurant à Samatan blessé par balle', 'La fusillade a eu lieu à Paris.'],
   ]) {
@@ -1138,6 +1140,15 @@ test('French contracted articles resolve Le/Les communes without summary destina
     assert.equal(store.incidents.length, 1, title);
     assert.equal(store.incidents[0].location.label, 'Paris', title);
   }
+
+  // A suspect/arrest sentence before a later "chez lui" in the summary must not pin the resident's town.
+  const crossSentenceSuspectHome = await produceIncidents(reader([withSnippet(
+    'cross-sentence-suspect-home',
+    'Un homme domicilié à Granville blessé par balle',
+    'Le suspect a été arrêté. Une arme a été retrouvée chez lui.',
+  )]), now);
+  assert.equal(crossSentenceSuspectHome.store.incidents.length, 1);
+  assert.equal(crossSentenceSuspectHome.store.incidents[0].location.precision, 'unknown');
 
   // Another person's home arrest in a later clause must not disable the residence exclusion.
   const suspectHomeArrest = await produceIncidents(reader([withSnippet(
