@@ -2,6 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
+import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import {
   buildAnnualRenewalPriceDropEmail,
   decideRenewalMove,
@@ -423,19 +424,27 @@ describe("repriceAnnualRenewals", () => {
     expect(gbpEmail.html).toContain("27 April 2027");
   });
 
-  test("sends one transactional price-drop email after a confirmed move and none on report-only or kept runs", async () => {
+  test("schedules one transactional price-drop email after releasing the claim and sends none on report-only or kept runs", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "em_1" }), { status: 200 }));
-    add(sub("sub_mail", { customer: { email: "buyer@example.com" } }));
+    add(sub("sub_mail", { customer: { email: "buyer@example.com" }, metadata: { wm_user_id: "user_mail" } }));
     const t = convexTest(schema, modules);
 
-    // Report-only sends no email.
-    expect(await t.action(reprice, {})).toMatchObject({ applied: false, wouldMove: ["sub_mail"], emailed: [] });
+    // Report-only schedules and sends no email.
+    expect(await t.action(reprice, {})).toMatchObject({ applied: false, wouldMove: ["sub_mail"], emailsScheduled: [] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // Apply moves and sends one email with an idempotency key.
-    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: ["sub_mail"], emailed: ["sub_mail"], failed: [] });
+    // Apply moves, releases the claim BEFORE the scheduled email runs, and schedules the notice.
+    expect(await t.action(reprice, { apply: true })).toMatchObject({
+      moved: ["sub_mail"], emailsScheduled: ["sub_mail"], failed: [],
+    });
     expect(await claims(t)).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe("https://api.resend.com/emails");
@@ -446,18 +455,22 @@ describe("repriceAnnualRenewals", () => {
     expect(body.reply_to).toBe("support@worldmonitor.app");
     expect(body.html).toContain("$239.00 USD");
 
-    // Second run returns kept and sends nothing.
-    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: [], kept: ["sub_mail"], emailed: [] });
+    // Second run returns kept and schedules nothing.
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: [], kept: ["sub_mail"], emailsScheduled: [] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  test("prefers billingEmailOverride when present and skips deleting accounts or hard-bounced addresses", async () => {
+  test("prefers billingEmailOverride, fails closed on unknown ownership, and skips deleting accounts or hard-bounced addresses", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "em_2" }), { status: 200 }));
     add(
       sub("sub_override", { customer: { email: "old@example.com" } }),
       sub("sub_deleting", { customer: { email: "deleting@example.com" } }),
-      sub("sub_bounced", { customer: { email: "bounced@example.com" } }),
+      sub("sub_bounced", { customer: { email: "bounced@example.com" }, metadata: { wm_user_id: "user_bounced" } }),
+      sub("sub_unowned", { customer: { email: "unknown-owner@example.com" } }),
     );
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
@@ -503,30 +516,82 @@ describe("repriceAnnualRenewals", () => {
     });
 
     const result = await t.action(reprice, { apply: true });
-    expect(result.moved.sort()).toEqual(["sub_bounced", "sub_deleting", "sub_override"]);
-    expect(result.emailed).toEqual(["sub_override"]);
+    expect(result.moved.sort()).toEqual(["sub_bounced", "sub_deleting", "sub_override", "sub_unowned"]);
     expect(result.failed).toEqual([]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
     expect(body.to).toEqual(["repaired@example.com"]);
   });
 
+  test("aborts a Resend 429 retry when account deletion begins during the backoff wait", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "user_retry_del",
+        dodoSubscriptionId: "sub_retry_del",
+        dodoProductId: PRODUCT,
+        planKey: "pro_annual",
+        status: "active",
+        currentPeriodStart: NOW - 300 * DAY_MS,
+        currentPeriodEnd: NOW + 20 * DAY_MS,
+        rawPayload: { customer: { email: "retry-del@example.com" } },
+        updatedAt: NOW - 1000,
+      });
+    });
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("accountDeletions", {
+          userId: "user_retry_del",
+          userIdHash: "hash_retry_del",
+          source: "self",
+          status: "pending",
+          step: "external",
+          startedAt: NOW,
+          updatedAt: NOW,
+          externalAttempts: 0,
+        });
+      });
+    });
+    try {
+      const fetchMock = vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response("rate limited", { status: 429 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ id: "should_not_send" }), { status: 200 }));
+      const out = await t.action(internal.payments.annualRenewalPrice.sendAnnualRenewalPriceDropEmail, {
+        dodoSubscriptionId: "sub_retry_del",
+        newAmountMinor: LIST,
+        currency: "USD",
+        nextBillingDateIso: new Date(NOW + 20 * DAY_MS).toISOString(),
+        fallbackEmail: "retry-del@example.com",
+        fallbackUserId: "user_retry_del",
+      });
+      expect(out).toEqual({ sent: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      restoreSleep();
+    }
+  });
+
   test("a Resend failure does not fail the move, hold the claim, or block later subscriptions", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
     const fetchMock = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("upstream error", { status: 500 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: "em_ok" }), { status: 200 }));
     add(
-      sub("sub_first", { next_billing_date: new Date(NOW + 5 * DAY_MS).toISOString(), customer: { email: "first@example.com" } }),
-      sub("sub_second", { next_billing_date: new Date(NOW + 10 * DAY_MS).toISOString(), customer: { email: "second@example.com" } }),
+      sub("sub_first", { next_billing_date: new Date(NOW + 5 * DAY_MS).toISOString(), customer: { email: "first@example.com" }, metadata: { wm_user_id: "u1" } }),
+      sub("sub_second", { next_billing_date: new Date(NOW + 10 * DAY_MS).toISOString(), customer: { email: "second@example.com" }, metadata: { wm_user_id: "u2" } }),
     );
     const t = convexTest(schema, modules);
     expect(await t.action(reprice, { apply: true })).toMatchObject({
       moved: ["sub_first", "sub_second"],
-      emailed: ["sub_second"],
+      emailsScheduled: ["sub_first", "sub_second"],
       failed: [],
     });
     expect(await claims(t)).toEqual([]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(errors.mock.calls.flat().join(" ")).toContain("sub_first");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
