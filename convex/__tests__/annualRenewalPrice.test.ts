@@ -334,4 +334,17 @@ describe("repriceAnnualRenewals", () => {
     add(sub("sub_3", { cancel_at_next_billing_date: true }));
     await expect(t.action(reprice, { subscriptionId: "sub_3", apply: true })).rejects.toThrow(/cancelling/);
   });
+
+  test("an empty or whitespace-only subscriptionId is rejected instead of entering bulk mode", async () => {
+    add(
+      sub("sub_1", { next_billing_date: new Date(NOW + 200 * DAY_MS).toISOString() }),
+      sub("sub_2", { next_billing_date: new Date(NOW + 220 * DAY_MS).toISOString() }),
+    );
+    const t = convexTest(schema, modules);
+    for (const subscriptionId of ["", "   "]) {
+      await expect(t.action(reprice, { subscriptionId, apply: true })).rejects.toThrow(/empty_subscription_id/);
+    }
+    expect(dodo.list).not.toHaveBeenCalled();
+    expect(dodo.changePlan).not.toHaveBeenCalled();
+  });
 });

@@ -209,14 +209,19 @@ export const repriceAnnualRenewals = internalAction({
   },
   handler: async (ctx, args): Promise<RepriceSummary> => {
     const startedAt = Date.now();
+    const namedId = args.subscriptionId === undefined ? undefined : args.subscriptionId.trim();
+    if (args.subscriptionId !== undefined && !namedId) {
+      throw new ConvexError({ kind: "SUBSCRIPTION_NOT_REPRICEABLE", reason: "empty_subscription_id" });
+    }
+    const isNamedRun = namedId !== undefined;
     const apply = args.apply ??
-      (args.subscriptionId === undefined && process.env.ANNUAL_RENEWAL_REPRICING_ENABLED === "true");
+      (!isNamedRun && process.env.ANNUAL_RENEWAL_REPRICING_ENABLED === "true");
     const productId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
     const client = getDodoClient({ timeout: DODO_TIMEOUT_MS, maxRetries: 0 });
 
     const subscriptions: RenewalSubscription[] = [];
-    if (args.subscriptionId) {
-      const sub = toRenewalSubscription(await client.subscriptions.retrieve(args.subscriptionId));
+    if (isNamedRun) {
+      const sub = toRenewalSubscription(await client.subscriptions.retrieve(namedId));
       const reason = skipReason(sub, startedAt, true);
       if (reason) throw new ConvexError({ kind: "SUBSCRIPTION_NOT_REPRICEABLE", reason });
       subscriptions.push(sub);
@@ -240,7 +245,7 @@ export const repriceAnnualRenewals = internalAction({
       }
     }
     const due = subscriptions
-      .filter((sub) => skipReason(sub, startedAt, args.subscriptionId !== undefined) === null)
+      .filter((sub) => skipReason(sub, startedAt, isNamedRun) === null)
       .sort((a, b) => Date.parse(a.next_billing_date) - Date.parse(b.next_billing_date));
 
     const summary: RepriceSummary = {
@@ -272,7 +277,7 @@ export const repriceAnnualRenewals = internalAction({
         // Re-read under the claim: it shows add-ons, which the listing leaves
         // out, and any cancellation or change made since.
         const sub = toRenewalSubscription(await client.subscriptions.retrieve(id));
-        if (skipReason(sub, Date.now(), args.subscriptionId !== undefined) !== null) continue;
+        if (skipReason(sub, Date.now(), isNamedRun) !== null) continue;
         const preview = toRenewalPreview(await client.subscriptions.previewChangePlan(id, params(sub)));
         const decision = decideRenewalMove(sub, preview);
         if (decision.action === "refuse") throw new Error(decision.reason);
@@ -337,7 +342,7 @@ export const repriceAnnualRenewals = internalAction({
       .filter((sub) => Date.parse(sub.next_billing_date) < startedAt + REPRICE_ALERT_WINDOW_MS)
       .map((sub) => sub.subscription_id));
     const waiting = summary.wouldMove.filter((id) => close.has(id));
-    if (args.apply === undefined && args.subscriptionId === undefined && waiting.length > 0) {
+    if (args.apply === undefined && !isNamedRun && waiting.length > 0) {
       console.error(
         `[billing] ANNUAL_RENEWAL_REPRICING_ENABLED is off and ${waiting.length} subscription(s) renew at the old price within 14 days: ${waiting.join(", ")}`,
       );
