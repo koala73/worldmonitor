@@ -1,19 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, Check, ShieldCheck } from 'lucide-react';
 import { t } from '../i18n';
+import { annualSwitchState, subscribeAnnualSwitch } from '../services/annual-switch-state';
+import { reopenAnnualSwitchStatus } from '../services/checkout';
 import { withVisitContext } from '../services/checkout-intent-url';
 import { Logo } from './Logo';
 import {
-  checkoutPriceLabel, formatPrice, localizeTier, ProPriceEstimate, TierCta,
+  checkoutPriceLabel, formatPrice, localizeTier, ProPriceEstimate, SECONDARY_CTA_CLASS, TierCta,
   useActivePromo, useCheckoutStatus, usePricingData,
 } from './PricingSection';
 import { resolveCheckoutProduct } from './pricing-billing-mode';
 import { promoPricingForTier } from './pricing-promo';
 
-export default function CheckoutReview({ onCheckout }: { onCheckout: (productId: string, review: string) => void }) {
+export default function CheckoutReview({ onCheckout, userId }: {
+  onCheckout: (productId: string, review?: string, switchUserId?: string) => void;
+  userId?: string;
+}) {
   const tiers = usePricingData();
   const promo = useActivePromo();
   const status = useCheckoutStatus();
+  const plan = useSyncExternalStore(subscribeAnnualSwitch, () => annualSwitchState(userId ?? null));
   const query = new URLSearchParams(window.location.search);
   const [key, extraKey] = query.getAll('review');
   const [initialPeriod, extraPeriod] = query.getAll('billing');
@@ -50,6 +56,7 @@ export default function CheckoutReview({ onCheckout }: { onCheckout: (productId:
   const copy = localizeTier(tier);
   const offer = promoPricingForTier(tier, promo);
   const price = checkoutPriceLabel(selection.price, period, offer);
+  const proPlan = key === 'pro' ? plan : undefined;
   return (
     <div className="min-h-screen">
       <header className="border-b border-wm-border">
@@ -109,9 +116,31 @@ export default function CheckoutReview({ onCheckout }: { onCheckout: (productId:
               <p className="mt-2 text-sm text-wm-muted">{t('pricing.review.renewal')} {t('pricing.cancelAnytime')}</p>
               <p className="mt-2 text-sm text-wm-muted">{t('pricing.review.total')}</p>
             </div>
-            <TierCta {...status} highlighted
-              cta={{ type: 'checkout', ...product, label: t('pricing.review.continue') }}
-              onCheckout={id => onCheckout(id, `${tier.name} · ${price} USD`)} />
+            {proPlan === 'pro_annual' || (proPlan === 'pro_monthly' && period === 'monthly') ? (
+              <p role="status" className="rounded-md border border-wm-green/40 bg-wm-green/10 py-2.5 text-center text-sm font-medium text-wm-green">
+                {proPlan === 'pro_annual'
+                  ? t('pricing.currentPlanProAnnual', { defaultValue: 'Current plan · Pro Annual' })
+                  : t('pricing.currentPlanProMonthly', { defaultValue: 'Current plan · Pro Monthly' })}
+              </p>
+            ) : proPlan === 'pending' && userId ? (
+              <button type="button" className={`w-full rounded-md py-2.5 text-sm font-medium ${SECONDARY_CTA_CLASS}`}
+                onClick={() => reopenAnnualSwitchStatus(userId)}>
+                {t('pricing.checkStatus', { defaultValue: 'Check status' })}
+              </button>
+            ) : (
+              <TierCta {...status} highlighted
+                rateLimited={status.rateLimited || plan === 'pending'}
+                cta={{
+                  type: 'checkout',
+                  ...product,
+                  label: proPlan === 'pro_monthly' && period === 'annual'
+                    ? t('pricing.switchToAnnual', { defaultValue: 'Switch to Annual' })
+                    : t('pricing.review.continue'),
+                }}
+                onCheckout={id => proPlan === 'pro_monthly' && period === 'annual'
+                  ? onCheckout(id, undefined, userId)
+                  : onCheckout(id, `${tier.name} · ${price} USD`)} />
+            )}
           </section>
           <section className="border-t border-wm-border pt-5 md:col-start-1">
             <h2 className="mb-4 font-display text-lg font-medium">{t('pricing.review.included')}</h2>

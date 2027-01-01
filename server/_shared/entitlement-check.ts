@@ -587,8 +587,9 @@ export interface GetEntitlementsOptions {
   /** Pricing must distinguish a recurring subscription from a one-time pass. */
   requireMonthlySubscriptionShape?: boolean;
   /**
-   * Skip the Redis entitlement cache and in-process negative cache so
-   * post-payment activation polling observes Convex state immediately.
+   * Skip the Redis entitlement cache so post-payment activation polling
+   * observes Convex state immediately, while still honoring the in-process
+   * Convex outage/429 backoff (`_unavailableUntil`).
    */
   bypassCache?: boolean;
 }
@@ -617,14 +618,12 @@ export async function getEntitlements(
   // rather than re-paying the backend's 3s budget. Only the synthesized
   // verificationUnavailable answer is cached here — never a confirmed row and
   // never a fail-closed null, both of which have their own (Redis) cache policy.
-  if (!options.bypassCache) {
-    const unavailable = _unavailableUntil.get(userId);
-    if (unavailable !== undefined) {
-      if (unavailable.expiresAt > Date.now()) {
-        return unavailableEntitlements(unavailable.retryAfterSeconds);
-      }
-      _unavailableUntil.delete(userId);
+  const unavailable = _unavailableUntil.get(userId);
+  if (unavailable !== undefined) {
+    if (unavailable.expiresAt > Date.now()) {
+      return unavailableEntitlements(unavailable.retryAfterSeconds);
     }
+    _unavailableUntil.delete(userId);
   }
 
   // Coalesced per (user, shape requirement): a desktop-shape read must not be

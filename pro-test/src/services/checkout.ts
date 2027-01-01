@@ -878,7 +878,8 @@ async function doCheckout(
         // An active Pro Monthly moves to Pro Yearly in place, with the offer
         // while it runs; the guided dialog stays the fallback.
         if (!paused && planKey === 'pro_monthly' && productId === PRO_YEARLY_PRODUCT_ID) {
-          void runProAnnualSwitchFlow({
+          unmountCheckoutInterstitial();
+          await runProAnnualSwitchFlow({
             apiBase: respondingApiBase,
             getToken: getAuthToken,
             getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,

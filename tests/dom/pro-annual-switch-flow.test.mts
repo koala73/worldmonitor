@@ -266,13 +266,43 @@ describe('/pro Pro Yearly switch flow', () => {
     ['https://api.test', 502, 'DODO_PLAN_CHANGE_NOT_APPLIED'],
     ['https://www.worldmonitor.app/api', 502, 'DODO_PLAN_CHANGE_NOT_APPLIED'],
     ['https://www.worldmonitor.app/api', 503, 'Service unavailable'],
-  ] as const)('unlocks checkout after all hosts confirm no change at %s (%i)', async (apiBase, status, error) => {
-    const refusal = { status: 502, body: { error: 'DODO_PLAN_CHANGE_NOT_APPLIED' } };
-    replies = [{ status: 200, body: QUOTE }, { status, body: { error } }, refusal];
+    ['https://www.worldmonitor.app/api', 503, 'Rate-limit service temporarily unavailable'],
+  ] as const)('unlocks checkout without duplicate confirm when relay confirms no change at %s (%i %s)', async (apiBase, status, error) => {
+    replies = [{ status: 200, body: QUOTE }, { status, body: { error } }];
     await runProAnnualSwitchFlow({ ...options(), apiBase });
     dialog().confirm();
     await vi.waitFor(() => expect(annual.endAnnualSwitch).toHaveBeenCalledWith('user_a'));
     expect(dialog().confirmLabel).not.toBe('Check status');
+    expect(bodies).toHaveLength(2);
+  });
+
+  it('keeps relay JSON 502 single-shot on www without failing over to api', async () => {
+    replies = [
+      { status: 200, body: QUOTE },
+      { status: 502, body: { error: 'Upgrade unavailable' } },
+      { status: 200, body: UPGRADED },
+    ];
+    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().confirmLabel).toBe('Check status'));
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).host))
+      .toEqual(['www.worldmonitor.app', 'www.worldmonitor.app']);
+    expect(annual.endAnnualSwitch).not.toHaveBeenCalled();
+  });
+
+  it('trusts fallback payment decline and charge-changed refusals after a primary 403 WAF block', async () => {
+    replies = [
+      { status: 200, body: QUOTE },
+      { status: 403, body: { message: 'blocked by waf' } },
+      { status: 409, body: { error: 'PLAN_CHANGE_PAYMENT_FAILED' } },
+    ];
+    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Payment declined'));
+    expect(dialog().confirmLabel).toBe('Open billing portal');
+    expect(annual.endAnnualSwitch).toHaveBeenCalledWith('user_a');
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).host))
+      .toEqual(['www.worldmonitor.app', 'www.worldmonitor.app', 'api.worldmonitor.app']);
   });
 
   it('re-quotes once after PROMO_ENDED and confirms only the new price', async () => {

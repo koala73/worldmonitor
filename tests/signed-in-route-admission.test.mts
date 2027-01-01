@@ -191,20 +191,40 @@ describe('api/me/entitlement plan hint', () => {
     assert.deepEqual(await response.json(), { isPro: true, planKey: 'pro_annual' });
   });
 
-  it('reads Convex directly for annual confirmation even when Clerk already reports Pro', async () => {
+  it('reads Convex once without calling Clerk when Convex already grants Pro', async () => {
     const fetchRoute = globalThis.fetch;
+    let clerkCalls = 0;
+    let convexCalls = 0;
     globalThis.fetch = async (input, init) => {
-      if (String(input) === `https://api.clerk.com/v1/users/${userId}`) {
+      const url = String(input);
+      if (url === `https://api.clerk.com/v1/users/${userId}`) {
+        clerkCalls++;
         return Response.json({ public_metadata: { plan: 'pro' } });
       }
-      if (String(input) === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) {
+      if (url === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) {
+        convexCalls++;
         return Response.json({ ...monthly, planKey: 'pro_annual' });
       }
       return fetchRoute(input, init);
     };
     const response = await call({ ...route, query: '?verify=annual' });
     assert.deepEqual(await response.json(), { isPro: true, planKey: 'pro_annual' });
+    assert.equal(convexCalls, 1);
+    assert.equal(clerkCalls, 0);
+    assert.ok(limiterBodies.some((b) => b.includes('rl:me-entitlement-verify-annual')));
     assert.ok(!backend.some(url => url.includes('entitlements')));
+  });
+
+  it('bounds ?verify=annual with a stricter fail-closed rate limit', async () => {
+    limiterMode = 'outage';
+    const outageResp = await call({ ...route, query: '?verify=annual' });
+    assert.equal(outageResp.status, 503);
+    assert.deepEqual(backend, []);
+
+    limiterMode = 'deny';
+    const denyResp = await call({ ...route, query: '?verify=annual' });
+    assert.equal(denyResp.status, 429);
+    assert.deepEqual(backend, []);
   });
 
   for (const [name, clerkPro, entitlement, expected] of [
@@ -214,10 +234,14 @@ describe('api/me/entitlement plan hint', () => {
     ['annual', false, { ...monthly, planKey: 'pro_annual' }, { isPro: true, planKey: 'pro_annual' }],
     ['free', false, null, { isPro: false }],
     ['Clerk only', true, null, { isPro: true }],
-    ['expired', true, { ...monthly, validUntil: 1 }, { isPro: true }],
-    ['paused', true, { ...monthly, billingStatus: 'payment_failed' }, { isPro: true }],
-    ['lapsed', true, { ...monthly, billingStatus: 'subscription_lapsed' }, { isPro: true }],
-    ['unverified', true, { ...monthly, verificationUnavailable: true }, { isPro: true }],
+    ['expired (Clerk fallback)', true, { ...monthly, validUntil: 1 }, { isPro: true }],
+    ['paused (Clerk fallback)', true, { ...monthly, billingStatus: 'payment_failed' }, { isPro: true }],
+    ['lapsed (Clerk fallback)', true, { ...monthly, billingStatus: 'subscription_lapsed' }, { isPro: true }],
+    ['unverified (Clerk fallback)', true, { ...monthly, verificationUnavailable: true }, { isPro: true }],
+    ['expired (no Clerk Pro)', false, { ...monthly, planKey: 'pro_annual', validUntil: 1 }, { isPro: false }],
+    ['paused (no Clerk Pro)', false, { ...monthly, planKey: 'pro_annual', billingStatus: 'payment_failed' }, { isPro: false }],
+    ['lapsed (no Clerk Pro)', false, { ...monthly, planKey: 'pro_annual', billingStatus: 'subscription_lapsed' }, { isPro: false }],
+    ['unverified (no Clerk Pro)', false, { ...monthly, planKey: 'pro_annual', verificationUnavailable: true }, { isPro: false }],
     ['enterprise', false, { ...monthly, planKey: 'enterprise' }, { isPro: true }],
     ['contract member', false, { ...monthly, account: { id: 'private' } }, { isPro: true }],
     ['unpaid tier', true, { ...monthly, features: { tier: 0 } }, { isPro: true }],

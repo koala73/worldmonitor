@@ -5668,6 +5668,75 @@ describe("payments billing missed renewal reconciliation", () => {
         vi.unstubAllEnvs();
       }
     });
+
+    test("syncEntitlementCache and getEntitlementsByUserId expose monthlySubscriptionUntil only for active pro_monthly subscriptions", async () => {
+      const t = convexTest(schema, modules);
+      vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://upstash.test");
+      vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "token-test");
+      const setCalls: string[] = [];
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        setCalls.push(String(input));
+        return new Response(JSON.stringify({ result: "OK" }), { status: 200 });
+      });
+      try {
+        const periodEnd = NOW + 30 * DAY_MS;
+        await seedSubscription(t, {
+          planKey: "pro_monthly",
+          dodoProductId: "pdt_pro_monthly_test",
+          status: "active",
+          currentPeriodEnd: periodEnd,
+          suffix: "monthly_hint",
+        });
+        await t.run(async (ctx) => {
+          await ctx.db.insert("entitlements", {
+            userId: TEST_USER_ID,
+            planKey: "pro_monthly",
+            features: getFeaturesForPlan("pro_monthly"),
+            validUntil: periodEnd,
+            updatedAt: NOW,
+          });
+        });
+
+        const live = await t.query(internal.entitlements.getEntitlementsByUserId, {
+          userId: TEST_USER_ID,
+        });
+        expect(live.planKey).toBe("pro_monthly");
+        expect(live.monthlySubscriptionUntil).toBe(periodEnd);
+
+        await t.action(internal.payments.cacheActions.syncEntitlementCache, {
+          userId: TEST_USER_ID,
+          planKey: "pro_monthly",
+          features: getFeaturesForPlan("pro_monthly"),
+          validUntil: periodEnd,
+        });
+        expect(setCalls).toHaveLength(1);
+        expect(setCalls[0]).toContain(encodeURIComponent(`"monthlySubscriptionUntil":${periodEnd}`));
+
+        // Cancelling the subscription clears monthlySubscriptionUntil back to 0 even while paid access remains.
+        await t.run(async (ctx) => {
+          const sub = await ctx.db
+            .query("subscriptions")
+            .withIndex("by_userId", (q) => q.eq("userId", TEST_USER_ID))
+            .first();
+          if (sub) await ctx.db.patch(sub._id, { status: "cancelled" });
+        });
+        const cancelled = await t.query(internal.entitlements.getEntitlementsByUserId, {
+          userId: TEST_USER_ID,
+        });
+        expect(cancelled.monthlySubscriptionUntil).toBe(0);
+        await t.action(internal.payments.cacheActions.syncEntitlementCache, {
+          userId: TEST_USER_ID,
+          planKey: "pro_monthly",
+          features: getFeaturesForPlan("pro_monthly"),
+          validUntil: periodEnd,
+        });
+        expect(setCalls).toHaveLength(2);
+        expect(setCalls[1]).toContain(encodeURIComponent('"monthlySubscriptionUntil":0'));
+      } finally {
+        fetchSpy.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
   });
 });
 

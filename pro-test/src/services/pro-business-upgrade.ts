@@ -15,6 +15,7 @@ import { beginAnnualSwitch, checkAnnualSwitch, endAnnualSwitch } from './annual-
 import { createTimeoutSignal } from './timeout-signal';
 import {
   fetchWithProFailover,
+  isRetryableProFailoverStatus,
   resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
 import { PLAN_CHANGE_REFUSAL_KINDS } from '../../../shared/plan-change-refusals';
@@ -144,8 +145,22 @@ const SWITCH_REQUOTE_ERRORS: ReadonlySet<string> = new Set(['PROMO_ENDED', 'PROM
 // These failures occur before the relay sends a plan change. A lost response
 // or provider error can leave the charge unresolved.
 const SWITCH_NOT_SENT = new Set([
-  'no_token', 'http_404', 'Unauthorized', 'INVALID_BODY', 'INVALID_JSON', 'Too many requests', 'Service unavailable',
+  'no_token', 'http_404', 'Unauthorized', 'INVALID_BODY', 'INVALID_JSON',
+  'Too many requests', 'Service unavailable', 'Rate-limit service temporarily unavailable',
 ]);
+
+async function isProxyFailoverResponse(resp: Response): Promise<boolean> {
+  if (!isRetryableProFailoverStatus(resp.status)) return false;
+  // Both www and api hosts route to the same Vercel deployment and Convex
+  // backend. A JSON { error: string } body on 502/503 came from our own Edge
+  // relay or rate limiter, so failing over would re-hit the same backend.
+  // Keep 403 retryable even if JSON (api/_plan-change-relay.ts never emits 403).
+  if (resp.status !== 403 && (resp.headers.get('content-type') ?? '').includes('application/json')) {
+    const body = await resp.clone().json().catch(() => null);
+    if (typeof body?.error === 'string') return false;
+  }
+  return true;
+}
 
 function switchDefinitelyFailed(error: string): boolean {
   return error === 'DODO_PLAN_CHANGE_NOT_APPLIED' || SWITCH_NOT_SENT.has(error) ||
@@ -213,12 +228,15 @@ export async function callUpgrade(
       const response = await send(url);
       if (url === primaryUrl) primary = response;
       return response;
-    });
-    // Only trust a fallback refusal if the first host also ruled out a charge.
+    }, isProxyFailoverResponse);
+    // Only trust a fallback refusal if the first host also ruled out a charge
+    // (including a host/WAF 403 block, since api/_plan-change-relay.ts never emits 403).
     if (resp !== primary && confirm && route === 'pro-annual-switch' && !resp.ok) {
-      const first = await primary?.json().catch(() => null);
-      if (!switchDefinitelyFailed(first?.error)) {
-        return { ok: false, data: {}, error: 'SWITCH_OUTCOME_UNKNOWN' };
+      if (primary?.status !== 403) {
+        const first = await primary?.json().catch(() => null);
+        if (!switchDefinitelyFailed(first?.error)) {
+          return { ok: false, data: {}, error: 'SWITCH_OUTCOME_UNKNOWN' };
+        }
       }
     }
     const data = await resp.json().catch(() => ({}));

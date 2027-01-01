@@ -318,7 +318,7 @@ function getCtaProps(tier: Tier, billing: 'monthly' | 'annual'): CtaProps {
 const PRIMARY_CTA_CLASS = 'border border-wm-green bg-wm-green text-wm-bg hover:bg-green-300';
 // Every plan's CTA must read as a button: grey-on-grey made the non-Pro plans
 // look like they had no way to buy (a customer asked how to get API Starter).
-const SECONDARY_CTA_CLASS = 'border border-wm-green text-wm-green bg-wm-green/10 hover:bg-wm-green/20';
+export const SECONDARY_CTA_CLASS = 'border border-wm-green text-wm-green bg-wm-green/10 hover:bg-wm-green/20';
 
 function PlanLink({ path, name }: { path: string; name: string }) {
   const [result, setResult] = useState<'copied' | 'manual'>();
@@ -774,17 +774,19 @@ export function PricingSection({ onCheckout, userId }: {
                 <div className="flex flex-col justify-end">
                   {proPlan === 'pro_annual' || (proPlan === 'pro_monthly' && billing === 'monthly') ? (
                     <p role="status" className="rounded-md border border-wm-green/40 bg-wm-green/10 py-2.5 text-center text-sm font-medium text-wm-green">
-                      Current plan · Pro {proPlan === 'pro_annual' ? 'Annual' : 'Monthly'}
+                      {proPlan === 'pro_annual'
+                        ? t('pricing.currentPlanProAnnual', { defaultValue: 'Current plan · Pro Annual' })
+                        : t('pricing.currentPlanProMonthly', { defaultValue: 'Current plan · Pro Monthly' })}
                     </p>
                   ) : proPlan === 'pending' && userId ? (
                     <button type="button" className={`rounded-md py-2.5 text-sm font-medium ${SECONDARY_CTA_CLASS}`}
                       onClick={() => reopenAnnualSwitchStatus(userId)}>
-                      Check status
+                      {t('pricing.checkStatus', { defaultValue: 'Check status' })}
                     </button>
                   ) : (
                     <TierCta
                       cta={proPlan === 'pro_monthly' && cta.type === 'checkout' && billing === 'annual'
-                        ? { ...cta, label: 'Switch to Annual' } : cta}
+                        ? { ...cta, label: t('pricing.switchToAnnual', { defaultValue: 'Switch to Annual' }) } : cta}
                       highlighted={!!tier.highlighted}
                       loadingProductId={loadingProductId}
                       rateLimited={rateLimited || plan === 'pending'}

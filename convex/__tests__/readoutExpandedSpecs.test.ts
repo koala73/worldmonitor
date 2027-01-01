@@ -1822,6 +1822,8 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       );
       expect(blocked.verdict).toBe(verdict);
       expect(blocked.needsAction).toBe(true);
+      expect(blocked.guardrails.find((g) => g.id === "zero_sessions_with_starts")?.triggered).toBe(verdict === "KILL");
+      expect(blocked.guardrails.find((g) => g.id === "zero_sessions_with_expected_blocks")?.triggered).toBe(verdict === "INCONCLUSIVE");
     }
 
     // 5. Auth-unavailable amber (2) & red (>=5), entitlement-timeout amber (1) & red (>=3), and Dodo checkout-failed spike

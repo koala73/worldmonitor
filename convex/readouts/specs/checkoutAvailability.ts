@@ -291,6 +291,13 @@ export function evaluateCheckoutAvailability(
       summary: `${sessions.sessions} Dodo sessions (${sessions.accounts} accounts) vs ${totalStarts} checkout-start events (${expectedBlocks} expected blocks)`,
     },
     {
+      id: "zero_sessions_with_expected_blocks",
+      label: "Checkout starts without server Dodo sessions (expected blocks present)",
+      severity: "amber",
+      triggered: noSessions && !zeroSessionsWithStarts,
+      summary: `${sessions.sessions} Dodo sessions (${sessions.accounts} accounts) vs ${totalStarts} checkout-start events (${expectedBlocks} expected blocks — cannot match per attempt)`,
+    },
+    {
       id: "auth_unavailable_elevated",
       label: "Elevated sign-in / sign-up failures (24h)",
       severity: "red",

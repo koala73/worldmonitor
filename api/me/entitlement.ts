@@ -29,12 +29,11 @@ export const config = { runtime: 'edge' };
 import { getCorsHeaders } from '../_cors.js';
 import { getEntitlements } from '../../server/_shared/entitlement-check';
 import { hasCurrentEntitlementCoverage } from '../../server/_shared/entitlement-coverage';
-import { isCallerPremium } from '../../server/_shared/premium-check';
-import { validateBearerToken } from '../../server/auth-session';
+import { lookupClerkPlan, validateBearerToken } from '../../server/auth-session';
 // @ts-expect-error — JS module, no declaration file
 import { checkRateLimit } from '../_rate-limit.js';
 
-export default async function handler(req: Request): Promise<Response> {
+export default async function handler(req: Request, ctx?: { waitUntil: (p: Promise<unknown>) => void }): Promise<Response> {
   const cors = getCorsHeaders(req);
   const commonJsonHeaders = { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' };
 
@@ -70,17 +69,36 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   const limited = await checkRateLimit(req, commonJsonHeaders, {
-    scope: 'me-entitlement', identifier: `user:${session.userId}`, limit: 60, window: '60 s',
+    scope: 'me-entitlement', identifier: `user:${session.userId}`, limit: 60, window: '60 s', ctx,
   });
   if (limited) return limited;
 
-  // Bearer is valid — delegate to the canonical two-signal check for the
-  // actual entitlement verdict (covers Clerk role AND Convex tier).
-  const premium = await isCallerPremium(req);
   const bypassCache = new URL(req.url).searchParams.get('verify') === 'annual';
-  const ent = (premium || bypassCache) && session.userId ? await getEntitlements(session.userId, { bypassCache, requireMonthlySubscriptionShape: true }) : null;
+  if (bypassCache) {
+    // Uncached Convex verification polls are bounded tighter and fail closed so
+    // a Redis outage cannot turn ?verify=annual into an unbounded Convex fan-out.
+    const verifyLimited = await checkRateLimit(req, commonJsonHeaders, {
+      scope: 'me-entitlement-verify-annual',
+      identifier: `user:${session.userId}`,
+      limit: 20,
+      window: '60 s',
+      failClosed: true,
+      ctx,
+    });
+    if (verifyLimited) return verifyLimited;
+  }
+
+  // Single entitlement read covers both access and the Monthly/Annual display hint.
+  // Only fall back to Clerk plan metadata when Convex does not already grant coverage.
+  const ent = session.userId
+    ? await getEntitlements(session.userId, { bypassCache, requireMonthlySubscriptionShape: true })
+    : null;
   const covered = hasCurrentEntitlementCoverage(ent) && ent.features?.tier >= 1;
-  const isPro = premium || covered;
+  const clerkPro = !covered && (
+    session.role === 'pro'
+    || (!!session.userId && (await lookupClerkPlan(session.userId)) === 'pro')
+  );
+  const isPro = covered || clerkPro;
   const planKey = covered && !ent.account
     && (ent.planKey === 'pro_annual' || (ent.planKey === 'pro_monthly' && (ent.monthlySubscriptionUntil ?? 0) > Date.now()))
     ? ent.planKey : undefined;

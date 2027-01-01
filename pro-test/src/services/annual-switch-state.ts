@@ -3,11 +3,47 @@ import { createTimeoutSignal } from './timeout-signal';
 
 type Plan = 'pro_monthly' | 'pro_annual';
 type Entitlement = { isPro?: unknown; planKey?: unknown };
+const PENDING_STORAGE_KEY = 'wm:pro-annual-switch-pending';
+const PENDING_TTL_MS = 5 * 60_000;
 const plans = new Map<string, Plan>();
-// Keep an unresolved switch through dialog dismissal and account changes.
-// A fresh page starts from the server's entitlement and checkout guard.
-const pending = new Set<string>();
+// Keep an unresolved switch through dialog dismissal, account changes, and
+// same-tab reloads (bounded by PENDING_TTL_MS).
+const pending = new Map<string, number>();
+let hydrated = false;
 const listeners = new Set<() => void>();
+
+function readPendingStorage(): void {
+  if (hydrated) return;
+  hydrated = true;
+  try {
+    const store = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    const raw = store?.getItem(PENDING_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    for (const [uid, exp] of Object.entries(parsed)) {
+      if (typeof exp === 'number' && Number.isFinite(exp) && exp > now) {
+        pending.set(uid, exp);
+      }
+    }
+  } catch { /* storage unavailable */ }
+}
+
+function writePendingStorage(): void {
+  try {
+    const store = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    if (!store) return;
+    const now = Date.now();
+    const active: Record<string, number> = {};
+    for (const [uid, exp] of pending) {
+      if (exp > now) active[uid] = exp;
+      else pending.delete(uid);
+    }
+    if (Object.keys(active).length === 0) store.removeItem(PENDING_STORAGE_KEY);
+    else store.setItem(PENDING_STORAGE_KEY, JSON.stringify(active));
+  } catch { /* storage unavailable */ }
+}
 
 export function subscribeAnnualSwitch(listener: () => void) {
   listeners.add(listener);
@@ -20,13 +56,21 @@ function notify() {
 
 export function annualSwitchState(userId: string | null) {
   if (!userId) return undefined;
-  return pending.has(userId) ? 'pending' : plans.get(userId);
+  readPendingStorage();
+  const exp = pending.get(userId);
+  if (exp !== undefined) {
+    if (exp > Date.now()) return 'pending';
+    pending.delete(userId);
+    writePendingStorage();
+  }
+  return plans.get(userId);
 }
 
 export function recordProPlan(userId: string, data: Entitlement): void {
+  readPendingStorage();
   if (data.isPro === true && (data.planKey === 'pro_monthly' || data.planKey === 'pro_annual')) {
     plans.set(userId, data.planKey);
-    if (data.planKey === 'pro_annual') pending.delete(userId);
+    if (data.planKey === 'pro_annual' && pending.delete(userId)) writePendingStorage();
   } else {
     plans.delete(userId);
   }
@@ -34,12 +78,26 @@ export function recordProPlan(userId: string, data: Entitlement): void {
 }
 
 export function beginAnnualSwitch(userId: string): void {
-  pending.add(userId);
+  readPendingStorage();
+  pending.set(userId, Date.now() + PENDING_TTL_MS);
+  writePendingStorage();
   notify();
 }
 
 export function endAnnualSwitch(userId: string): void {
-  pending.delete(userId);
+  readPendingStorage();
+  if (pending.delete(userId)) writePendingStorage();
+  notify();
+}
+
+export function resetAnnualSwitchStateForTest(): void {
+  plans.clear();
+  pending.clear();
+  hydrated = false;
+  try {
+    const store = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    store?.removeItem(PENDING_STORAGE_KEY);
+  } catch { /* storage unavailable */ }
   notify();
 }
 

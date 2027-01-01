@@ -120,6 +120,7 @@ export async function fetchWithProFailover(
   primaryUrl: string,
   fallbackUrl: string | undefined,
   send: (url: string) => Promise<Response>,
+  shouldRetryResponse: (resp: Response) => boolean | Promise<boolean> = (r) => isRetryableProFailoverStatus(r.status),
 ): Promise<Response> {
   let resp: Response | undefined;
   let primaryErr: unknown;
@@ -130,7 +131,7 @@ export async function fetchWithProFailover(
   }
   if (
     fallbackUrl
-    && ((resp && isRetryableProFailoverStatus(resp.status))
+    && ((resp && await shouldRetryResponse(resp))
       || (primaryErr !== undefined && !isAbortOrTimeoutError(primaryErr)))
   ) {
     return send(fallbackUrl);

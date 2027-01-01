@@ -263,7 +263,7 @@ function useClerkUser(): ClerkUserState {
 type ProEntitlementState = { isPro: boolean; isChecked: boolean };
 const ProEntitlementContext = createContext<ProEntitlementState>({ isPro: false, isChecked: false });
 
-function ProEntitlementProvider({ children, auth }: { children: ReactNode; auth: ClerkUserState }): ReactElement {
+export function ProEntitlementProvider({ children, auth }: { children: ReactNode; auth: ClerkUserState }): ReactElement {
   const { user, signedIn } = auth;
   const userId = user?.id ?? null;
   const [state, setState] = useState<ProEntitlementState>({ isPro: false, isChecked: false });
@@ -285,6 +285,8 @@ function ProEntitlementProvider({ children, auth }: { children: ReactNode; auth:
       setState({ isPro: false, isChecked: false });
       return;
     }
+    // Clear the prior signed-in user's entitlement immediately on account switch.
+    setState({ isPro: false, isChecked: false });
     let cancelled = false;
     const initialPlan = annualSwitchState(userId);
     (async () => {
@@ -357,7 +359,7 @@ function ProEntitlementProvider({ children, auth }: { children: ReactNode; auth:
   return <ProEntitlementContext.Provider value={state}>{children}</ProEntitlementContext.Provider>;
 }
 
-function useProEntitlement(): ProEntitlementState {
+export function useProEntitlement(): ProEntitlementState {
   return useContext(ProEntitlementContext);
 }
 
@@ -1294,13 +1296,20 @@ export default function App() {
 
   // Shared reviews are display-only, even if a URL also contains a checkout intent.
   if (new URLSearchParams(window.location.search).has('review')) {
-    return (
-      <Suspense fallback={<main aria-busy="true" className="p-12 text-center">{t('pricing.opening')}</main>}>
-        <CheckoutReview onCheckout={beginCheckout} />
-      </Suspense>
-    );
+    return <ReviewPage onCheckout={beginCheckout} />;
   }
   return <MarketingPage onCheckout={beginCheckout} />;
+}
+
+function ReviewPage({ onCheckout }: { onCheckout: (productId: string, review?: string, switchUserId?: string) => void }) {
+  const auth = useClerkUser();
+  return (
+    <ProEntitlementProvider auth={auth}>
+      <Suspense fallback={<main aria-busy="true" className="p-12 text-center">{t('pricing.opening')}</main>}>
+        <CheckoutReview onCheckout={onCheckout} userId={auth.user?.id} />
+      </Suspense>
+    </ProEntitlementProvider>
+  );
 }
 
 function MarketingPage({ onCheckout }: { onCheckout: (productId: string, review?: string, switchUserId?: string) => void }) {
