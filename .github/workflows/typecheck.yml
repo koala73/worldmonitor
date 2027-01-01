@@ -53,13 +53,23 @@ jobs:
         uses: ./.github/actions/install-root-deps
       - if: steps.diff.outputs.code == 'true'
         uses: ./.github/actions/install-pro-deps
+      - name: Restore TypeScript incremental build info (read-only on PRs)
+        id: tsbuildinfo
+        if: steps.diff.outputs.code == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: node_modules/.cache/*tsbuildinfo
+          key: tsbuildinfo-v1-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json', 'tsconfig*.json', 'e2e/tsconfig.json', 'convex/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: |
+            tsbuildinfo-v1-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json', 'tsconfig*.json', 'e2e/tsconfig.json', 'convex/tsconfig.json') }}-
       - name: Run typechecks
         if: steps.diff.outputs.code == 'true'
         # Run the TypeScript projects in parallel with bounded concurrency
         # (matching the 4 physical Cobalt 100 cores on ubuntu-24.04-arm, same pattern as
         # lint-code.yml). Covers src/, Web Workers, api/server (+ Convex string-call &
         # Sentry probe-filter drift checks), contract tests, e2e/, convex/
-        # (direct tsc, no npx startup cost), and pro-test/. All checks run to
+        # (direct tsc, no npx startup cost), dom-tests (moved off the serial
+        # dom-tests job critical path), and pro-test/. All checks run to
         # completion so one push reports every failure.
         run: >-
           node scripts/run-parallel-checks.mjs --concurrency=4
@@ -69,4 +79,11 @@ jobs:
           typecheck:contract-tests
           typecheck:e2e
           typecheck:convex
+          typecheck:dom-tests
           typecheck:pro
+      - name: Save TypeScript incremental build info (main only)
+        if: steps.diff.outputs.code == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tsbuildinfo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: node_modules/.cache/*tsbuildinfo
+          key: tsbuildinfo-v1-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json', 'tsconfig*.json', 'e2e/tsconfig.json', 'convex/tsconfig.json') }}-${{ github.sha }}
