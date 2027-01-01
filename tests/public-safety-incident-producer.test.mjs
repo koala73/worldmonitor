@@ -1070,6 +1070,8 @@ test('French contracted articles resolve Le/Les communes without summary destina
     ['sables', 'Tempête : la digue submergée aux Sables-d’Olonne', "Les Sables-d'Olonne", '85194'],
     ['port-lehavre', 'Incendie dans un entrepôt au port du Havre', 'Le Havre', '76351'],
     ['lepalais-qualified', 'Incendie dans un immeuble au Palais (Morbihan)', 'Le Palais', '56152'],
+    ['lechatelet-qualified', 'Incendie dans un immeuble au Châtelet (Cher)', 'Le Châtelet', '18059'],
+    ['lecaire-qualified', 'Incendie dans un immeuble au Caire (Alpes-de-Haute-Provence)', 'Le Caire', '04037'],
   ]) {
     const { store } = await produceIncidents(reader([withSnippet(id, title)]), now);
     assert.equal(store.incidents.length, 1, title);
@@ -1078,12 +1080,20 @@ test('French contracted articles resolve Le/Les communes without summary destina
   }
 
   // Generic capitalized landmark nouns after au/aux must not pin to homonymous tiny villages without a department qualifier.
-  for (const [id, title] of [
+  for (const [id, title, summary] of [
     ['halles', 'Incendie dans un immeuble aux Halles ce matin'],
     ['palais', 'Incendie dans un immeuble au Palais ce matin'],
     ['parc', 'Incendie dans un immeuble au Parc ce matin'],
+    ['chatelet', 'Incendie dans un immeuble au Châtelet ce matin'],
+    ['pompidou', 'Incendie dans un immeuble au Pompidou ce matin'],
+    ['ternes', 'Incendie dans un immeuble aux Ternes ce matin'],
+    // Foreign places whose French names match a small commune.
+    ['caire', 'Incendie dans un immeuble au Caire : trois blessés'],
+    ['vermont', 'Incendie dans un immeuble au Vermont : trois blessés'],
+    // Explicit foreign context in the summary vetoes the headline commune.
+    ['belgique', 'Incendie dans un entrepôt au Mans', 'La scène se passe en Belgique.'],
   ]) {
-    const { store } = await produceIncidents(reader([withSnippet(id, title)]), now);
+    const { store } = await produceIncidents(reader([withSnippet(id, title, summary)]), now);
     assert.equal(store.incidents.length, 1, title);
     assert.equal(store.incidents[0].location.precision, 'unknown', title);
   }
@@ -1092,6 +1102,13 @@ test('French contracted articles resolve Le/Les communes without summary destina
   const hallesParis = await produceIncidents(reader([withSnippet('halles-paris', 'Incendie dans un immeuble aux Halles à Paris')]), now);
   assert.equal(hallesParis.store.incidents.length, 1);
   assert.equal(hallesParis.store.incidents[0].location.label, 'Paris');
+
+  // A street address redacted from the summary stays flagged on a headline commune.
+  const redactedSummary = await produceIncidents(reader([withSnippet(
+    'redacted-summary', 'Incendie dans un entrepôt au Mans', 'Les faits au 12 rue de la Paix.',
+  )]), now);
+  assert.equal(redactedSummary.store.incidents[0].location.label, 'Le Mans');
+  assert.equal(redactedSummary.store.incidents[0].location.redactedPersonalAddress, true);
 
   // Summary-only city still resolves when the headline names no locality.
   const summaryOnly = await produceIncidents(reader([withSnippet(
@@ -1119,6 +1136,8 @@ test('French contracted articles resolve Le/Les communes without summary destina
     ['at-residence-leading', 'À son domicile, un homme résidant à Granville poignardé', '', 'Granville', '50218'],
     ['at-residence-summary', 'Un homme domicilié à Granville poignardé', 'Il a été attaqué à son domicile.', 'Granville', '50218'],
     ['at-residence-after-suspect', 'Un homme domicilié à Granville poignardé', 'Le suspect a pris la fuite. La victime a été attaquée à son domicile.', 'Granville', '50218'],
+    ['at-residence-apartment', 'Une femme domiciliée à Granville poignardée dans son appartement', '', 'Granville', '50218'],
+    ['at-residence-chez-elle', 'Une femme domiciliée à Granville poignardée chez elle', '', 'Granville', '50218'],
     ['fire-origin-granville', 'Un incendie né à Granville ravage un immeuble', '', 'Granville', '50218'],
     ['fire-origin-aux-granville', 'Un incendie est né à Granville et ravage un immeuble', '', 'Granville', '50218'],
     ['fire-origin-adj-granville', 'Un incendie criminel né à Granville ravage un immeuble', '', 'Granville', '50218'],
@@ -1138,6 +1157,9 @@ test('French contracted articles resolve Le/Les communes without summary destina
     ['birthplace-age-granville', 'Un homme de 40 ans né à Granville blessé par balle', 'La fusillade a eu lieu à Paris.'],
     ['qui-reside', 'Un homme qui réside à Samatan évacué après un incendie dans un immeuble', 'L’incendie s’est déclaré à Paris.'],
     ['demeurant', 'Un retraité demeurant à Samatan blessé par balle', 'La fusillade a eu lieu à Paris.'],
+    ['habitant', 'Une femme habitant à Granville blessée par balle', 'La fusillade a eu lieu à Paris.'],
+    ['qui-vit', 'Une femme qui vit à Granville blessée par balle', 'La fusillade a eu lieu à Paris.'],
+    ['ternes-paris', 'Incendie dans un immeuble aux Ternes', 'Le feu a pris à Paris.'],
   ]) {
     const { store } = await produceIncidents(reader([withSnippet(id, title, summary)]), now);
     assert.equal(store.incidents.length, 1, title);

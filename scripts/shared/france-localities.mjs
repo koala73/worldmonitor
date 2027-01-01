@@ -3,16 +3,16 @@ import centroids from '../data/country-centroids.json' with { type: 'json' };
 import departments from './france-communes.json' with { type: 'json' };
 
 const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
-// These French names also denote prominent foreign cities. Require evidence
+// These French names also denote prominent foreign places. Require evidence
 // of the French department even if there is just one domestic match.
 const internationalNames = new Set([
-  'brest', 'cologne', 'durban', 'fribourg', 'joinville', 'lagos', 'laval', 'montreal',
+  'brest', 'cologne', 'durban', 'fribourg', 'joinville', 'lagos', 'laval', 'le caire', 'le vermont', 'montreal',
   'pointe-noire', 'sion', 'surat', 'trois-rivieres', 'valence', 'venise', 'vienne',
 ]);
 // Capitalized venue nouns whose bare "au/aux <Noun>" usually refers to a landmark
 // (e.g. Châtelet–Les Halles, Palais de justice) rather than a small homonymous commune.
 const genericContractedNames = new Set([
-  'le bourg', 'le mont', 'le palais', 'le parc', 'le roc', 'les halles',
+  'le bourg', 'le chatelet', 'le mont', 'le palais', 'le parc', 'le pompidou', 'le roc', 'les halles', 'les ternes',
 ]);
 const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
 const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
@@ -72,7 +72,7 @@ function mentionsIncidentAtOwnHome(segment, scanMultipleClauses = false) {
     } else if (OTHER_PERSON_HOME_PREFIX.test(beforeHit)) {
       suspectActive = true;
     }
-    if (hit && !suspectActive && !OTHER_PERSON_HOME_PREFIX.test(beforeHit)) return true;
+    if (hit && !suspectActive) return true;
     if (hit && OTHER_PERSON_HOME_PREFIX.test(clause.slice(hit.index))) suspectActive = true;
   }
   return false;
