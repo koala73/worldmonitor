@@ -389,8 +389,8 @@ For a new contribution using the fork setup above, publish the branch with
 
 ### Read PR state once per phase
 
-Use `agent:pr-snapshot` as the authoritative PR read surface. It records head and
-base OIDs, mergeability, checks, actionable threads, worktree ownership, and remote
+Use `agent:pr-snapshot` for head and base OIDs, mergeability, checks,
+current actionable threads, worktree ownership, and remote
 alignment. Preflight performs the live `task-start` refresh. Pass `--pr` when HEAD
 cannot identify the PR.
 
@@ -411,6 +411,25 @@ with `--phase final`. Forced refresh is valid only at `task-start`, `pre-push`, 
 finding fixed or stale. Empty actionable threads do not establish formal approval.
 Green checks and mergeability do not prove deployment, production acceptance, or
 issue closure.
+
+### Verify review threads before handoff
+
+The snapshot excludes outdated threads, keeps only the latest comment per
+thread, and omits PR conversation comments. An empty actionable list cannot
+prove zero unresolved threads. Read the full discussion from GitHub GraphQL.
+
+1. On `repository.pullRequest`, record `headRefOid` and read `comments`,
+   `reviews`, and `reviewThreads` as separate paginated connections. Include
+   the comment and review bodies and each thread's `id`, `isResolved`, and
+   `isOutdated`. Keep outdated threads in the unresolved count.
+2. For each thread, use `node(id: $id)` with a `PullRequestReviewThread`
+   fragment to read `comments(first: 100, after: $cursor)`, including each
+   reply's body and URL. For every connection, start with a null cursor
+   and pass its own
+   `pageInfo.endCursor` as `after` until `hasNextPage` is false.
+3. After handling feedback, repeat the read and count every thread with
+   `isResolved: false`. Restart verification if the head changed. If any page
+   is missing or incomplete, report the blocker before claiming readiness.
 
 ### Stacked PRs
 
