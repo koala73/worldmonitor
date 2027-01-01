@@ -943,7 +943,10 @@ function openClerkSurface(
       return notice;
     };
     const showLoading = () => {
-      if (loading || failure || readyOrDismissed()) return;
+      if (failure || readyOrDismissed()) return;
+      // A reload guard can expire between the loading notice and a script error.
+      if (loading && (loading.querySelector('button') || !hostedAvailable || !canLeave())) return;
+      loading?.remove();
       showRecovery(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`, true);
     };
     window.addEventListener('error', onScriptError, { capture: true, signal });

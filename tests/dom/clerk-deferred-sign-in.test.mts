@@ -176,7 +176,7 @@ describe('Sign In clicked before Clerk loads', () => {
     expect(document.body.getAttribute('translate')).toBeNull();
   });
 
-  it.each(['delay', 'script', 'late form', 'blocked', 'rejected'])(
+  it.each(['delay', 'script', 'guard expires', 'late form', 'blocked', 'rejected'])(
     'offers early hosted recovery without ending the form check (%s)', async state => {
       const original = location.href;
       history.replaceState(null, '', '/dashboard?private=1');
@@ -184,7 +184,7 @@ describe('Sign In clicked before Clerk loads', () => {
       fake.openSignIn.mockImplementation(() => {});
       const clerk = await import('@/services/clerk');
       await clerk.initClerk();
-      let safe = true;
+      let safe = state !== 'guard expires';
       const unregister = clerk.registerDashboardReloadGuard(() => safe);
       const failure = vi.fn();
       window.addEventListener('wm:auth-unavailable', failure);
@@ -192,13 +192,20 @@ describe('Sign In clicked before Clerk loads', () => {
       try {
         await clerk.openSignIn();
         const button = () => document.querySelector<HTMLButtonElement>('.toast-notification-action');
-        if (state === 'script') {
+        if (state === 'guard expires') {
+          await vi.advanceTimersByTimeAsync(10_000);
+          expect(document.querySelector('.toast-notification')?.textContent).toContain('still loading');
+          expect(button()).toBeNull();
+          safe = true;
+        }
+        if (state === 'script' || state === 'guard expires') {
           const script = document.createElement('script');
           script.src = 'https://clerk.example.test/npm/@clerk/ui@1.42.4/dist/ui-common.js';
           document.head.append(script);
           script.dispatchEvent(new Event('error'));
           script.remove();
           await vi.advanceTimersByTimeAsync(500);
+          expect(document.querySelectorAll('.toast-notification')).toHaveLength(1);
         } else {
           await vi.advanceTimersByTimeAsync(9_999);
           expect(button()).toBeNull();
