@@ -1086,7 +1086,7 @@ export class SearchManager implements AppModule {
       this.ctx.searchModal.registerSource('techevent', this.ctx.latestTechEvents.map((e) => ({
         id: e.id,
         title: e.title,
-        subtitle: `${e.location} • ${new Date(e.startDate).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' })}`,
+        subtitle: `${e.location} • ${new Date(e.startDate).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`,
         data: e,
       })), sourceOptions);
     }

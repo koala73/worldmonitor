@@ -788,6 +788,30 @@
           "http://localhost:27894/callback"
         ]
       }
+    },
+    "https://automatio.ai/api/integrations/mcp/oauth/client-metadata": {
+      "fetched_at": "2027-01-01T07:59:01.000Z",
+      "content_type": "application/json",
+      "cache_control": "public, max-age=3600",
+      "body": {
+        "client_id": "https://automatio.ai/api/integrations/mcp/oauth/client-metadata",
+        "client_name": "Automatio",
+        "client_uri": "https://automatio.ai",
+        "logo_uri": "https://automatio.ai/icons/icon_192x192.png",
+        "policy_uri": "https://automatio.ai/privacy",
+        "tos_uri": "https://automatio.ai/terms-of-service",
+        "redirect_uris": [
+          "https://automatio.ai/api/integrations/mcp/oauth/callback/client-metadata"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
     }
   }
 }

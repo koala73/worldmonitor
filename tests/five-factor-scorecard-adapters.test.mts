@@ -231,7 +231,8 @@ describe('five-factor source adapters', () => {
       },
     } as never;
 
-    const evidence = adaptCountryEvidence('US', sources);
+    // Pin the as-of year: the 2023/24 fixture passes the 3-year age limit only until 2026.
+    const evidence = adaptCountryEvidence('US', sources, 2026);
     const balance = evidence.inputs['food.productionBalance'];
     assert.equal(balance.availability, 'available');
     if (balance.availability !== 'available') return;

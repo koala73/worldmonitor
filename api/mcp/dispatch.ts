@@ -71,6 +71,17 @@ import { isPhysicalDivergenceContractError as isMcpStoredContractError } from '.
 // ---------------------------------------------------------------------------
 // Tool execution (cache tools — no _execute)
 // ---------------------------------------------------------------------------
+const DISPLACEMENT_SUMMARY_PREFIX = 'displacement:summary:v1:';
+
+// The UNHCR seeder writes one key per UTC year and runs daily, so from 00:00
+// UTC on Jan 1 until its first tick only last year's key exists (#13237). The
+// year is taken per call, not from the registry's module-load key, so an
+// isolate that started in December still reads the new year's key.
+async function readDisplacementSummary(read: (key: string) => Promise<unknown>): Promise<unknown> {
+  const year = new Date().getUTCFullYear();
+  return (await read(`${DISPLACEMENT_SUMMARY_PREFIX}${year}`)) ?? read(`${DISPLACEMENT_SUMMARY_PREFIX}${year - 1}`);
+}
+
 type CacheToolValue = {
   conflict_source?: ConflictSourceObservation;
   cached_at: string | null;
@@ -164,6 +175,7 @@ async function executeCacheTool(
   const reads = cacheKeys.map((key) => {
     const needsEnvelope = panel !== undefined || movementMode || key === ECONOMIC_CALENDAR_KEY;
     const read = needsEnvelope ? readRawJsonFromUpstash : readJsonFromUpstash;
+    if (key.startsWith(DISPLACEMENT_SUMMARY_PREFIX)) return settleRead(readDisplacementSummary(yearKey => read(yearKey, 3_000, !isAppOwnedRedisKey(yearKey))));
     return settleRead(read(key, 3_000, !isAppOwnedRedisKey(key)));
   });
   const selectedChecks = displacementView ? tool._freshnessChecks.filter(check => viewOfKey(check.key) === selectedView) : tool._freshnessChecks;

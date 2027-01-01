@@ -21,12 +21,12 @@
   },
   "overrides": {
     "archiver-utils@5": {
-      "glob": "14.0.7"
+      "glob": "15.0.21"
     },
-    "glob@13": "14.0.7",
+    "glob@13": "15.0.21",
     "minimatch@9": "^11.0.25",
     "minimatch@10": "^11.0.25",
-    "minimatch@11": "^11.0.25",
+    "minimatch@11": "^11.0.33",
     "semver@7": "^7.8.6",
     "tar@7": "8.2.2",
     "zapier-platform-core@19.2.1": {

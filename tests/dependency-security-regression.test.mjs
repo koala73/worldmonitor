@@ -83,6 +83,12 @@ function pnpmLockVersions(path, name) {
 }
 
 const patchedLocks = [
+  ['ws', '8.23.4', npmLockVersions, '../package-lock.json'],
+  ['ws', '8.23.4', npmLockVersions, '../scripts/package-lock.json'],
+  ['ws', '8.23.4', npmLockVersions, '../pro-test/package-lock.json'],
+  ['ws', '8.23.4', npmLockVersions, '../docker/runtime-package-lock.json'],
+  ['ws', '8.23.4', npmLockVersions, '../workers/api-cors-preflight/package-lock.json'],
+  ['ws', '8.23.4', npmLockVersions, '../workers/railway-reconcile-control/package-lock.json'],
   ['dompurify', '3.5.0', npmLockVersions, '../package-lock.json'],
   ['fast-xml-parser', '5.12.0', npmLockVersions, '../package-lock.json'],
   ['fast-xml-parser', '5.12.0', npmLockVersions, '../scripts/package-lock.json'],
@@ -104,8 +110,6 @@ const patchedLocks = [
   ['serialize-javascript', '7.0.5', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['fast-uri', '3.1.9', npmLockVersions, '../package-lock.json'],
   ['fast-uri', '3.1.9', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
-  ['undici', '7.30.1', npmLockVersions, '../workers/api-cors-preflight/package-lock.json'],
-  ['undici', '7.30.1', npmLockVersions, '../workers/railway-reconcile-control/package-lock.json'],
   // GHSA-f27v-pv5m-c5g6 (CVE-2026-93750): `Vary: *` responses reused across requests.
   ['http-cache-semantics', '4.3.0', npmLockVersions, '../blog-site/package-lock.json'],
 ];
@@ -121,14 +125,21 @@ for (const [name, patched, versionsOf, path] of patchedLocks) {
 // Advisories that span more than one major line, where a single floor cannot
 // express the fix (cross-spawn 6.0.7 and 7.1.0 are both patched releases).
 const vulnerableRanges = [
+  // GHSA-fgj4-8x8v-fqhm: cross-origin redirects must use the destination TLS name.
+  ...['..', '../scripts', '../blog-site', '../workers/api-cors-preflight', '../workers/railway-reconcile-control']
+    .map(dir => ['undici', '<7.30.4 || >=8 <8.14.1', npmLockVersions, `${dir}/package-lock.json`]),
   // GHSA-ghv9-86vm-4v8m and GHSA-w3gc-668g-rf8f: Windows batch-file command injection.
   ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../package-lock.json'],
   ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../pro-test/package-lock.json'],
   ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
-  // GHSA-qxr8-q827-836c: unbounded brace expansion in `ignore` patterns.
-  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../package-lock.json'],
-  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../pro-test/package-lock.json'],
-  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  // GHSA-w4g8-mp59-hhc3 covers the earlier glob advisory ranges too.
+  ['glob', '>=9.2.0 <15.0.14', npmLockVersions, '../package-lock.json'],
+  ['glob', '>=9.2.0 <15.0.14', npmLockVersions, '../pro-test/package-lock.json'],
+  ['glob', '>=9.2.0 <15.0.14', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  // GHSA-2xrw-5p2q-h55j has separate fixes for gray-matter and the app.
+  ['js-yaml', '>=3 <3.15.3 || >=4 <4.3.3', npmLockVersions, '../blog-site/package-lock.json'],
+  ['js-yaml', '>=3 <3.15.3 || >=4 <4.3.3', npmLockVersions, '../package-lock.json'],
+  ['js-yaml', '>=3 <3.15.3 || >=4 <4.3.3', npmLockVersions, '../consumer-prices-core/package-lock.json'],
   // GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4: minimatch quadratic compile time and escape() mismatch.
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../package-lock.json'],
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../pro-test/package-lock.json'],
