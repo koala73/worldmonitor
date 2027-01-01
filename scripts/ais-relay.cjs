@@ -10955,11 +10955,34 @@ async function seedDodoPrices() {
   }
 }
 
+// DELETE /api/product-catalog purges the data key after a price change but leaves
+// seed-meta:product-catalog fresh, and both the boot guard and the 6-hour interval
+// key on that meta. Without this watch the key stayed missing for up to six hours
+// and /api/seed-contract-probe answered 503 throughout. The check is one Redis GET;
+// Dodo is called only when the key is absent and Redis answered cleanly.
+const DODO_CATALOG_PRESENCE_CHECK_MS = 10 * 60 * 1000;
+
+async function reseedDodoPricesIfMissing() {
+  if (!UPSTASH_ENABLED || !DODO_PRICE_API_KEY) return;
+  let readFailed = false;
+  const current = await upstashGet(DODO_PRICE_REDIS_KEY, () => { readFailed = true; });
+  if (readFailed || current != null) return;
+  console.log(`[DodoPrices] ${DODO_PRICE_REDIS_KEY} is missing (purged or expired); reseeding now`);
+  await seedDodoPrices();
+}
+
+function startDodoCatalogPresenceWatch() {
+  setInterval(() => {
+    reseedDodoPricesIfMissing().catch((e) => console.warn('[DodoPrices] Presence check error:', e?.message || e));
+  }, DODO_CATALOG_PRESENCE_CHECK_MS).unref?.();
+}
+
 function startDodoPriceSeedLoop() {
   if (!UPSTASH_ENABLED) { console.log('[DodoPrices] Disabled (no Upstash Redis)'); return; }
   if (!DODO_PRICE_API_KEY) { console.log('[DodoPrices] Disabled (no DODO_API_KEY)'); return; }
   console.log(`[DodoPrices] Seed loop starting (interval ${DODO_PRICE_SEED_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('DodoPrices', 'seed-meta:product-catalog', DODO_PRICE_SEED_INTERVAL_MS, seedDodoPrices, (e) => console.warn('[DodoPrices] Initial seed error:', e?.message || e), (e) => console.warn('[DodoPrices] Seed error:', e?.message || e));
+  startDodoCatalogPresenceWatch();
 }
 
 
