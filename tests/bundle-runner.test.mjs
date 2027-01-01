@@ -2111,8 +2111,8 @@ test('a deferral is recorded for the next stall, after this tick classifies the 
   const set = redis.pipelines.flat().find((command) => command[0] === 'SET' && command[1] === sectionDeferralKey('test', 'VICTIM'));
   assert.ok(set, `expected SET ${sectionDeferralKey('test', 'VICTIM')}; pipelines=${JSON.stringify(redis.pipelines)}`);
   assert.ok(Number.isFinite(JSON.parse(set[2]).at));
-  // 1h interval: the 1-day floor applies.
-  assert.deepEqual(set.slice(3), ['EX', 24 * 60 * 60]);
+  // 1h interval: the 2-day floor applies.
+  assert.deepEqual(set.slice(3), ['EX', 2 * 24 * 60 * 60]);
 });
 
 test('a failure record older than the last good fetch does not excuse a stall', async () => {
