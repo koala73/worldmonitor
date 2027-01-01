@@ -466,7 +466,7 @@ test('US local media corroborates same-city multi-outlet reports without merging
   ]);
   assert.equal(distinctRoadTypes.length, 2);
 
-  // Numbered highway aliases ("Highway 101" vs "US 101") and update phrases ("new shooting details") corroborate.
+  // Generic highway alias ("Highway 101" vs "US 101") corroborates, while distinct route systems ("US 27" vs "SR 27") stay separate.
   const highwayAlias = await produceFor([
     makeRow('ha1', 'kgw.com', 'www.kgw.com', 'Fatal crash on Highway 101 in Newport', now - 60 * min),
     makeRow('ha2', 'kptv.com', 'www.kptv.com', 'One dead after crash on US 101 in Newport', now - 30 * min),
@@ -474,12 +474,26 @@ test('US local media corroborates same-city multi-outlet reports without merging
   assert.equal(highwayAlias.length, 1);
   assert.equal(highwayAlias[0].confidence, 'corroborated');
 
+  const distinctRouteSystems = await produceFor([
+    makeRow('drs1', 'abc15.com', 'www.abc15.com', 'Fatal crash on US 27 in Phoenix', now - 60 * min),
+    makeRow('drs2', '12news.com', 'www.12news.com', 'One dead after crash on SR 27 in Phoenix', now - 30 * min),
+  ], liveUnknown);
+  assert.equal(distinctRouteSystems.length, 2);
+
+  // Update phrases ("new shooting details") corroborate without splitting, while numbered updates ("Second fatal shooting details") keep marker 2.
   const newDetails = await produceFor([
     makeRow('nd1', 'abc15.com', 'www.abc15.com', 'Police release details after fatal shooting in Phoenix', now - 60 * min),
     makeRow('nd2', '12news.com', 'www.12news.com', 'Police release new shooting details after deadly incident in Phoenix', now - 30 * min),
   ]);
   assert.equal(newDetails.length, 1);
   assert.equal(newDetails[0].confidence, 'corroborated');
+
+  const secondShootingDetails = await produceFor([
+    makeRow('ssd1', 'abc15.com', 'www.abc15.com', 'Second fatal shooting reported in Phoenix', now - 60 * min),
+    makeRow('ssd2', '12news.com', 'www.12news.com', 'Second fatal shooting details released in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(secondShootingDetails.length, 1);
+  assert.equal(secondShootingDetails[0].confidence, 'corroborated');
 
   const interveningGeneric = await produceFor([
     makeRow('ig1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Central Mall in Phoenix', now - 90 * min),

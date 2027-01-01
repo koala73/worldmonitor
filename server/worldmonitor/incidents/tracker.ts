@@ -440,15 +440,18 @@ const US_STREET_CANONICAL: Readonly<Record<string, string>> = {
   interstate: 'interstate',
 };
 
-const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b(?!\s+(?:victim|suspect|person|man|woman|teen|child|boy|girl|driver|passenger|officer|deputy|patient|arrest|death|fatality|body|details?|info|information|updates?|video|footage|photos?|images?|reports?|findings?|evidence|leads?|charges?|timeline|statement|release)\b)/;
+const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b(?!\s+(?:victim|suspect|person|man|woman|teen|child|boy|girl|driver|passenger|officer|deputy|patient|arrest|death|fatality|body)\b)/g;
+const US_NEW_INFO_RE = /^new\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder)\s+(?:details?|info|information|updates?|video|footage|photos?|images?|reports?|findings?|evidence|leads?|charges?|timeline|statement|release)\b/;
 
 function usSeparateEventMarker(text: string): string {
-  const m = text.match(US_SEPARATE_EVENT_RE)?.[1];
-  if (!m) return '';
-  if (m === 'second' || m === '2nd') return '2';
-  if (m === 'third' || m === '3rd') return '3';
-  if (m === 'fourth' || m === '4th') return '4';
-  return 'other';
+  for (const m of text.matchAll(US_SEPARATE_EVENT_RE)) {
+    if (m[1] === 'new' && US_NEW_INFO_RE.test(text.slice(m.index))) continue;
+    if (m[1] === 'second' || m[1] === '2nd') return '2';
+    if (m[1] === 'third' || m[1] === '3rd') return '3';
+    if (m[1] === 'fourth' || m[1] === '4th') return '4';
+    return 'other';
+  }
+  return '';
 }
 
 const US_CORRIDOR_RE = /\b(?:(?:interstate|i)[- ]?(\d+)|loop\s+(\d+)|(?:highway|hwy)\s+(\d+)|(?:state\s+route|sr)[- ]?(\d+)|us[- ]?(\d+)|route\s+(\d+))\b/g;
@@ -466,14 +469,25 @@ interface UsNamedSiteSet {
   readonly corridors: Set<string>;
 }
 
+function usCorridorsMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  // Generic "Highway N" / "Route N" (hwyN) can alias an explicit "US N" (usN) or "SR N" (srN),
+  // while explicit "US N" and "SR N" remain distinct route systems.
+  const ma = a.match(/^(hwy|us|sr)(\d+)$/);
+  const mb = b.match(/^(hwy|us|sr)(\d+)$/);
+  return Boolean(ma && mb && ma[2] === mb[2] && (ma[1] === 'hwy' || mb[1] === 'hwy'));
+}
+
 function usSitesConflict(a: UsNamedSiteSet, b: UsNamedSiteSet): boolean {
   if (a.venues.size > 0 && b.venues.size > 0 && ![...a.venues].some(v => b.venues.has(v))) return true;
-  if (a.corridors.size > 0 && b.corridors.size > 0 && ![...a.corridors].some(c => b.corridors.has(c))) return true;
+  if (a.corridors.size > 0 && b.corridors.size > 0 &&
+      ![...a.corridors].some(c1 => [...b.corridors].some(c2 => usCorridorsMatch(c1, c2)))) return true;
   return false;
 }
 
 function usSitesShare(a: UsNamedSiteSet, b: UsNamedSiteSet): boolean {
-  return [...a.venues].some(v => b.venues.has(v)) || [...a.corridors].some(c => b.corridors.has(c));
+  return [...a.venues].some(v => b.venues.has(v)) ||
+    [...a.corridors].some(c1 => [...b.corridors].some(c2 => usCorridorsMatch(c1, c2)));
 }
 
 function usNamedSites(text: string, location: IncidentLocation): UsNamedSiteSet {
@@ -483,11 +497,10 @@ function usNamedSites(text: string, location: IncidentLocation): UsNamedSiteSet 
   for (const match of text.matchAll(US_CORRIDOR_RE)) {
     if (match[1]) corridors.add(`i${match[1]}`);
     else if (match[2]) corridors.add(`loop${match[2]}`);
-    else {
-      // Unify numbered highway aliases ("Highway 101", "US 101", "SR 101", "Route 101").
-      const routeNum = match[3] ?? match[4] ?? match[5] ?? match[6];
-      if (routeNum) corridors.add(`hwy${routeNum}`);
-    }
+    else if (match[3]) corridors.add(`hwy${match[3]}`);
+    else if (match[4]) corridors.add(`sr${match[4]}`);
+    else if (match[5]) corridors.add(`us${match[5]}`);
+    else if (match[6]) corridors.add(`hwy${match[6]}`);
   }
   const withoutCorridors = text.replace(US_CORRIDOR_RE, ' ');
   for (const match of withoutCorridors.matchAll(US_SITE_PREP_RE)) {
