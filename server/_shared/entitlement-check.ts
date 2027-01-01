@@ -673,10 +673,13 @@ function acceptCachedEntitlementRow(
   // `travelRiskAssessment` existed would otherwise admit the account at the
   // MCP pre-check and then deny the tool as a missing plan feature.
   const hasRequestedTravelShape = !options.requireTravelRiskShape || hasTravelRiskShape(ent);
+  const hasRequestedMonthlyShape = !options.requireMonthlySubscriptionShape
+    || ent.planKey !== 'pro_monthly'
+    || Boolean(ent.account)
+    || typeof ent.monthlySubscriptionUntil === 'number';
+  if (!hasRequestedMonthlyShape) return null;
   if (hasCurrentEmbedAccessShape && hasRequestedTravelShape && entitlementMarkerTtlSeconds(ent) !== null) return ent;
   if (!ent.features) return null;
-  if (options.requireMonthlySubscriptionShape && ent.planKey === 'pro_monthly'
-    && !ent.account && typeof ent.monthlySubscriptionUntil !== 'number') return null;
   // Only use cached data if it hasn't expired AND has the current post-U10 shape.
   const legacySharedBudgetShape = ent.features.apiAccess === true
     && typeof ent.features.planLimits?.mcpCallsPerDay === 'number';

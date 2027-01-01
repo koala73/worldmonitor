@@ -1607,4 +1607,17 @@ describe("getEntitlements bypassCache", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  test("requireMonthlySubscriptionShape rejects legacy pro_monthly billing-marker rows without monthlySubscriptionUntil", () => {
+    const accept = (getEntitlements as typeof getEntitlements & {
+      acceptCachedRow?: (cached: unknown, options?: { requireMonthlySubscriptionShape?: boolean }) => unknown;
+    }).acceptCachedRow!;
+    const legacyMarker = {
+      ...makeEntitlements(1, "pro_monthly"),
+      billingStatus: "renewal_verification_failed",
+    };
+    expect(accept(legacyMarker, { requireMonthlySubscriptionShape: true })).toBeNull();
+    expect(accept({ ...legacyMarker, monthlySubscriptionUntil: 0 }, { requireMonthlySubscriptionShape: true })).not.toBeNull();
+    expect(accept({ ...legacyMarker, monthlySubscriptionUntil: Date.now() + 60_000 }, { requireMonthlySubscriptionShape: true })).not.toBeNull();
+  });
 });

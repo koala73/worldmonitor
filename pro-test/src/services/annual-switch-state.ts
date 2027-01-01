@@ -9,8 +9,33 @@ const plans = new Map<string, Plan>();
 // Keep an unresolved switch through dialog dismissal, account changes, and
 // same-tab reloads (bounded by PENDING_TTL_MS).
 const pending = new Map<string, number>();
+const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let hydrated = false;
 const listeners = new Set<() => void>();
+
+function clearPendingTimer(userId: string): void {
+  const existing = pendingTimers.get(userId);
+  if (existing !== undefined) {
+    clearTimeout(existing);
+    pendingTimers.delete(userId);
+  }
+}
+
+function schedulePendingExpiry(userId: string, exp: number): void {
+  clearPendingTimer(userId);
+  const delay = Math.max(0, exp - Date.now());
+  const timer = setTimeout(() => {
+    pendingTimers.delete(userId);
+    const current = pending.get(userId);
+    if (current !== undefined && current <= Date.now()) {
+      pending.delete(userId);
+      writePendingStorage();
+      notify();
+    }
+  }, delay);
+  (timer as unknown as { unref?: () => void }).unref?.();
+  pendingTimers.set(userId, timer);
+}
 
 function readPendingStorage(): void {
   if (hydrated) return;
@@ -25,6 +50,7 @@ function readPendingStorage(): void {
     for (const [uid, exp] of Object.entries(parsed)) {
       if (typeof exp === 'number' && Number.isFinite(exp) && exp > now) {
         pending.set(uid, exp);
+        schedulePendingExpiry(uid, exp);
       }
     }
   } catch { /* storage unavailable */ }
@@ -60,6 +86,7 @@ export function annualSwitchState(userId: string | null) {
   const exp = pending.get(userId);
   if (exp !== undefined) {
     if (exp > Date.now()) return 'pending';
+    clearPendingTimer(userId);
     pending.delete(userId);
     writePendingStorage();
   }
@@ -70,7 +97,10 @@ export function recordProPlan(userId: string, data: Entitlement): void {
   readPendingStorage();
   if (data.isPro === true && (data.planKey === 'pro_monthly' || data.planKey === 'pro_annual')) {
     plans.set(userId, data.planKey);
-    if (data.planKey === 'pro_annual' && pending.delete(userId)) writePendingStorage();
+    if (data.planKey === 'pro_annual' && pending.delete(userId)) {
+      clearPendingTimer(userId);
+      writePendingStorage();
+    }
   } else {
     plans.delete(userId);
   }
@@ -79,18 +109,23 @@ export function recordProPlan(userId: string, data: Entitlement): void {
 
 export function beginAnnualSwitch(userId: string): void {
   readPendingStorage();
-  pending.set(userId, Date.now() + PENDING_TTL_MS);
+  const exp = Date.now() + PENDING_TTL_MS;
+  pending.set(userId, exp);
+  schedulePendingExpiry(userId, exp);
   writePendingStorage();
   notify();
 }
 
 export function endAnnualSwitch(userId: string): void {
   readPendingStorage();
+  clearPendingTimer(userId);
   if (pending.delete(userId)) writePendingStorage();
   notify();
 }
 
 export function resetAnnualSwitchStateForTest(): void {
+  for (const timer of pendingTimers.values()) clearTimeout(timer);
+  pendingTimers.clear();
   plans.clear();
   pending.clear();
   hydrated = false;

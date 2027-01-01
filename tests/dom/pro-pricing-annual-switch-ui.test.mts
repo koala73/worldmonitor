@@ -97,12 +97,17 @@ describe('annual-switch-state reload persistence', () => {
     expect(reloaded.annualSwitchState('user_reload')).toBe('pro_annual');
     expect(sessionStorage.getItem('wm:pro-annual-switch-pending')).toBeNull();
 
-    // Expired entries clear themselves after the 5-minute TTL.
+    // Expired entries clear themselves and notify mounted subscribers after the 5-minute TTL.
+    const notified = vi.fn();
+    const unsub = reloaded.subscribeAnnualSwitch(notified);
     reloaded.beginAnnualSwitch('user_ttl');
+    notified.mockClear();
     expect(reloaded.annualSwitchState('user_ttl')).toBe('pending');
     vi.advanceTimersByTime(5 * 60_000 + 1);
+    expect(notified).toHaveBeenCalledTimes(1);
     expect(reloaded.annualSwitchState('user_ttl')).toBeUndefined();
     expect(sessionStorage.getItem('wm:pro-annual-switch-pending')).toBeNull();
+    unsub();
   });
 });
 
