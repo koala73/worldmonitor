@@ -46,7 +46,7 @@ function sub(id: string, overrides: Partial<RenewalSubscription> = {}): RenewalS
 }
 
 function quote(of: RenewalSubscription, overrides: {
-  charge?: number; credits?: number; price?: number; currency?: string; date?: string; next?: { amount: number; tax: number } | null;
+  charge?: number; credits?: number; price?: number; currency?: string; date?: string; next?: { amount: number; tax: number | null } | null;
 } = {}): RenewalPreview {
   const price = overrides.price ?? LIST;
   return {
@@ -104,6 +104,12 @@ describe("whether to move one", () => {
     expect(decideRenewalMove(inclusive, quote(inclusive, { next: { amount: 23512, tax: 1762 } }))).toMatchObject({ action: "move" });
     const cheap = sub("sub_chf", { tax_inclusive: true, recurring_pre_tax_amount: 25000 });
     expect(decideRenewalMove(cheap, quote(cheap, { next: { amount: 23512, tax: 1762 } }))).toEqual({ action: "keep" });
+  });
+
+  test("refuses a tax-inclusive price when the tax on the next payment is not quoted", () => {
+    const inclusive = sub("sub_eur", { currency: "EUR", recurring_pre_tax_amount: 26000, tax_inclusive: true });
+    expect(decideRenewalMove(inclusive, quote(inclusive, { price: 22670, next: { amount: 22670, tax: null } })))
+      .toMatchObject({ action: "refuse" });
   });
 
   test("a moved subscription is not moved again when the exchange rate shifts", () => {
@@ -186,23 +192,36 @@ describe("repriceAnnualRenewals", () => {
     add(sub("sub_bad", { next_billing_date: new Date(NOW + 5 * DAY_MS).toISOString() }), sub("sub_good"));
     const change = dodo.changePlan.getMockImplementation()!;
     dodo.changePlan.mockImplementation(async (id: string) => {
-      if (id === "sub_bad") throw new Error("503 unavailable");
+      if (id === "sub_bad") throw Object.assign(new Error("422 refused"), { status: 422 });
       return change(id);
     });
     const t = convexTest(schema, modules);
     expect(await t.action(reprice, { apply: true })).toMatchObject({
-      moved: ["sub_good"], failed: [{ subscriptionId: "sub_bad", reason: "503 unavailable" }],
+      moved: ["sub_good"], failed: [{ subscriptionId: "sub_bad", reason: "422 refused" }],
     });
     expect(errors.mock.calls.flat().join(" ")).toContain("sub_bad");
     expect(await claims(t)).toEqual([]);
   });
 
-  test("a change that Dodo accepts but does not show is a failure", async () => {
+  test.each([
+    ["Dodo accepts but does not show", () => dodo.changePlan.mockResolvedValue(undefined)],
+    ["Dodo answers with a 503", () => dodo.changePlan.mockRejectedValue(Object.assign(new Error("503"), { status: 503 }))],
+    ["times out", () => dodo.changePlan.mockRejectedValue(new Error("timed out"))],
+  ])("a change that %s is a failure and keeps the claim, since it may still apply", async (_name, arrange) => {
     add(sub("sub_1"));
-    dodo.changePlan.mockResolvedValue(undefined);
-    expect(await convexTest(schema, modules).action(reprice, { apply: true })).toMatchObject({
-      moved: [], failed: [{ subscriptionId: "sub_1" }],
+    arrange();
+    const t = convexTest(schema, modules);
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: [], failed: [{ subscriptionId: "sub_1" }] });
+    expect(await claims(t)).toHaveLength(1);
+  });
+
+  test("naming a subscription only reports, even with the switch on", async () => {
+    vi.stubEnv("ANNUAL_RENEWAL_REPRICING_ENABLED", "true");
+    add(sub("sub_1"));
+    expect(await convexTest(schema, modules).action(reprice, { subscriptionId: "sub_1" })).toMatchObject({
+      applied: false, wouldMove: ["sub_1"], moved: [],
     });
+    expect(dodo.changePlan).not.toHaveBeenCalled();
   });
 
   test("a move that restarts the running period is a failure", async () => {

@@ -113,6 +113,10 @@ export function decideRenewalMove(sub: RenewalSubscription, preview: RenewalPrev
   // another currency than the plan, so only its tax rate is used.
   const next = preview.future_payments?.[0];
   if (typeof next?.amount !== "number") return { action: "refuse", reason: "the next payment is not quoted" };
+  // Only a tax-inclusive price needs the rate; otherwise it applies to both sides.
+  if (sub.tax_inclusive && typeof next.tax !== "number") {
+    return { action: "refuse", reason: "the tax on the next payment is not quoted" };
+  }
   const tax = next.tax ?? 0;
   const taxRate = next.amount > tax ? tax / (next.amount - tax) : 0;
   const newTotal = plan.recurring_pre_tax_amount * (1 + taxRate);
@@ -136,14 +140,15 @@ export interface RepriceSummary {
 
 export const repriceAnnualRenewals = internalAction({
   args: {
-    /** Overrides the environment switch for a manual run. */
+    /** Overrides the environment switch. A run naming one subscription ignores the switch. */
     apply: v.optional(v.boolean()),
     /** Only this subscription, whatever its renewal date. Every other check still holds. */
     subscriptionId: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<RepriceSummary> => {
     const startedAt = Date.now();
-    const apply = args.apply ?? process.env.ANNUAL_RENEWAL_REPRICING_ENABLED === "true";
+    const apply = args.apply ??
+      (args.subscriptionId === undefined && process.env.ANNUAL_RENEWAL_REPRICING_ENABLED === "true");
     const productId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
     const client = getClient();
 
@@ -185,6 +190,8 @@ export const repriceAnnualRenewals = internalAction({
         summary.busy.push(id);
         continue;
       }
+      // Sent, and not known to have been refused or applied.
+      let unsettled = false;
       try {
         // Under the claim, so a cancellation or change since the listing is seen.
         const sub = apply
@@ -199,7 +206,14 @@ export const repriceAnnualRenewals = internalAction({
         } else if (!apply) {
           summary.wouldMove.push(id);
         } else {
-          await client.subscriptions.changePlan(id, params(sub));
+          unsettled = true;
+          try {
+            await client.subscriptions.changePlan(id, params(sub));
+          } catch (err) {
+            const status = (err as { status?: unknown } | null)?.status;
+            if (typeof status === "number" && status >= 400 && status < 500) unsettled = false;
+            throw err;
+          }
           const after = (await client.subscriptions.retrieve(id)) as unknown as RenewalSubscription;
           if (
             after.recurring_pre_tax_amount !== decision.newAmount ||
@@ -210,6 +224,7 @@ export const repriceAnnualRenewals = internalAction({
           ) {
             throw new Error("the subscription does not read back as quoted after the change");
           }
+          unsettled = false;
           summary.moved.push(id);
         }
       } catch (err) {
@@ -219,7 +234,8 @@ export const repriceAnnualRenewals = internalAction({
           reason: err instanceof Error ? err.message : String(err),
         });
       } finally {
-        if (apply) {
+        // As in runPlanChange: a change that may still apply holds the claim until it expires.
+        if (apply && !unsettled) {
           await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, { dodoSubscriptionId: id });
         }
       }
