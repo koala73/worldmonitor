@@ -61,6 +61,9 @@ export function periodPriceShare(subscription: DiscountHolder, periodPayment: Di
   return share > 1 - SHARE_EPSILON ? 1 : share;
 }
 
+/** A charge can be recorded shortly before the period it starts. */
+const PAYMENT_LEAD_MS = 3_600_000;
+
 interface PeriodPayment {
   payment_id?: unknown;
   created_at?: unknown;
@@ -69,8 +72,9 @@ interface PeriodPayment {
 
 /**
  * The payment that bought the running period: the one whose service period
- * starts when the subscription's period did, else the latest one (a renewal
- * collected late starts the period at another instant).
+ * starts when the subscription's period did, else the latest one made since (a
+ * renewal collected late starts the period at another instant). A payment from
+ * before the period is never used: it was for an earlier one.
  */
 export function findPeriodPaymentId(
   payments: readonly PeriodPayment[],
@@ -85,7 +89,7 @@ export function findPeriodPaymentId(
       period?.subscription_id === subscriptionId &&
       Math.abs(Date.parse(String(period.starts_at)) - startMs) < 5_000));
   if (exact) return exact.payment_id;
-  const latest = [...withId].sort((a, b) =>
+  const latest = withId.filter((p) => Date.parse(String(p.created_at)) >= startMs - PAYMENT_LEAD_MS).sort((a, b) =>
     (Date.parse(String(b.created_at)) || 0) - (Date.parse(String(a.created_at)) || 0))[0];
   return latest?.payment_id ?? null;
 }

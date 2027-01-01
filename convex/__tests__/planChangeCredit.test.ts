@@ -281,6 +281,8 @@ describe("planChangeCredit helpers", () => {
     const late = { payment_id: "pay_late", created_at: "2026-10-22T12:00:00Z", service_periods: null };
     expect(findPeriodPaymentId([older, late], "sub_credit", START)).toBe("pay_late");
     expect(findPeriodPaymentId([{ status: "succeeded" } as never], "sub_credit", START)).toBeNull();
+    // A renewal between the two reads: the list still ends at the last period's payment.
+    expect(findPeriodPaymentId([older], "sub_credit", START)).toBeNull();
   });
 
   test("a used-up discount counts for the period it paid for, not for the stored price", () => {
