@@ -31,11 +31,11 @@
  * discount known on 2027-01-01 covers the May 2028 renewal, so the job has
  * nothing left to do after May 2029. Delete it then.
  */
-import { DodoPayments } from "dodopayments";
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalAction } from "../_generated/server";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
+import { getDodoClient } from "./billing";
 
 const DAY_MS = 86_400_000;
 /** When the product's price changed at Dodo. Subscriptions made later were sold at the new price. */
@@ -51,7 +51,7 @@ export const REPRICE_ALERT_WINDOW_MS = 14 * DAY_MS;
 const MIN_DROP_SHARE = 0.05;
 const DODO_TIMEOUT_MS = 15_000;
 /** Stops well inside Convex's 10-minute action limit; the next daily run continues. */
-const RUN_BUDGET_MS = 8 * 60_000;
+export const RUN_BUDGET_MS = 8 * 60_000;
 
 export interface RenewalSubscription {
   subscription_id: string;
@@ -61,6 +61,8 @@ export interface RenewalSubscription {
   currency: string;
   recurring_pre_tax_amount: number;
   tax_inclusive?: boolean | null;
+  discount_id?: string | null;
+  discounts?: ReadonlyArray<{ cycles_remaining?: unknown } | null> | null;
   created_at: string;
   previous_billing_date: string;
   next_billing_date: string;
@@ -71,8 +73,49 @@ export interface RenewalSubscription {
 
 export interface RenewalPreview {
   immediate_charge: { summary: { total_amount: number; customer_credits?: number | null } };
-  new_plan: { recurring_pre_tax_amount: number; currency: string; next_billing_date: string };
-  future_payments?: ReadonlyArray<{ amount?: number | null; tax?: number | null }> | null;
+  new_plan: {
+    product_id?: string;
+    recurring_pre_tax_amount: number;
+    currency: string;
+    next_billing_date: string;
+    tax_inclusive?: boolean | null;
+    discount_id?: string | null;
+    discounts?: ReadonlyArray<{ cycles_remaining?: unknown } | null> | null;
+  };
+  future_payments?: ReadonlyArray<{ amount?: number | null; tax?: number | null; currency?: string | null }> | null;
+}
+
+/** True when a subscription or quoted plan still carries an active discount. */
+function hasActiveDiscount(holder: {
+  discount_id?: string | null;
+  discounts?: ReadonlyArray<{ cycles_remaining?: unknown } | null> | null;
+}): boolean {
+  if (Array.isArray(holder.discounts)) {
+    if (holder.discounts.length > 0) {
+      return holder.discounts.some((d) => d?.cycles_remaining !== 0);
+    }
+  }
+  return typeof holder.discount_id === "string" && holder.discount_id !== "";
+}
+
+/**
+ * True when Dodo definitely refused a request with a non-ambiguous client error.
+ * Excludes 408 (Request Timeout), 409 (pending plan change conflict), and 429
+ * (rate limited) so the claim lock holds while state may still be settling.
+ */
+function isTerminalProviderRefusal(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429;
+}
+
+/** Narrows an SDK Subscription or list entry to RenewalSubscription (SDK types omit live `discounts`). */
+function toRenewalSubscription(raw: object): RenewalSubscription {
+  return raw as RenewalSubscription;
+}
+
+/** Narrows an SDK preview response to RenewalPreview (SDK types omit live `future_payments`). */
+function toRenewalPreview(raw: object): RenewalPreview {
+  return raw as RenewalPreview;
 }
 
 /** Why a subscription is not in this run at all, or null when it is. */
@@ -111,19 +154,34 @@ export function decideRenewalMove(sub: RenewalSubscription, preview: RenewalPrev
   if (plan.currency === "USD" && plan.recurring_pre_tax_amount !== listCents) {
     return { action: "refuse", reason: "Dodo's price is not the catalog price" };
   }
+  if (hasActiveDiscount(plan)) {
+    return { action: "refuse", reason: "the quoted plan still carries a discount" };
+  }
   // The stored price is the next bill: a discount lowers it only while a cycle
   // is unused. The current price is before tax, and some older subscriptions include it,
   // so compare what the customer pays. The next payment can be quoted in
   // another currency than the plan, so only its tax rate is used.
   const next = preview.future_payments?.[0];
-  if (typeof next?.amount !== "number") return { action: "refuse", reason: "the next payment is not quoted" };
+  if (typeof next?.amount !== "number" || next.amount <= 0) {
+    return { action: "refuse", reason: "the next payment is not quoted" };
+  }
   // Only a tax-inclusive price needs the rate; otherwise it applies to both sides.
   if (sub.tax_inclusive && typeof next.tax !== "number") {
     return { action: "refuse", reason: "the tax on the next payment is not quoted" };
   }
   const tax = next.tax ?? 0;
-  const taxRate = next.amount > tax ? tax / (next.amount - tax) : 0;
-  const newTotal = plan.recurring_pre_tax_amount * (1 + taxRate);
+  if (tax < 0 || next.amount <= tax) {
+    return { action: "refuse", reason: "the next payment tax exceeds or equals the total" };
+  }
+  if (
+    typeof next.currency === "string" &&
+    next.currency === plan.currency &&
+    Math.abs((next.amount - tax) - plan.recurring_pre_tax_amount) > 1
+  ) {
+    return { action: "refuse", reason: "the next payment does not match the quoted plan price" };
+  }
+  const taxRate = tax / (next.amount - tax);
+  const newTotal = plan.recurring_pre_tax_amount * (plan.tax_inclusive === true ? 1 : 1 + taxRate);
   const oldTotal = sub.recurring_pre_tax_amount * (sub.tax_inclusive ? 1 : 1 + taxRate);
   return newTotal <= oldTotal * (1 - MIN_DROP_SHARE)
     ? { action: "move", newAmount: plan.recurring_pre_tax_amount }
@@ -154,17 +212,31 @@ export const repriceAnnualRenewals = internalAction({
     const apply = args.apply ??
       (args.subscriptionId === undefined && process.env.ANNUAL_RENEWAL_REPRICING_ENABLED === "true");
     const productId = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
-    const client = getClient();
+    const client = getDodoClient({ timeout: DODO_TIMEOUT_MS, maxRetries: 0 });
 
     const subscriptions: RenewalSubscription[] = [];
     if (args.subscriptionId) {
-      const sub = (await client.subscriptions.retrieve(args.subscriptionId)) as unknown as RenewalSubscription;
+      const sub = toRenewalSubscription(await client.subscriptions.retrieve(args.subscriptionId));
       const reason = skipReason(sub, startedAt, true);
       if (reason) throw new ConvexError({ kind: "SUBSCRIPTION_NOT_REPRICEABLE", reason });
       subscriptions.push(sub);
     } else {
-      for await (const sub of client.subscriptions.list({ product_id: productId, status: "active", page_size: 100 })) {
-        subscriptions.push(sub as unknown as RenewalSubscription);
+      const listAll = async () => {
+        const listed: RenewalSubscription[] = [];
+        for await (const sub of client.subscriptions.list({ product_id: productId, status: "active", page_size: 100 })) {
+          listed.push(toRenewalSubscription(sub));
+          if (Date.now() - startedAt > RUN_BUDGET_MS) {
+            throw new Error("subscription listing exceeded run budget");
+          }
+        }
+        return listed;
+      };
+      try {
+        subscriptions.push(...await listAll());
+      } catch (err) {
+        // Retry once on a transient upstream blip while time remains in the budget.
+        if (isTerminalProviderRefusal(err) || Date.now() - startedAt > RUN_BUDGET_MS) throw err;
+        subscriptions.push(...await listAll());
       }
     }
     const due = subscriptions
@@ -199,9 +271,9 @@ export const repriceAnnualRenewals = internalAction({
       try {
         // Re-read under the claim: it shows add-ons, which the listing leaves
         // out, and any cancellation or change made since.
-        const sub = (await client.subscriptions.retrieve(id)) as unknown as RenewalSubscription;
+        const sub = toRenewalSubscription(await client.subscriptions.retrieve(id));
         if (skipReason(sub, Date.now(), args.subscriptionId !== undefined) !== null) continue;
-        const preview = (await client.subscriptions.previewChangePlan(id, params(sub))) as unknown as RenewalPreview;
+        const preview = toRenewalPreview(await client.subscriptions.previewChangePlan(id, params(sub)));
         const decision = decideRenewalMove(sub, preview);
         if (decision.action === "refuse") throw new Error(decision.reason);
         if (decision.action === "keep") {
@@ -213,14 +285,15 @@ export const repriceAnnualRenewals = internalAction({
           try {
             await client.subscriptions.changePlan(id, params(sub));
           } catch (err) {
-            const status = (err as { status?: unknown } | null)?.status;
-            if (typeof status === "number" && status >= 400 && status < 500) unsettled = false;
+            if (isTerminalProviderRefusal(err)) unsettled = false;
             throw err;
           }
-          const after = (await client.subscriptions.retrieve(id)) as unknown as RenewalSubscription;
+          const after = toRenewalSubscription(await client.subscriptions.retrieve(id));
           if (
+            after.product_id !== productId ||
             after.recurring_pre_tax_amount !== decision.newAmount ||
             after.status !== "active" ||
+            hasActiveDiscount(after) ||
             // The plan-change credit measures the running period from here.
             !(Math.abs(Date.parse(after.previous_billing_date) - Date.parse(sub.previous_billing_date)) < 60_000) ||
             !(Math.abs(Date.parse(after.next_billing_date) - Date.parse(sub.next_billing_date)) < 60_000)
@@ -238,8 +311,16 @@ export const repriceAnnualRenewals = internalAction({
         });
       } finally {
         // As in runPlanChange: a change that may still apply holds the claim until it expires.
+        // Guard the release so a transient mutation error does not abort later subscriptions.
         if (apply && !unsettled) {
-          await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, { dodoSubscriptionId: id });
+          try {
+            await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, { dodoSubscriptionId: id });
+          } catch (releaseErr) {
+            console.error(
+              `[billing] annual renewal reprice failed to release claim for ${id}:`,
+              releaseErr instanceof Error ? releaseErr.message : String(releaseErr),
+            );
+          }
         }
       }
     }
@@ -264,15 +345,3 @@ export const repriceAnnualRenewals = internalAction({
     return summary;
   },
 });
-
-function getClient(): DodoPayments {
-  const bearerToken = process.env.DODO_API_KEY;
-  if (!bearerToken) throw new ConvexError({ kind: "DODO_API_KEY_MISSING" });
-  return new DodoPayments({
-    bearerToken,
-    ...(process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" ? {} : { environment: "test_mode" as const }),
-    timeout: DODO_TIMEOUT_MS,
-    // A failed subscription is tried again by the next daily run.
-    maxRetries: 0,
-  });
-}

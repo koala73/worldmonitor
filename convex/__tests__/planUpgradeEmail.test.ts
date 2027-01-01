@@ -272,6 +272,24 @@ describe("admin plan-upgrade email", () => {
     expect(await read()).toEqual(before);
   });
 
+  test("a same-product repricing webhook clears an unsettled claim once, and a same-price replay leaves a later claim alone", async () => {
+    mockResend();
+    vi.setSystemTime(NOW);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t, "pro_annual", 35999);
+    await deliver(t, "subscription.updated", "pro_annual", 35999, NOW - DAY_MS);
+    const subId = (await t.run((ctx) => ctx.db.query("subscriptions").first()))!.dodoSubscriptionId;
+    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: subId, claimedAt: NOW - 1000 }));
+
+    await deliver(t, "subscription.plan_changed", "pro_annual", 23900, NOW);
+    expect(await t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect())).toEqual([]);
+
+    // A later switch takes a fresh claim; a same-price replay must not clear it.
+    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: subId, claimedAt: NOW + 1000 }));
+    await deliver(t, "subscription.plan_changed", "pro_annual", 23900, NOW + 2000);
+    expect(await t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect())).toHaveLength(1);
+  });
+
   test("a replayed upgrade event sends nothing the second time", async () => {
     const sends = mockResend();
     const t = convexTest(schema, modules);

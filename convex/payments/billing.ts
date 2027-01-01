@@ -65,7 +65,7 @@ import { activePromoFor, promoPriceCents } from "../../shared/promo-campaign";
  *
  * Canonical env var: DODO_API_KEY.
  */
-function getDodoClient(
+export function getDodoClient(
   options: { timeout?: number; maxRetries?: number } = {},
 ): DodoPayments {
   const apiKey = process.env.DODO_API_KEY;

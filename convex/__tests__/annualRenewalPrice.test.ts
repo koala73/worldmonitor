@@ -4,6 +4,7 @@ import { internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 import {
   decideRenewalMove,
+  RUN_BUDGET_MS,
   type RenewalPreview,
   type RenewalSubscription,
   skipReason,
@@ -126,6 +127,28 @@ describe("whether to move one", () => {
     expect(decideRenewalMove(moved, quote(moved, { price: 22100 }))).toEqual({ action: "keep" });
   });
 
+  test("moves a 20% retention-offer customer ($287.99 -> $239) when the discount is dropped, and refuses if the quote keeps a discount or mismatches next payment", () => {
+    const retention = sub("sub_ret", { recurring_pre_tax_amount: 28799, discount_id: "dsc_ret", discounts: [{ cycles_remaining: 1 }] });
+    expect(decideRenewalMove(retention, quote(retention))).toEqual({ action: "move", newAmount: LIST });
+    const keptDiscount: RenewalPreview = {
+      ...quote(retention),
+      new_plan: { ...quote(retention).new_plan, discount_id: "dsc_ret", discounts: [{ cycles_remaining: 1 }] },
+    };
+    expect(decideRenewalMove(retention, keptDiscount)).toMatchObject({ action: "refuse" });
+    const mismatchedNext: RenewalPreview = {
+      ...quote(retention),
+      future_payments: [{ amount: 19120, tax: 0, currency: "USD" }],
+    };
+    expect(decideRenewalMove(retention, mismatchedNext)).toMatchObject({ action: "refuse" });
+  });
+
+  test("refuses degenerate next-payment tax/amount quotes instead of collapsing taxRate to zero", () => {
+    const inclusive = sub("sub_eur", { currency: "EUR", recurring_pre_tax_amount: 26000, tax_inclusive: true });
+    expect(decideRenewalMove(inclusive, quote(inclusive, { price: 22670, next: { amount: 0, tax: 0 } }))).toMatchObject({ action: "refuse" });
+    expect(decideRenewalMove(inclusive, quote(inclusive, { price: 22670, next: { amount: 4000, tax: 4000 } }))).toMatchObject({ action: "refuse" });
+    expect(decideRenewalMove(inclusive, quote(inclusive, { price: 22670, next: { amount: 22670, tax: -10 } }))).toMatchObject({ action: "refuse" });
+  });
+
   test.each([
     ["a charge", { charge: 1 }],
     ["a credit", { credits: 500 }],
@@ -214,6 +237,9 @@ describe("repriceAnnualRenewals", () => {
 
   test.each([
     ["Dodo accepts but does not show", () => dodo.changePlan.mockResolvedValue(undefined)],
+    ["Dodo answers with a 408", () => dodo.changePlan.mockRejectedValue(Object.assign(new Error("408"), { status: 408 }))],
+    ["Dodo answers with a 409", () => dodo.changePlan.mockRejectedValue(Object.assign(new Error("409"), { status: 409 }))],
+    ["Dodo answers with a 429", () => dodo.changePlan.mockRejectedValue(Object.assign(new Error("429"), { status: 429 }))],
     ["Dodo answers with a 503", () => dodo.changePlan.mockRejectedValue(Object.assign(new Error("503"), { status: 503 }))],
     ["times out", () => dodo.changePlan.mockRejectedValue(new Error("timed out"))],
   ])("a change that %s is a failure and keeps the claim, since it may still apply", async (_name, arrange) => {
@@ -222,6 +248,40 @@ describe("repriceAnnualRenewals", () => {
     const t = convexTest(schema, modules);
     expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: [], failed: [{ subscriptionId: "sub_1" }] });
     expect(await claims(t)).toHaveLength(1);
+  });
+
+  test("a read-back that still carries an active discount or wrong product is a failure and keeps the claim", async () => {
+    add(sub("sub_1", { recurring_pre_tax_amount: 28799, discount_id: "dsc_ret", discounts: [{ cycles_remaining: 1 }] }));
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: LIST, discount_id: "dsc_ret", discounts: [{ cycles_remaining: 1 }] });
+    });
+    const t = convexTest(schema, modules);
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: [], failed: [{ subscriptionId: "sub_1" }] });
+    expect(await claims(t)).toHaveLength(1);
+  });
+
+  test("a transient subscriptions.list blip is retried once and succeeds", async () => {
+    add(sub("sub_1"));
+    let calls = 0;
+    dodo.list.mockImplementation(async function* () {
+      calls += 1;
+      if (calls === 1) throw Object.assign(new Error("503 transient"), { status: 503 });
+      yield* [...store.values()].map((s) => ({ ...s }));
+    });
+    expect(await convexTest(schema, modules).action(reprice, { apply: true })).toMatchObject({ moved: ["sub_1"], failed: [] });
+    expect(calls).toBe(2);
+  });
+
+  test("remaining due subscriptions are recorded as out of time once RUN_BUDGET_MS elapses", async () => {
+    add(sub("sub_1"), sub("sub_2"));
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: LIST });
+      vi.setSystemTime(NOW + RUN_BUDGET_MS + 1);
+    });
+    expect(await convexTest(schema, modules).action(reprice, { apply: true })).toMatchObject({
+      moved: ["sub_1"],
+      failed: [{ subscriptionId: "sub_2", reason: "run out of time" }],
+    });
   });
 
   test("a run that only reports sees add-ons the listing leaves out", async () => {
