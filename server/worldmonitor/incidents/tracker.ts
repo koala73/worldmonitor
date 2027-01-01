@@ -103,8 +103,12 @@ function canonicalPlaceKey(location: IncidentLocation): string {
     case 'point':
     case 'locality':
       return `${location.countryCode}:${location.adminCodes.inseeCode ?? location.adminCodes.nuts3 ?? normalizeIncidentText(location.label)}`;
-    case 'region':
-      return `${location.countryCode}:region:${location.adminCodes.nuts2 ?? normalizeIncidentText(location.label)}`;
+    case 'region': {
+      const statePrefix = location.countryCode === 'US' && location.adminCodes.admin1
+        ? `${normalizeIncidentText(location.adminCodes.admin1)}:`
+        : '';
+      return `${location.countryCode}:region:${statePrefix}${location.adminCodes.nuts2 ?? normalizeIncidentText(location.label)}`;
+    }
     case 'multi_area':
       return `multi:${location.areas
         .map((a) => `${a.countryCode}:${normalizeIncidentText(a.name)}`)
@@ -367,20 +371,24 @@ function sharesAssaultDetail(a: RawIncidentReport, b: RawIncidentReport, locatio
 }
 
 const US_FATALITY_RE = /\b(?:dead|died|dies|killed|fatal|fatality|fatalities)\b/;
-const US_GUNFIRE_PHRASE_RE = /\b(?:open(?:s|ed|ing)?|return(?:s|ed|ing)?|exchang(?:e|es|ed|ing)|under|cross|cease|rapid|gun)\s+fire\b/g;
+const US_OFFICER_INVOLVED_RE = /\b(?:officer[- ]involved|police shooting|deputy[- ]involved|trooper[- ]involved|officers? shoot|police shoot|shot by (?:police|officer|officers|deputy|deputies|trooper))\b/;
+const US_NON_FIRE_EVENT_RE = /\b(?:(?:open(?:s|ed|ing)?|return(?:s|ed|ing)?|exchang(?:e|es|ed|ing)|under|cross|cease|rapid|gun)\s+fire|fire\s+(?:crews?|fighters?|dept\.?|department|officials?|chief|marshals?|rescue|ems|paramedics?|stations?|trucks?|engines?|responders?|personnel|units?|district|bureau|captain|spokesperson|battalion|service)|fire\s+and\s+rescue)\b/g;
 
 function usEventSubjects(text: string): string[] {
   const subjects = securitySubjects(text);
   if (!subjects.includes('shooting') && /\b(?:shot|gunfire|shots fired|open(?:s|ed|ing)? fire)\b/.test(text)) subjects.push('shooting');
   if (!subjects.includes('robbery') && /\b(?:home invasion|armed robbery|robbery|carjacking)\b/.test(text)) subjects.push('robbery');
-  const withoutGunfire = text.replace(US_GUNFIRE_PHRASE_RE, ' ');
-  if (/\b(?:fire|blaze|flames|inferno|wildfire|brush fire|house fire)\b/.test(withoutGunfire)) subjects.push('fire');
+  const withoutNonFire = text.replace(US_NON_FIRE_EVENT_RE, ' ');
+  if (/\b(?:fire|blaze|flames|inferno|wildfire|brush fire|house fire)\b/.test(withoutNonFire)) subjects.push('fire');
   if (/\b(?:explosion|blast|gas leak|hazmat|chemical spill|oil tank)\b/.test(text)) subjects.push('hazmat');
   if (/\b(?:crash|collision|wreck|pileup|derailment|overturned|hit by|struck by)\b/.test(text)) subjects.push('crash');
   return subjects;
 }
 
-const GENERIC_US_WORDS = new Set(detailWords(`
+const usTokens = (text: string): string[] =>
+  (text.match(/[a-z0-9]{3,}/g) ?? []).map(word => word.replace(/(?<=[^s])s$/, ''));
+
+const GENERIC_US_WORDS = new Set(usTokens(`
   police officer officers deputy deputies sheriff trooper state patrol department fire crews
   man woman person people victim suspect driver child teen boy girl adult resident
   dead died dies killed fatal fatality hurt injured injuries wounded critical hospitalized
@@ -390,12 +398,55 @@ const GENERIC_US_WORDS = new Set(detailWords(`
   january february march april june july august september october november december
   arrested arrest charged custody sought search scene road street avenue highway county city town local news update
   with from into onto over under about that this their there where when while been were have being
+  the and for his her our its one two three four five car vehicle
 `));
 
+const US_NON_SITE_WORDS = new Set(usTokens(`
+  scene hospital home house apartment building residence porch yard duty patrol foot hand gunpoint
+  large least risk standby lockdown border work intersection roadway freeway expressway interstate
+  boulevard drive lane way northbound southbound eastbound westbound north south east west block area side part
+  respond responds responded responding
+`));
+
+const US_CORRIDOR_RE = /\b(?:(?:interstate|i)[- ]?(\d+)|loop\s+(\d+)|(?:highway|hwy)\s+(\d+)|(?:state\s+route|sr)[- ]?(\d+)|us[- ]?(\d+)|route\s+(\d+))\b/g;
+const US_SITE_PHRASE_RE = /\b(?:at|near|outside|inside|along|on)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9'-]+(?:\s+[a-z0-9'-]+){0,4})/g;
+const US_SITE_STOP_RE = /^(?:in|after|following|during|before|while|when|where|with|from|into|onto|leaving|leaves|left|kills|killed|injures|injured|sends|sent|prompts|prompted|causes|caused|closes|closed|shuts|blocks|blocked|near|at|on|for|to|by|as|is|was|are|were|has|have|had)$/;
+
+function usLocationTokens(location: IncidentLocation): Set<string> {
+  const { admin1 = '', admin2 = '' } =
+    location.precision === 'locality' || location.precision === 'region' ? location.adminCodes : {};
+  return new Set(usTokens(normalizeIncidentText(`${location.label} ${admin1} ${admin2}`)));
+}
+
+function usNamedSites(text: string, location: IncidentLocation): Set<string> {
+  const place = usLocationTokens(location);
+  const sites = new Set<string>();
+  for (const match of text.matchAll(US_CORRIDOR_RE)) {
+    if (match[1]) sites.add(`i${match[1]}`);
+    else if (match[2]) sites.add(`loop${match[2]}`);
+    else if (match[3]) sites.add(`hwy${match[3]}`);
+    else if (match[4]) sites.add(`sr${match[4]}`);
+    else if (match[5]) sites.add(`us${match[5]}`);
+    else if (match[6]) sites.add(`route${match[6]}`);
+  }
+  const withoutCorridors = text.replace(US_CORRIDOR_RE, ' ');
+  for (const match of withoutCorridors.matchAll(US_SITE_PHRASE_RE)) {
+    const words = (match[1] ?? '').split(/\s+/);
+    for (const raw of words) {
+      if (US_SITE_STOP_RE.test(raw)) break;
+      for (const word of usTokens(raw)) {
+        if (!/^\d+$/.test(word) && !GENERIC_US_WORDS.has(word) && !US_NON_SITE_WORDS.has(word) && !place.has(word)) {
+          sites.add(word);
+        }
+      }
+    }
+  }
+  return sites;
+}
+
 function usDistinctiveDetails(text: string, location: IncidentLocation): Set<string> {
-  const { admin1 = '', admin2 = '' } = location.precision === 'locality' ? location.adminCodes : {};
-  const place = new Set(detailWords(normalizeIncidentText(`${location.label} ${admin1} ${admin2}`)));
-  return new Set(detailWords(text).filter(word => word.length > 2 && !GENERIC_US_WORDS.has(word) && !place.has(word)));
+  const place = usLocationTokens(location);
+  return new Set(usTokens(text).filter(word => !GENERIC_US_WORDS.has(word) && !place.has(word)));
 }
 
 function matchesUsLocalEvidence(
@@ -404,19 +455,30 @@ function matchesUsLocalEvidence(
   location: IncidentLocation,
 ): boolean {
   if (priorTitle === incomingTitle) return true;
+  const incomingSites = usNamedSites(incomingTitle, location);
+  const priorSites = usNamedSites(priorTitle, location);
+  const sharesSite = [...incomingSites].some(site => priorSites.has(site));
+  // Conflicting named venues or corridors within one city/county indicate separate events.
+  if (incomingSites.size > 0 && priorSites.size > 0 && !sharesSite) return false;
+
   const incomingSubjects = usEventSubjects(incomingTitle);
   const priorSubjects = usEventSubjects(priorTitle);
   const shared = priorSubjects.filter(subject => incomingSubjects.includes(subject));
-  if (shared.some(subject => subject !== 'crash' && subject !== 'assault')) return true;
-  if (shared.includes('crash') && US_FATALITY_RE.test(incomingTitle) && US_FATALITY_RE.test(priorTitle)) return true;
   if (incomingSubjects.length > 0 && priorSubjects.length > 0 && shared.length === 0) return false;
+
   const priorDetails = usDistinctiveDetails(priorTitle, location);
   let sharedDetails = 0;
   for (const word of usDistinctiveDetails(incomingTitle, location)) {
     if (priorDetails.has(word)) sharedDetails++;
-    if (sharedDetails >= 2) return true;
   }
-  return false;
+  const bothFatal = US_FATALITY_RE.test(incomingTitle) && US_FATALITY_RE.test(priorTitle);
+  const bothOfficerInvolved = US_OFFICER_INVOLVED_RE.test(incomingTitle) && US_OFFICER_INVOLVED_RE.test(priorTitle);
+
+  if (shared.some(subject => subject !== 'crash' && subject !== 'assault')) {
+    return sharesSite || sharedDetails >= 1 || bothFatal || bothOfficerInvolved;
+  }
+  if (shared.includes('crash') && bothFatal) return true;
+  return sharedDetails >= 2;
 }
 
 function locationsCompatible(
@@ -435,6 +497,12 @@ function locationsCompatible(
       if (a.adminCodes.admin1 !== b.adminCodes.admin1 ||
           normalizeIncidentText(a.label) !== normalizeIncidentText(b.label)) return false;
     }
+  }
+  if (a.precision === 'region' && b.precision === 'region' &&
+      (a.countryCode === 'US' || b.countryCode === 'US')) {
+    if (a.countryCode !== b.countryCode) return false;
+    if (a.adminCodes.admin1 !== b.adminCodes.admin1 ||
+        normalizeIncidentText(a.label) !== normalizeIncidentText(b.label)) return false;
   }
   if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
 
@@ -883,8 +951,10 @@ export class IncidentTracker {
             })) continue;
           }
         }
-        if (location.precision === 'locality' && location.countryCode === 'US' &&
-            inc.location.precision === 'locality' && classified.authority === 'local_media' &&
+        if ((location.precision === 'locality' || location.precision === 'region') &&
+            location.countryCode === 'US' &&
+            (inc.location.precision === 'locality' || inc.location.precision === 'region') &&
+            classified.authority === 'local_media' &&
             !classified.isLowConfidenceSignal &&
             !inc.sources.every(source => source.isLowConfidenceSignal)) {
           // Never merge US local-media articles into official agency notices or

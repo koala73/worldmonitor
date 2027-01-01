@@ -290,6 +290,8 @@ test('US local media corroborates same-city multi-outlet reports without merging
     US_INCIDENT_LOCAL_RIGHTS: [
       'www.abc15.com', 'www.12news.com', 'www.fox10phoenix.com', 'www.azfamily.com',
       'www.wapt.com', 'www.wlbt.com', 'www.waff.com', 'www.wbrc.com',
+      'www.kgw.com', 'www.kptv.com', 'www.wmtw.com', 'dsp.delaware.gov',
+      US_LOCAL_FEEDS.find(f => f.state === 'DE' && !f.agency).host,
     ].join(','),
   };
   t.after(() => { process.env = env; });
@@ -399,6 +401,68 @@ test('US local media corroborates same-city multi-outlet reports without merging
     makeRow('of2', '12news.com', 'www.12news.com', 'Man found dead following early-morning house fire in Glendale', now - 30 * min),
   ], liveUnknown);
   assert.equal(opensFireVsFire.length, 2);
+
+  // Fire responder phrases ("Fire crews") must not add a fire subject and merge shooting with stabbing.
+  const fireCrews = await produceFor([
+    makeRow('fc1', 'kgw.com', 'www.kgw.com', 'Fire crews respond after shooting in Portland', now - 60 * min),
+    makeRow('fc2', 'kptv.com', 'www.kptv.com', 'Fire crews respond after stabbing in Portland', now - 30 * min),
+  ]);
+  assert.equal(fireCrews.length, 2);
+
+  // Conflicting named sites within one city must not merge, while matching named sites corroborate.
+  const conflictingSites = await produceFor([
+    makeRow('cs1', 'abc15.com', 'www.abc15.com', 'Shooting at Central Mall in Phoenix', now - 60 * min),
+    makeRow('cs2', '12news.com', 'www.12news.com', 'Shooting at Riverside Park in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(conflictingSites.length, 2);
+
+  const sameSite = await produceFor([
+    makeRow('sm1', 'abc15.com', 'www.abc15.com', 'Shooting at Central Mall leaves 2 injured in Phoenix', now - 60 * min),
+    makeRow('sm2', '12news.com', 'www.12news.com', 'Two hospitalized after Central Mall shooting in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(sameSite.length, 1);
+  assert.equal(sameSite[0].sources.length, 2);
+  assert.equal(sameSite[0].confidence, 'corroborated');
+
+  // Distinct non-fatal shootings with no shared event detail must not merge on shooting alone.
+  const bareShootings = await produceFor([
+    makeRow('bs1', 'abc15.com', 'www.abc15.com', 'Man injured after shooting in Phoenix', now - 60 * min),
+    makeRow('bs2', '12news.com', 'www.12news.com', 'Woman hospitalized after shooting in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(bareShootings.length, 2);
+
+  // County reports (precision: region) enforce state boundaries, 6h window, event evidence, same-station, and agency isolation.
+  const crossStateCounty = await produceFor([
+    makeRow('csc1', 'kgw.com', 'www.kgw.com', 'Police investigate shooting in Washington County', now - 60 * min),
+    makeRow('csc2', 'wmtw.com', 'www.wmtw.com', 'Police investigate shooting in Washington County', now - 30 * min),
+  ]);
+  assert.equal(crossStateCounty.length, 2);
+  assert.deepEqual(crossStateCounty.map(i => i.location.adminCodes.admin1).sort(), ['ME', 'OR']);
+
+  const countyWindow = await produceFor([
+    makeRow('cw1', 'kgw.com', 'www.kgw.com', 'Police investigate shooting in Washington County', now - 8 * 60 * min),
+    makeRow('cw2', 'kptv.com', 'www.kptv.com', 'Police investigate shooting in Washington County', now - 30 * min),
+  ]);
+  assert.equal(countyWindow.length, 2);
+
+  const countyDistinctEvents = await produceFor([
+    makeRow('cde1', 'wapt.com', 'www.wapt.com', 'Police investigate shooting in Amite County', now - 60 * min),
+    makeRow('cde2', 'wlbt.com', 'www.wlbt.com', 'Police investigate stabbing in Amite County', now - 30 * min),
+  ]);
+  assert.equal(countyDistinctEvents.length, 2);
+
+  const countySameStation = await produceFor([
+    makeRow('css1', 'wapt.com', 'www.wapt.com', 'Man dead after shooting in Amite County', now - 60 * min),
+    makeRow('css2', 'wapt.com', 'www.wapt.com', 'Second fatal shooting reported in Amite County', now - 30 * min),
+  ]);
+  assert.equal(countySameStation.length, 2);
+
+  const deMedia = US_LOCAL_FEEDS.find(f => f.state === 'DE' && !f.agency);
+  const countyAgencyFirst = await produceFor([
+    makeRow('caf1', 'dsp.delaware.gov', 'dsp.delaware.gov', 'State police investigate fatal shooting in Kent County', now - 60 * min),
+    makeRow('caf2', deMedia.sourceId, deMedia.host, 'Police investigate fatal shooting in Kent County', now - 30 * min),
+  ]);
+  assert.equal(countyAgencyFirst.length, 2);
 
   // Same publisher publishing two different articles in the same city must NOT merge.
   const sameOutlet = await produceFor([
