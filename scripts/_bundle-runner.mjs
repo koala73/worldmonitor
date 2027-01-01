@@ -270,7 +270,8 @@ async function writeSectionOutcomes(label, commands) {
     const replies = await resp.json().catch(() => null);
     const rejected = [];
     for (const [i, command] of commands.entries()) {
-      if (Array.isArray(replies) && replies[i]?.result === 'OK') written.add(command[1]);
+      const result = Array.isArray(replies) ? replies[i]?.result : undefined;
+      if (command[0] === 'DEL' ? Number.isInteger(result) : result === 'OK') written.add(command[1]);
       else rejected.push(command[1]);
     }
     if (rejected.length) console.warn(`[Bundle:${label}] section outcome records not written: ${rejected.join(', ')}`);
@@ -951,6 +952,9 @@ export async function runBundle(label, sections, opts = {}) {
         console.log(`[Bundle:${label}] section=${section.label} status=OK elapsed=${result.elapsed}s`);
       }
       ran++;
+      // The next gate could fail to read this section's freshness, and an old
+      // record would then count as a current failure.
+      if (opts.pauseRepeatedFailures && backoff) outcomeWrites.push(['DEL', sectionFailureKey(label, section.label)]);
     } else {
       if (!result.alreadyLogged) {
         console.error(`  [${section.label}] Failed after ${result.elapsed}s: ${result.reason}`);

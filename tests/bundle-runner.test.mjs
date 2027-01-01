@@ -481,6 +481,7 @@ async function startFakeUpstash({
       strings.set(key, args[0]);
       return { result: 'OK' };
     }
+    if (operation === 'DEL') return { result: strings.delete(key) ? 1 : 0 };
     if (operation === 'ZCARD') return { result: geoMembers.get(key)?.length ?? 0 };
     if (operation === 'HLEN') return { result: hashes.get(key)?.size ?? 0 };
     if (operation === 'ZRANGE') {
@@ -2300,7 +2301,7 @@ describe('pauseRepeatedFailures', () => {
       UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token, RAILWAY_GIT_COMMIT_SHA: String(++builds).padStart(40, '0'),
     }, midnight + day * DAY + hour * HOUR);
     try {
-      await body({ tick, publish, redis });
+      await body({ tick, publish, redis, exitWith: code => writeFixture(script, `process.exit(${code});`) });
     } finally {
       cleanup();
       await redis.close();
@@ -2340,6 +2341,23 @@ describe('pauseRepeatedFailures', () => {
       for (const [day, hour, status] of [[0, 9, 'GRACEFUL_FAIL'], [0, 10, 'GRACEFUL_FAIL'], [1, 8, 'GRACEFUL_FAIL'], [1, 9, 'BACKOFF failures=3'], [1, 10, 'BACKOFF failures=3']]) {
         assert.match((await tick(day, hour)).stderr, new RegExp(`status=${status}`), `day ${day} ${hour}:00`);
       }
+    });
+  });
+
+  test('a success clears the count, so an unreadable freshness key cannot bring it back', async () => {
+    await pacedTicks('recovered', clocks['legacy seed-meta'], GRACEFUL_FETCH_FAILURE_EXIT_CODE, async ({ tick, redis, exitWith }) => {
+      const key = sectionFailureKey('test', 'PACED');
+      await tick(0, 8);
+      assert.equal(JSON.parse(redis.strings.get(key)).consecutiveFailures, 1);
+      exitWith(0);
+      const recovered = await tick(0, 9);
+      assert.match(recovered.stdout, /status=OK/);
+      assert.doesNotMatch(recovered.stderr, /outcome records not written/);
+      assert.equal(redis.strings.has(key), false);
+      // No seed-meta is stored, which is what the gate sees when that read fails.
+      exitWith(GRACEFUL_FETCH_FAILURE_EXIT_CODE);
+      await tick(1, 8);
+      assert.match((await tick(1, 9)).stderr, /status=GRACEFUL_FAIL/, 'the first failure after a success still gets its retry');
     });
   });
 
