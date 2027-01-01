@@ -78,7 +78,7 @@ export default async function handler(req: Request): Promise<Response> {
   // actual entitlement verdict (covers Clerk role AND Convex tier).
   const isPro = await isCallerPremium(req);
   const bypassCache = new URL(req.url).searchParams.get('verify') === 'annual';
-  const ent = isPro && session.userId ? await getEntitlements(session.userId, { bypassCache }) : null;
+  const ent = isPro && session.userId ? await getEntitlements(session.userId, { bypassCache, requireMonthlySubscriptionShape: true }) : null;
   const planKey = hasCurrentEntitlementCoverage(ent)
     && !ent.account
     && ent.features?.tier >= 1

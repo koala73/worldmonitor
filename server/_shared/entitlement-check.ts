@@ -584,6 +584,8 @@ export interface GetEntitlementsOptions {
    * MCP pre-check for that one tool turns it on.
    */
   requireTravelRiskShape?: boolean;
+  /** Pricing must distinguish a recurring subscription from a one-time pass. */
+  requireMonthlySubscriptionShape?: boolean;
   /**
    * Skip the Redis entitlement cache and in-process negative cache so
    * post-payment activation polling observes Convex state immediately.
@@ -630,6 +632,7 @@ export async function getEntitlements(
   let inFlightKey = userId;
   if (options.requireDesktopKeyShape) inFlightKey += '\u0000desktop-key-shape';
   if (options.requireTravelRiskShape) inFlightKey += '\u0000travel-risk-shape';
+  if (options.requireMonthlySubscriptionShape) inFlightKey += '\u0000monthly-subscription-shape';
   if (options.bypassCache) inFlightKey += '\u0000bypass-cache';
   const existing = _inFlight.get(inFlightKey);
   if (existing) return existing;
@@ -673,6 +676,8 @@ function acceptCachedEntitlementRow(
   const hasRequestedTravelShape = !options.requireTravelRiskShape || hasTravelRiskShape(ent);
   if (hasCurrentEmbedAccessShape && hasRequestedTravelShape && entitlementMarkerTtlSeconds(ent) !== null) return ent;
   if (!ent.features) return null;
+  if (options.requireMonthlySubscriptionShape && ent.planKey === 'pro_monthly'
+    && !ent.account && typeof ent.monthlySubscriptionUntil !== 'number') return null;
   // Only use cached data if it hasn't expired AND has the current post-U10 shape.
   const legacySharedBudgetShape = ent.features.apiAccess === true
     && typeof ent.features.planLimits?.mcpCallsPerDay === 'number';

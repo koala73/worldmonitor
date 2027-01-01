@@ -144,6 +144,36 @@ describe('api/me/entitlement plan hint', () => {
   const route = ROUTES.find((r) => r.file === 'me/entitlement')!;
   const monthly = { planKey: 'pro_monthly', features: { tier: 1 }, validUntil: Date.now() + 60_000 };
 
+  for (const hint of [undefined, 0, monthly.validUntil]) {
+    it(`refreshes only unclassified Monthly cache rows (hint ${hint})`, async () => {
+      const fetchRoute = globalThis.fetch;
+      let reads = 0;
+      let cacheReads = 0;
+      globalThis.fetch = async (input, init) => {
+        const url = String(input);
+        if (url === `https://api.clerk.com/v1/users/${userId}`) {
+          return Response.json({ public_metadata: { plan: 'pro' } });
+        }
+        if (url.startsWith(`${REDIS}/get/entitlements`)) {
+          cacheReads++;
+          return Response.json({ result: JSON.stringify({
+            ...monthly, monthlySubscriptionUntil: hint,
+            features: { tier: 1, embedAccess: false, mcpAccess: false, planLimits: { dashboardAiCallsPerDay: 10 } },
+          }) });
+        }
+        if (url === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) {
+          reads++;
+          return Response.json({ ...monthly, monthlySubscriptionUntil: monthly.validUntil });
+        }
+        return fetchRoute(input, init);
+      };
+      const response = await call(route);
+      assert.deepEqual(await response.json(), hint === 0 ? { isPro: true } : { isPro: true, planKey: 'pro_monthly' });
+      assert.ok(cacheReads > 0);
+      assert.equal(reads, hint === undefined ? 1 : 0);
+    });
+  }
+
   it('reads Convex directly for annual confirmation even when Clerk already reports Pro', async () => {
     const fetchRoute = globalThis.fetch;
     globalThis.fetch = async (input, init) => {

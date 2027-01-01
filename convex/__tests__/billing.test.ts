@@ -5621,6 +5621,7 @@ describe("payments billing missed renewal reconciliation", () => {
         });
         expect(setCalls).toHaveLength(1);
         expect(setCalls[0]).toContain(encodeURIComponent('"planKey":"pro_monthly"'));
+        expect(setCalls[0]).toContain(encodeURIComponent('"monthlySubscriptionUntil":0'));
 
         // A downgrade landing before the delayed job fires must be what the
         // re-sync writes — the action reads at fire time by construction.

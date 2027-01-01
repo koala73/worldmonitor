@@ -171,7 +171,8 @@ export const getEntitlementsByUserId = internalQuery({
           q.eq("userId", args.userId).eq("status", "active").gt("currentPeriodEnd", Date.now()))
         .filter(q => q.eq(q.field("planKey"), "pro_monthly"))
         .first();
-      if (monthly) return { ...entitlement, monthlySubscriptionUntil: monthly.currentPeriodEnd };
+      // Zero identifies a checked non-subscriber. Missing means the cache predates this check.
+      return { ...entitlement, monthlySubscriptionUntil: monthly?.currentPeriodEnd ?? 0 };
     }
     return entitlement;
   },

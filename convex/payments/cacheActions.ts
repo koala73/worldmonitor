@@ -102,7 +102,7 @@ async function dropTrialUserRelayTierCache(
 
 async function writeEntitlementCacheToRedis(
   userId: string,
-  payload: { planKey: string; features: unknown; validUntil: number; account?: unknown },
+  payload: { planKey: string; features: unknown; validUntil: number; monthlySubscriptionUntil?: number; account?: unknown },
 ): Promise<void> {
     const url = process.env.UPSTASH_REDIS_REST_URL;
     const token = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -119,6 +119,7 @@ async function writeEntitlementCacheToRedis(
       planKey: payload.planKey,
       features: payload.features,
       validUntil: payload.validUntil,
+      monthlySubscriptionUntil: payload.monthlySubscriptionUntil,
       ...(payload.account ? { account: payload.account } : {}),
     });
 
