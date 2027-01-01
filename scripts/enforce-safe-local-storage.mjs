@@ -340,6 +340,9 @@ export const MIN_SCANNED_FILES = 700;
  * flagging it would push callers to "fix" working code.
  */
 export function rawStorageUsesIn(source) {
+  if (!source.includes('Storage') && !source.includes('\\u') && !(source.includes('[') && source.includes('\\'))) {
+    return [];
+  }
   const file = ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const counts = new Map();
   const bump = (label) => counts.set(label, (counts.get(label) ?? 0) + 1);

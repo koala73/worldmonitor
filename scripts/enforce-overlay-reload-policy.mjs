@@ -171,6 +171,7 @@ function hitsFor(code, clause, pattern) {
 
 /** Every companion hit, for the standalone check. */
 export function companionHitsIn(code) {
+  if (!code.includes('aria-modal') && !code.includes('ariaModal')) return [];
   return Object.entries(SITE_PATTERNS_BY_CLAUSE)
     .filter(([, p]) => p.kind === 'companion')
     .flatMap(([clause, p]) => hitsFor(code, clause, p));
@@ -183,8 +184,9 @@ export function companionHitsIn(code) {
  * @returns {Site[]}
  */
 export function sitesIn(code) {
+  if (!code.includes('dialog') && !code.includes('modal-overlay')) return [];
   const hits = Object.entries(SITE_PATTERNS_BY_CLAUSE)
-    .filter(([, p]) => p.kind === 'site')
+    .filter(([clause, p]) => p.kind === 'site' && (clause === '.modal-overlay' ? code.includes('modal-overlay') : code.includes('dialog')))
     .flatMap(([clause, p]) => hitsFor(code, clause, p))
     .sort((a, b) => a.line - b.line);
   const sites = [];
@@ -204,11 +206,13 @@ export function sitesIn(code) {
 
 /** @returns {Declaration[]} */
 export function declarationsIn(code) {
+  if (!code.includes('declareOverlay')) return [];
   return [...code.matchAll(fresh(DECLARATION_RE))].map((m) => ({ line: lineAt(code, m.index), receiver: m[1] ?? null }));
 }
 
 /** Receiver text of every `reload: 'safe'` declaration. */
 export function safeDeclarationsIn(code) {
+  if (!code.includes('declareOverlay')) return [];
   return [...code.matchAll(fresh(SAFE_DECLARATION_RE))].map((m) => m[1]);
 }
 
@@ -219,8 +223,9 @@ export function safeDeclarationsIn(code) {
  * are fine (a surface may re-declare per open path).
  * @returns {Violation[]}
  */
-export function violationsIn(file, code) {
-  const sites = sitesIn(code);
+export function violationsIn(file, code, precomputedSites = null) {
+  const sites = precomputedSites ?? sitesIn(code);
+  if (sites.length === 0) return [];
   const pool = declarationsIn(code);
   const unmatched = [];
   for (const site of sites.filter((s) => s.receiver !== null)) {
@@ -396,21 +401,39 @@ export function scanRepo(root = REPO_ROOT) {
     if (EXCLUDED_FILES.has(rel)) continue;
     files.push(rel);
     const source = readFileSync(abs, 'utf8');
-    const { code, ok } = lexSource(source);
+    // Blanking comments can only remove characters, never synthesize a trigger
+    // token. Still parse every file for parseDiagnostics so unparsable files
+    // remain reported identically, and skip comment-blanking when absent.
+    const hasOverlayToken = source.includes('dialog')
+      || source.includes('modal-overlay')
+      || source.includes('aria-modal')
+      || source.includes('ariaModal')
+      || source.includes('declareOverlay');
+    let code;
+    let ok;
+    if (hasOverlayToken) {
+      ({ code, ok } = lexSource(source));
+    } else {
+      const sf = ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+      ok = (sf.parseDiagnostics ?? []).length === 0;
+      code = source;
+    }
     if (!ok) {
       unparsable.push(rel);
       continue;
     }
 
-    const fileSites = sitesIn(code);
-    for (const site of fileSites) sites.push({ file: rel, ...site });
-    violations.push(...violationsIn(rel, code));
-    for (const hit of companionHitsIn(code)) {
-      if (!fileSites.some((s) => Math.abs(s.line - hit.line) <= SITE_CLUSTER_RADIUS_LINES)) {
-        loneCompanions.push({ file: rel, line: hit.line, idiom: hit.idiom });
+    if (hasOverlayToken) {
+      const fileSites = sitesIn(code);
+      for (const site of fileSites) sites.push({ file: rel, ...site });
+      violations.push(...violationsIn(rel, code, fileSites));
+      for (const hit of companionHitsIn(code)) {
+        if (!fileSites.some((s) => Math.abs(s.line - hit.line) <= SITE_CLUSTER_RADIUS_LINES)) {
+          loneCompanions.push({ file: rel, line: hit.line, idiom: hit.idiom });
+        }
       }
+      for (const receiver of safeDeclarationsIn(code)) safeDeclarations.push(`${rel} :: ${receiver}`);
     }
-    for (const receiver of safeDeclarationsIn(code)) safeDeclarations.push(`${rel} :: ${receiver}`);
 
     if (rel.startsWith(`${RELOAD_CONSUMER_DIR}/`) && hasReloadCall(source)) {
       reloadConsumers.push(rel);
