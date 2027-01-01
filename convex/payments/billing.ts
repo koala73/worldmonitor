@@ -5290,6 +5290,9 @@ export async function runPlanChange(
     if (sentDiscountCode && isDiscountRejection(err)) {
       throw new ConvexError({ kind: "PROMO_CODE_REJECTED" });
     }
+    if (kind === "pro_annual" && (!changePlanSent || providerRefused)) {
+      throw new ConvexError({ kind: "DODO_PLAN_CHANGE_NOT_APPLIED" });
+    }
     throw new ConvexError({ kind: "DODO_PLAN_CHANGE_ERROR" });
   }
   // changePlan answers before Dodo charges the card, and with

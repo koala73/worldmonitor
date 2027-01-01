@@ -772,9 +772,9 @@ export function PricingSection({ onCheckout, userId }: {
                 {/* CTA above the features, bottom-aligned so a link CTA without
                     the consent line still lines up with checkout buttons. */}
                 <div className="flex flex-col justify-end">
-                  {proPlan === 'pro_annual' ? (
+                  {proPlan === 'pro_annual' || (proPlan === 'pro_monthly' && billing === 'monthly') ? (
                     <p role="status" className="rounded-md border border-wm-green/40 bg-wm-green/10 py-2.5 text-center text-sm font-medium text-wm-green">
-                      Current plan · Pro Annual
+                      Current plan · Pro {proPlan === 'pro_annual' ? 'Annual' : 'Monthly'}
                     </p>
                   ) : proPlan === 'pending' && userId ? (
                     <button type="button" className={`rounded-md py-2.5 text-sm font-medium ${SECONDARY_CTA_CLASS}`}
@@ -783,8 +783,8 @@ export function PricingSection({ onCheckout, userId }: {
                     </button>
                   ) : (
                     <TierCta
-                      cta={proPlan === 'pro_monthly' && cta.type === 'checkout' && tier.annualProductId
-                        ? { ...cta, productId: tier.annualProductId, label: 'Switch to Annual' } : cta}
+                      cta={proPlan === 'pro_monthly' && cta.type === 'checkout' && billing === 'annual'
+                        ? { ...cta, label: 'Switch to Annual' } : cta}
                       highlighted={!!tier.highlighted}
                       loadingProductId={loadingProductId}
                       rateLimited={rateLimited || plan === 'pending'}

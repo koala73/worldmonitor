@@ -44,6 +44,7 @@ export const PLAN_CHANGE_RATE_LIMIT = {
 const PASSTHROUGH_ERRORS = new Set<string>([
   ...PLAN_CHANGE_REFUSAL_KINDS,
   'DODO_PLAN_CHANGE_ERROR',
+  'DODO_PLAN_CHANGE_NOT_APPLIED',
 ]);
 
 type EdgeCtx = { waitUntil: (p: Promise<unknown>) => void };

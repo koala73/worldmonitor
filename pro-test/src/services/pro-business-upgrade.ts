@@ -602,7 +602,7 @@ export async function runProAnnualSwitchFlow(options: AnnualSwitchOptions): Prom
             await verifyAnnualSwitch(options, previewUserId, progress);
             return;
           }
-          const rejected = SWITCH_NOT_SENT.has(applied.error) ||
+          const rejected = applied.error === 'DODO_PLAN_CHANGE_NOT_APPLIED' || SWITCH_NOT_SENT.has(applied.error) ||
             (PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error) &&
               applied.error !== 'UPGRADE_IN_PROGRESS' && applied.error !== 'ALREADY_PRO_ANNUAL');
           if (rejected) endAnnualSwitch(previewUserId);

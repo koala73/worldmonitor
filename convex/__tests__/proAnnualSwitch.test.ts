@@ -607,12 +607,28 @@ describe("switch action", () => {
       expect(changePlan).toHaveBeenCalledTimes(1);
     });
 
+    test("a failed subscription read releases the claim and reports no change through the relay", async () => {
+      vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const t = await setup(DURING);
+      retrieve.mockRejectedValue(new Error("subscription read failed"));
+      const response = await t.fetch("/relay/pro-annual-switch", {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: USER.subject, confirm: true, discounted: false }),
+      });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ error: "DODO_PLAN_CHANGE_NOT_APPLIED" });
+      expect(changePlan).not.toHaveBeenCalled();
+      expect(await claims(t)).toEqual([]);
+    });
+
     test("a failed re-check fails closed before changePlan", async () => {
       const t = await setup(DURING);
       vi.spyOn(console, "error").mockImplementation(() => {});
       retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
       previewChangePlan.mockRejectedValue(APIError.generate(500, { message: "boom" }, undefined, new Headers()));
-      await expect(run(t, accepted)).rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
+      await expect(run(t, accepted)).rejects.toThrow(/DODO_PLAN_CHANGE_NOT_APPLIED/);
       expect(changePlan).not.toHaveBeenCalled();
       expect(await claims(t)).toHaveLength(0);
     });

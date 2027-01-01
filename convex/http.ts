@@ -2930,7 +2930,7 @@ async function planChangeRelayResponse(label: string, run: () => Promise<unknown
     if (code && PRO_BUSINESS_UPGRADE_REFUSALS.has(code)) {
       return Response.json({ error: code }, { status: 409 });
     }
-    if (code === "DODO_PLAN_CHANGE_ERROR") {
+    if (code === "DODO_PLAN_CHANGE_ERROR" || code === "DODO_PLAN_CHANGE_NOT_APPLIED") {
       return Response.json({ error: code }, { status: 502 });
     }
     console.error(`[${label}] Operation failed`, err);

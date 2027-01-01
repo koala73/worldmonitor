@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 2273836
+    "raw": 2273912
   },
   "chunks": {
     "CheckoutReview": {
@@ -75,7 +75,7 @@
       "files": 1
     },
     "index": {
-      "raw": 474195,
+      "raw": 474271,
       "files": 2
     },
     "it": {

@@ -239,6 +239,14 @@ describe('/pro Pro Yearly switch flow', () => {
     });
   });
 
+  it('unlocks checkout when the server confirms the switch did not apply', async () => {
+    replies = [{ status: 200, body: QUOTE }, { status: 502, body: { error: 'DODO_PLAN_CHANGE_NOT_APPLIED' } }];
+    await runProAnnualSwitchFlow(options());
+    dialog().confirm();
+    await vi.waitFor(() => expect(annual.endAnnualSwitch).toHaveBeenCalledWith('user_a'));
+    expect(dialog().confirmLabel).not.toBe('Check status');
+  });
+
   it('re-quotes once after PROMO_ENDED and confirms only the new price', async () => {
     replies = [
       { status: 200, body: QUOTE },
