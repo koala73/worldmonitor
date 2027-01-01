@@ -168,6 +168,10 @@ await runBundle('macro', sections, {
   // <=5s lease claim, <=5s acknowledgement and process/module cleanup.
   maxBundleMs: 550_000,
   prefetchFreshness: true,
+  // All three ticks share one list of due sections. Without this, sources that
+  // are down take the same share of the budget on each tick and healthy
+  // sections behind them go stale.
+  pauseRepeatedFailures: true,
   onTerminalComplete: claim ? async () => {
     if (!await acknowledgeBundleTurn('macro', claim)) throw new Error(`could not acknowledge scheduler turn ${claim.turn}`);
   } : undefined,
