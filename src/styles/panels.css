@@ -200,6 +200,47 @@ input.panel-input {
   cursor: not-allowed;
 }
 
+/* Fulfill the touch-override contract for shared panel tabs, filter chips,
+   selects, and inputs on coarse-pointer devices and prevent iOS Safari
+   focus auto-zoom on narrow viewports and landscape phones. */
+@media (pointer: coarse) {
+  .panel-tab {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .panel-filter {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  select.panel-select,
+  input.panel-input {
+    min-height: 44px;
+  }
+
+  select.panel-select {
+    padding: 8px 28px 8px 10px;
+  }
+
+  input.panel-input {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  select.panel-select,
+  input.panel-input,
+  textarea.panel-input {
+    font-size: max(var(--fs-input-min), calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)));
+  }
+
+  select.panel-select,
+  input.panel-input {
+    height: auto;
+  }
+}
+
 /* ----------------------------------------------------------
    Panel stat tiles
    A repeated cell of one figure and its label that sums up a panel.
@@ -2028,6 +2069,29 @@ input.panel-input {
   white-space: nowrap;
 }
 
+@media (pointer: coarse) {
+  .fdi-filter-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .fdi-sort {
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .fdi-filter {
+    max-width: none;
+    flex: 1 1 140px;
+  }
+
+  .fdi-filter[data-filter="investingCountry"] {
+    flex-basis: 100%;
+  }
+}
+
 .fdi-sort:hover {
   border-color: var(--text-faint);
   color: var(--text-secondary);
@@ -2669,6 +2733,24 @@ input.panel-input {
 
 .price-input {
   text-transform: uppercase;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .price-controls .price-input[maxlength="3"] {
+    min-width: 72px;
+  }
+
+  .price-controls .price-input[type="number"] {
+    min-width: 5em;
+  }
+
+  .price-controls .price-input[type="date"] {
+    min-width: 160px;
+  }
+
+  .price-controls select.price-input {
+    min-width: min(100%, 16ch + 40px);
+  }
 }
 
 .price-mode-toggle {

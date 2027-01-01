@@ -72,6 +72,7 @@
   --fs-sm: 11px;   /* tabs, controls, table cells and row names; never a sentence */
   --fs-md: 12px;   /* emphasised short text in rows (names, symbols) */
   --fs-lg: 14px;   /* emphasised values: numbers, never words */
+  --fs-input-min: 16px; /* mobile form controls, to avoid focus zoom */
   --fs-xl: 18px;   /* stat numerals */
   /* Reading text: every headline, item title, summary, description and paragraph a
      user reads as a sentence. One size on every viewport, so a description never
@@ -30352,15 +30353,15 @@ body.map-width-resizing {
   }
 
   #panelsGrid .panel {
-    scroll-margin-top: 140px;
+    scroll-margin-top: 152px;
   }
 
   .mobile-panel-nav-chip {
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    min-height: 32px;
-    padding: 4px 14px;
+    min-height: 44px;
+    padding: 8px 14px;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--surface);
