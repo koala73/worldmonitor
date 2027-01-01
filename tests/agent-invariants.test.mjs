@@ -482,6 +482,26 @@ describe('enforce-agent-invariants', () => {
     assert.deepEqual(scan(), expected, 'a failing run cannot publish clean results');
   });
 
+  it('catches escaped triggers in runAllChecks when raw text lacks plain trigger substrings', (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'wm-invariants-escapes-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    for (const dir of ['api', 'src']) mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, 'api/edge.ts'), "import h from 'node:htt\\p';\n");
+    writeFileSync(join(root, 'src/bind.ts'), 'const f = globalThis.fetch.b\\u0069nd(globalThis);\n');
+    writeFileSync(join(root, 'src/home.ts'), "const p = '/Us\\ers/alice/creds';\nconst q = '/ho\\\nme/bob/creds';\n");
+    const found = runAllChecks(root, { includeStrayBundleFixtures: false, cache: null });
+    assert.deepEqual(
+      found.map((v) => `${v.file}:${v.rule}`).sort(),
+      [
+        'api/edge.ts:no-edge-node-http-zlib',
+        'src/bind.ts:no-fetch-bind',
+        'src/home.ts:no-custom-env-or-home-literal',
+        'src/home.ts:no-custom-env-or-home-literal',
+      ],
+    );
+  });
+
   it('passes cleanly on the current repository (isolated from parallel bundle-runner fixtures)', () => {
     assert.deepEqual(runAllChecks(undefined, { includeStrayBundleFixtures: false }), []);
   });
