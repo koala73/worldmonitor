@@ -421,11 +421,26 @@ const US_GENERIC_SUBLOCATION_WORDS = new Set(usTokens(`
   parking lot garage entrance exit lobby patio hallway roof rooftop basement floor wing sidewalk driveway ramp concourse
 `));
 
-const US_STREET_SUFFIX_WORDS = new Set(usTokens(`
-  road street avenue highway boulevard drive lane way parkway freeway expressway interstate
-`));
+const US_STREET_CANONICAL: Readonly<Record<string, string>> = {
+  road: 'road',
+  street: 'street',
+  ave: 'avenue',
+  avenue: 'avenue',
+  highway: 'highway',
+  hwy: 'highway',
+  blvd: 'boulevard',
+  boulevard: 'boulevard',
+  drive: 'drive',
+  lane: 'lane',
+  way: 'way',
+  pkwy: 'parkway',
+  parkway: 'parkway',
+  freeway: 'freeway',
+  expressway: 'expressway',
+  interstate: 'interstate',
+};
 
-const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b(?!\s+(?:victim|suspect|person|man|woman|teen|child|boy|girl|driver|passenger|officer|deputy|patient|arrest|death|fatality|body)\b)/;
+const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b(?!\s+(?:victim|suspect|person|man|woman|teen|child|boy|girl|driver|passenger|officer|deputy|patient|arrest|death|fatality|body|details?|info|information|updates?|video|footage|photos?|images?|reports?|findings?|evidence|leads?|charges?|timeline|statement|release)\b)/;
 
 function usSeparateEventMarker(text: string): string {
   const m = text.match(US_SEPARATE_EVENT_RE)?.[1];
@@ -468,31 +483,36 @@ function usNamedSites(text: string, location: IncidentLocation): UsNamedSiteSet 
   for (const match of text.matchAll(US_CORRIDOR_RE)) {
     if (match[1]) corridors.add(`i${match[1]}`);
     else if (match[2]) corridors.add(`loop${match[2]}`);
-    else if (match[3]) corridors.add(`hwy${match[3]}`);
-    else if (match[4]) corridors.add(`sr${match[4]}`);
-    else if (match[5]) corridors.add(`us${match[5]}`);
-    else if (match[6]) corridors.add(`route${match[6]}`);
+    else {
+      // Unify numbered highway aliases ("Highway 101", "US 101", "SR 101", "Route 101").
+      const routeNum = match[3] ?? match[4] ?? match[5] ?? match[6];
+      if (routeNum) corridors.add(`hwy${routeNum}`);
+    }
   }
   const withoutCorridors = text.replace(US_CORRIDOR_RE, ' ');
   for (const match of withoutCorridors.matchAll(US_SITE_PREP_RE)) {
     const rest = withoutCorridors.slice(match.index + match[0].length);
     const words = (rest.match(/^[a-z0-9'-]+(?:\s+[a-z0-9'-]+){0,4}/)?.[0] ?? '').split(/\s+/);
     const phraseTokens: string[] = [];
-    let hasStreetSuffix = false;
     for (const raw of words) {
       if (!raw || US_SITE_STOP_RE.test(raw)) break;
       for (const word of usTokens(raw)) {
-        if (US_STREET_SUFFIX_WORDS.has(word)) {
-          hasStreetSuffix = true;
+        if (/^\d+$/.test(word) || place.has(word)) continue;
+        const streetWord = US_STREET_CANONICAL[word];
+        if (streetWord) {
+          phraseTokens.push(streetWord);
           continue;
         }
-        if (/^\d+$/.test(word) || US_NON_SITE_WORDS.has(word) || place.has(word)) continue;
+        if (US_NON_SITE_WORDS.has(word)) continue;
         if (GENERIC_US_WORDS.has(word) && !US_VENUE_TYPE_WORDS.has(word)) continue;
         phraseTokens.push(word);
       }
     }
-    // Generic sublocations alone (e.g. "at a parking lot") do not identify a named venue.
-    if (!phraseTokens.some(token => !US_VENUE_TYPE_WORDS.has(token) && !US_GENERIC_SUBLOCATION_WORDS.has(token))) {
+    // Generic sublocations or bare road-type words alone do not identify a named site.
+    if (!phraseTokens.some(token =>
+      !US_VENUE_TYPE_WORDS.has(token) &&
+      !US_GENERIC_SUBLOCATION_WORDS.has(token) &&
+      !(token in US_STREET_CANONICAL))) {
       continue;
     }
     // Strip trailing sublocation descriptors (e.g. "Central Mall parking lot" -> "central mall")
@@ -502,8 +522,10 @@ function usNamedSites(text: string, location: IncidentLocation): UsNamedSiteSet 
            phraseTokens.slice(0, -1).some(token => !US_VENUE_TYPE_WORDS.has(token))) {
       phraseTokens.pop();
     }
+    const lastToken = phraseTokens[phraseTokens.length - 1]!;
+    const isStreetCorridor = phraseTokens.length >= 2 && lastToken in US_STREET_CANONICAL;
     const identity = phraseTokens.join(' ');
-    if (hasStreetSuffix) corridors.add(identity);
+    if (isStreetCorridor) corridors.add(identity);
     else venues.add(identity);
   }
   return { venues, corridors };

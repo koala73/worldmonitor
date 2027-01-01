@@ -452,6 +452,35 @@ test('US local media corroborates same-city multi-outlet reports without merging
   assert.equal(venueAndGenericParkingLot.length, 1);
   assert.equal(venueAndGenericParkingLot[0].confidence, 'corroborated');
 
+  // Venue names starting with a road word ("Lane Bryant") remain venues, and distinct road types
+  // ("Central Parkway" vs "Central Avenue") remain distinct corridors.
+  const laneBryantVsMall = await produceFor([
+    makeRow('lb1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Lane Bryant in Phoenix', now - 60 * min),
+    makeRow('lb2', '12news.com', 'www.12news.com', 'Man killed after shooting at Central Mall in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(laneBryantVsMall.length, 2);
+
+  const distinctRoadTypes = await produceFor([
+    makeRow('drt1', 'abc15.com', 'www.abc15.com', 'Shooting on Central Parkway in Phoenix', now - 60 * min),
+    makeRow('drt2', '12news.com', 'www.12news.com', 'Shooting on Central Avenue in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(distinctRoadTypes.length, 2);
+
+  // Numbered highway aliases ("Highway 101" vs "US 101") and update phrases ("new shooting details") corroborate.
+  const highwayAlias = await produceFor([
+    makeRow('ha1', 'kgw.com', 'www.kgw.com', 'Fatal crash on Highway 101 in Newport', now - 60 * min),
+    makeRow('ha2', 'kptv.com', 'www.kptv.com', 'One dead after crash on US 101 in Newport', now - 30 * min),
+  ], liveUnknown);
+  assert.equal(highwayAlias.length, 1);
+  assert.equal(highwayAlias[0].confidence, 'corroborated');
+
+  const newDetails = await produceFor([
+    makeRow('nd1', 'abc15.com', 'www.abc15.com', 'Police release details after fatal shooting in Phoenix', now - 60 * min),
+    makeRow('nd2', '12news.com', 'www.12news.com', 'Police release new shooting details after deadly incident in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(newDetails.length, 1);
+  assert.equal(newDetails[0].confidence, 'corroborated');
+
   const interveningGeneric = await produceFor([
     makeRow('ig1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Central Mall in Phoenix', now - 90 * min),
     makeRow('ig2', '12news.com', 'www.12news.com', 'Man killed after shooting in Phoenix', now - 60 * min),
