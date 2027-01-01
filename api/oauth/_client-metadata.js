@@ -80,6 +80,8 @@ const TRUSTED_CLIENT_METADATA_URLS = new Set([
   'https://manufact.com/oauth/client-metadata.json',
   // Hermes Agent (Nous Research)
   'https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json',
+  // Automatio
+  'https://automatio.ai/api/integrations/mcp/oauth/client-metadata',
 ]);
 
 // Vendors that host one document per connector. The id is one path segment,
