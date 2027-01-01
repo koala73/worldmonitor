@@ -420,8 +420,9 @@ export function checkPanelRegistration(componentFiles, panelLayoutSource) {
   const declaredPanels = [];
   const extendedBaseNames = new Set();
 
-  for (const { file, code } of componentFiles) {
-    const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  for (const { file, code, source } of componentFiles) {
+    if (!source && !code.includes('extends') && !code.includes('\\u')) continue;
+    const sf = source ?? ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
     function visit(node) {
       if (ts.isClassDeclaration(node) && node.name && node.heritageClauses) {
         const isAbstract = node.modifiers?.some((m) => m.kind === ts.SyntaxKind.AbstractKeyword);
@@ -1030,29 +1031,45 @@ export function runAllChecks(root = REPO_ROOT, { includeStrayBundleFixtures = tr
 
     const code = readFileSync(path.join(root, rel), 'utf8');
     const serverHandler = /^server\/worldmonitor\/.*\.ts$/.test(rel);
+    const isApiOrServer = /^(?:api|server)\//.test(rel);
+    const isSeeder = /^scripts\/seed-[^/]+\.mjs$/.test(rel) && !rel.includes('seed-bundle-');
+    const isComponent = /^src\/components\/.*\.ts$/.test(rel);
     const key = cache?.key(serverHandler ? healthKey + rel : rel, code);
-    if (/^src\/components\/.*\.ts$/.test(rel)) {
-      componentFiles.push({ file: rel, code });
+    const componentEntry = isComponent ? { file: rel, code, source: null } : null;
+    if (componentEntry) {
+      componentFiles.push(componentEntry);
       componentKeys.push(key);
     }
     if (cache?.get(key) !== undefined) continue;
 
-    const source = parseSource(rel, code);
-    violations.push(...checkFetchBind(rel, source));
-    violations.push(...checkEnvParsersAndAbsHome(rel, source));
+    // Sound token pre-filter: skip AST parsing when no active rule's trigger
+    // token (nor any JS escape sequence that could synthesize one) appears in
+    // the file. Identifiers can only escape via \u; string/template literals
+    // can also use identity (\p), hex (\x), octal, or line-continuation escapes,
+    // all of which contain a backslash. Seeder checks test for absence of
+    // runSeed, so seeders always parse.
+    const hasIdentEscape = code.includes('\\u');
+    const hasStringEscape = code.includes('\\');
+    const needsFetchBind = (code.includes('bind') && code.includes('fetch')) || hasIdentEscape;
+    const needsEnvHome = code.includes('/Users/')
+      || code.includes('/home/')
+      || (!CANONICAL_ENV_READER_FILES.has(rel) && code.includes('.env') && code.includes('readFile'))
+      || hasStringEscape;
+    const needsEdge = isApiOrServer && (code.includes('http') || code.includes('zlib') || hasStringEscape);
+    const needsSeeder = isSeeder;
+    const needsRawRead = serverHandler && (code.includes('getCachedJson') || hasIdentEscape);
+    const needsUa = (isSeeder || serverHandler) && (code.includes('fetch') || hasIdentEscape);
+    const needsPanel = isComponent && (code.includes('extends') || hasIdentEscape);
 
-    if (/^(?:api|server)\//.test(rel)) {
-      violations.push(...checkEdgeNodeImports(rel, source));
-    }
-
-    if (/^scripts\/seed-[^/]+\.mjs$/.test(rel) && !rel.includes('seed-bundle-')) {
-      violations.push(...checkSeederRunSeed(rel, source));
-      violations.push(...checkServerFetchUserAgent(rel, source));
-    }
-
-    if (serverHandler) {
-      violations.push(...checkSeedOwnedRedisRawRead(rel, source, seedOwnedKeys));
-      violations.push(...checkServerFetchUserAgent(rel, source));
+    if (needsFetchBind || needsEnvHome || needsEdge || needsSeeder || needsRawRead || needsUa || needsPanel) {
+      const source = parseSource(rel, code);
+      if (componentEntry) componentEntry.source = source;
+      if (needsFetchBind) violations.push(...checkFetchBind(rel, source));
+      if (needsEnvHome) violations.push(...checkEnvParsersAndAbsHome(rel, source));
+      if (needsEdge) violations.push(...checkEdgeNodeImports(rel, source));
+      if (needsSeeder) violations.push(...checkSeederRunSeed(rel, source));
+      if (needsRawRead) violations.push(...checkSeedOwnedRedisRawRead(rel, source, seedOwnedKeys));
+      if (needsUa) violations.push(...checkServerFetchUserAgent(rel, source));
     }
     cache?.remember(key);
   }

@@ -148,6 +148,18 @@ describe('raw localStorage guard (#7833)', () => {
     );
   });
 
+  it('detects escaped localStorage identifiers and bracket-accessed string/template literals', () => {
+    for (const sample of [
+      "window['localSt\\orage'].getItem('k');",
+      'window[`localSt\\orage`].getItem("k");',
+      "window['localStor\\\nage'].getItem('k');",
+      "window['local\\123torage'].getItem('k');",
+    ]) {
+      assert.deepEqual(rawStorageUsesIn(sample), ['<global>.localStorage x1'], sample);
+    }
+    assert.deepEqual(rawStorageUsesIn("local\\u0053torage.getItem('k');"), ['localStorage.<member> x1']);
+  });
+
   it('keeps the sites #7833 migrated off raw storage', () => {
     // These had genuinely unguarded, reachable dereferences before #7833.
     // Re-listing one here would silence the guard on a regression.

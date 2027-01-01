@@ -77,9 +77,15 @@ import ts from 'typescript';
  * LOUDLY as an inventory mismatch instead.
  */
 export function lexSource(source) {
-  const file = ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const out = source.split('');
+  const hasCommentSyntax = source.includes('//') || source.includes('/*');
+  const file = ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, hasCommentSyntax, ts.ScriptKind.TS);
+  const parseErrors = file.parseDiagnostics ?? [];
+  if (!hasCommentSyntax) {
+    return { code: source, ok: parseErrors.length === 0, terminalMode: parseErrors.length === 0 ? 'code' : 'parse-error' };
+  }
+  let out = null;
   const blankRange = (pos, end) => {
+    if (!out) out = source.split('');
     for (let i = pos; i < end && i < out.length; i++) {
       // Newlines survive in every range, so byte offsets and line numbers
       // still line up with the original for error reporting.
@@ -119,8 +125,7 @@ export function lexSource(source) {
   // `parseDiagnostics` is TypeScript-internal but stable, and it is the honest
   // signal here: a file this scanner cannot parse is one it cannot be trusted
   // to have read.
-  const parseErrors = file.parseDiagnostics ?? [];
-  return { code: out.join(''), ok: parseErrors.length === 0, terminalMode: parseErrors.length === 0 ? 'code' : 'parse-error' };
+  return { code: out ? out.join('') : source, ok: parseErrors.length === 0, terminalMode: parseErrors.length === 0 ? 'code' : 'parse-error' };
 }
 
 /**
