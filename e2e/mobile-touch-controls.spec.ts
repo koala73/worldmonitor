@@ -25,10 +25,10 @@ for (const width of [375, 390]) {
       });
       await page.goto('/', { waitUntil: 'domcontentloaded' });
       const chips = page.locator('.mobile-panel-nav-chip');
-      await expect(chips.first()).toBeVisible({ timeout: 20000 });
-      for (const height of await chips.evaluateAll(els => els.map(el => el.getBoundingClientRect().height))) {
-        expect(height).toBeGreaterThanOrEqual(44);
-      }
+      // MobilePanelNav.refresh replaces the chip list during dashboard startup.
+      await expect.poll(() => chips.evaluateAll(els =>
+        els.length ? Math.min(...els.map(el => el.getBoundingClientRect().height)) : 0,
+      ), { timeout: 20000 }).toBeGreaterThanOrEqual(44);
 
       // These shared selectors are used outside the Investments and Airline panels.
       const sizes = await page.locator('#panelsGrid').evaluate(grid => {
@@ -68,7 +68,7 @@ for (const [width, touch] of [[375, true], [390, true], [667, false], [844, true
         for (const selector of ['.panel-tab', '.fdi-filter', '#priceFromInput']) {
           const control = page.locator(selector).first();
           await expect(control).toHaveCSS('font-size', '11px');
-          expect(await control.evaluate(el => el.offsetHeight)).toBeLessThan(44);
+          expect(await control.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(44);
         }
         return;
       }
@@ -80,7 +80,7 @@ for (const [width, touch] of [[375, true], [390, true], [667, false], [844, true
         const size = await control.evaluate(el => {
           const style = getComputedStyle(el);
           return {
-            height: el.offsetHeight,
+            height: el.getBoundingClientRect().height,
             textHeight: el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
             lineHeight: parseFloat(style.lineHeight),
           };
@@ -90,9 +90,9 @@ for (const [width, touch] of [[375, true], [390, true], [667, false], [844, true
       }
       if (touch) {
         for (const button of await page.locator('.panel-tab, .fdi-filter-toggle, .fdi-sort').all()) {
-          expect(await button.evaluate(el => el.offsetHeight)).toBeGreaterThanOrEqual(44);
+          expect(await button.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
         }
-        expect(await page.locator('.fdi-filter-toggle').evaluate(el => el.offsetWidth)).toBeGreaterThanOrEqual(44);
+        expect(await page.locator('.fdi-filter-toggle').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(44);
       }
 
       // A select can clip its selected text even when its box fits the panel.
@@ -117,7 +117,7 @@ for (const [width, touch] of [[375, true], [390, true], [667, false], [844, true
       }
       expect(await page.locator('.price-controls').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       for (const [selector, minimum] of [['#priceFromInput', 72], ['#priceDepInput', 160], ['#priceCabinSelect', 140]] as const) {
-        expect(await page.locator(selector).evaluate(el => el.offsetWidth)).toBeGreaterThanOrEqual(minimum);
+        expect(await page.locator(selector).evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(minimum);
       }
       await page.locator('[data-price-mode="dates"]').click();
       const days = page.locator('#datesTripDurInput');

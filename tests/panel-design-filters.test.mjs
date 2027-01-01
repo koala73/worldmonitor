@@ -57,7 +57,7 @@ const ALLOWED = new Set([
 function rules(source) {
   const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
   const out = [];
-  const walk = (text) => {
+  const walk = (text, media = '') => {
     let i = 0;
     while (i < text.length) {
       const open = text.indexOf('{', i);
@@ -70,8 +70,8 @@ function rules(source) {
         else if (text[j] === '}') depth--;
       }
       const body = text.slice(open + 1, j - 1);
-      if (prelude.startsWith('@')) walk(body);
-      else out.push({ selector: prelude.replace(/\s+/g, ' '), body });
+      if (prelude.startsWith('@')) walk(body, prelude.startsWith('@media') ? prelude : media);
+      else out.push({ selector: prelude.replace(/\s+/g, ' '), body, media });
       i = j;
     }
   };
@@ -100,13 +100,17 @@ const injected = components.map(({ file, source }) => ({
     .flatMap((m) => rules(m[1] ?? m[2])),
 }));
 const panels = sheets.find((s) => s.file === 'panels.css');
-const rule = (selector) => {
-  const found = panels.rules.filter((r) => r.selector === selector);
-  assert.equal(found.length, 1, `panels.css needs exactly one \`${selector}\` rule`);
+const rule = (selector, media = '') => {
+  const found = panels.rules.filter((r) => r.selector === selector && r.media === media);
+  assert.equal(found.length, 1, `panels.css needs exactly one \`${selector}\` rule in ${media || 'base styles'}`);
   return decls(found[0].body);
 };
 
 describe('panel filter primitive', () => {
+  it('raises the touch target for coarse pointers', () => {
+    assert.equal(rule('.panel-filter', '@media (pointer: coarse)')['min-height'], '44px');
+  });
+
   it('defines the spec shape, a quiet active state and the red live modifier', () => {
     const base = rule('.panel-filter');
     assert.deepEqual(
