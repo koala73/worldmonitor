@@ -51,6 +51,13 @@ import { isDiscountRejection } from "./checkout";
 import { isLikelyBillingEmailTypo } from "../lib/billingEmailTypo";
 import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
 import { activePromoFor, promoPriceCents } from "../../shared/promo-campaign";
+import {
+  creditCodeExpiry,
+  findPeriodPaymentId,
+  periodPriceShare,
+  planChangeCreditBps,
+  planChangeCreditCode,
+} from "./planChangeCredit";
 
 // ---------------------------------------------------------------------------
 // Billing REST SDK client
@@ -4731,6 +4738,106 @@ function planChangeParams(toProductId: string, discountCode: string | null) {
   };
 }
 
+/** Plan-change body when a credit code, not Dodo's proration, carries the unused period. */
+function creditedPlanChangeParams(toProductId: string, creditCode: string) {
+  return {
+    ...planChangeParams(toProductId, creditCode),
+    proration_billing_mode: "full_immediately" as const,
+  };
+}
+
+/**
+ * Only yearly sources need the check. A monthly period's credit can be off by
+ * part of one month at most, and the monthly switches stay on their shorter path.
+ */
+function creditsYearlyPeriod(candidate: { fromPlanKey: string }): boolean {
+  return PRODUCT_CATALOG[candidate.fromPlanKey]?.billingPeriod === "annual";
+}
+
+/** What is left of a confirm's shared read window. A spent window fails as a Dodo timeout would. */
+function remainingConfirmReadOptions(deadline: number): { timeout: number } {
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) throw new APIConnectionTimeoutError({ message: "change-plan confirm read window spent" });
+  return { timeout: remainingMs };
+}
+
+/**
+ * The credit code this change needs, or null when Dodo's own proration is
+ * right (see planChangeCredit.ts). Throws when the running period's price
+ * cannot be read: an unreadable credit is never sent.
+ *
+ * `listPreview` is the change previewed without a code, for the new plan's
+ * price. A confirm passes null and it is read only when a code is needed.
+ */
+async function resolvePlanChangeCreditCode(
+  client: Pick<DodoPayments, "subscriptions" | "payments" | "discounts">,
+  candidate: { dodoSubscriptionId: string; fromProductId: string; toProductId: string },
+  listPreview: Awaited<ReturnType<DodoPayments["subscriptions"]["previewChangePlan"]>> | null,
+  requestOptions: () => { timeout: number },
+): Promise<string | null> {
+  const { dodoSubscriptionId, toProductId } = candidate;
+  const options = requestOptions();
+  const [subscription, payments] = await Promise.all([
+    client.subscriptions.retrieve(dodoSubscriptionId, options),
+    client.payments.list({ subscription_id: dodoSubscriptionId, status: "succeeded", page_size: 20 }, options),
+  ]);
+  // Already moved (a repeated confirm, the portal): the caller's own checks answer.
+  if (subscription.product_id !== candidate.fromProductId) return null;
+  const paymentId = findPeriodPaymentId(payments.items ?? [], dodoSubscriptionId, subscription.previous_billing_date);
+  if (!paymentId) throw new Error("no payment found for the running period");
+  const payment = await client.payments.retrieve(paymentId, requestOptions());
+  const share = periodPriceShare(subscription, payment);
+  if (share === null) throw new Error(`discounts on the running period cannot be read: ${paymentId}`);
+  if (share >= 1) return null;
+
+  const now = Date.now();
+  const { new_plan: newPlan } = listPreview ?? await client.subscriptions.previewChangePlan(
+    dodoSubscriptionId,
+    planChangeParams(toProductId, null),
+    requestOptions(),
+  );
+  if (typeof newPlan?.recurring_pre_tax_amount !== "number" || String(newPlan.currency) !== String(subscription.currency)) {
+    throw new Error("new plan price is not in the subscription's currency");
+  }
+  const bps = planChangeCreditBps({
+    storedPrice: subscription.recurring_pre_tax_amount,
+    share,
+    newPrice: newPlan.recurring_pre_tax_amount,
+    periodStart: subscription.previous_billing_date,
+    periodEnd: subscription.next_billing_date,
+    now,
+  });
+  if (bps === null) throw new Error("credit for the running period does not fit the new plan's first period");
+  const amount = Math.max(1, bps); // Dodo's smallest discount.
+  const code = await planChangeCreditCode(process.env.DODO_API_KEY!, {
+    subscriptionId: dodoSubscriptionId,
+    toProductId,
+    periodStart: subscription.previous_billing_date,
+    bps: amount,
+    now,
+  });
+  try {
+    await client.discounts.create({
+      code,
+      type: "percentage",
+      amount,
+      name: "Credit for unused time on the previous plan",
+      restricted_to: [toProductId],
+      subscription_cycles: 1,
+      // More than one so a declined card can be retried the same day.
+      usage_limit: 3,
+      expires_at: creditCodeExpiry(now),
+    }, requestOptions());
+  } catch (err) {
+    // An earlier quote today made it. Any other refusal leaves no such code.
+    const status = (err as { status?: unknown } | null)?.status;
+    if (typeof status !== "number" || status < 400 || status >= 500 || status === 429) throw err;
+    const existing = await client.discounts.retrieveByCode(code, requestOptions()).catch(() => null);
+    if (existing?.amount !== amount) throw err;
+  }
+  return code;
+}
+
 /**
  * Preview or apply one in-place plan change. For "pro_annual" the running
  * promotion (shared/promo-campaign.ts) adds its Dodo code:
@@ -4809,17 +4916,18 @@ export async function runPlanChange(
   if (!confirm) {
     // Each attempt gets what is left of the shared budget, capped at the usual
     // per-call timeout. One that no longer fits fails as a Dodo timeout would.
-    const requestPreview = (discountCode: string | null) => {
+    const previewOptions = () => {
       const remainingMs = previewDeadline - Date.now();
       if (remainingMs < PLAN_CHANGE_PREVIEW_MIN_ATTEMPT_MS) {
         throw new APIConnectionTimeoutError({ message: "change-plan preview budget spent" });
       }
-      return client.subscriptions.previewChangePlan(
-        candidate.dodoSubscriptionId,
-        planChangeParams(candidate.toProductId, discountCode),
-        { timeout: Math.min(PRO_BUSINESS_UPGRADE_TIMEOUT_MS, remainingMs) },
-      );
+      return { timeout: Math.min(PRO_BUSINESS_UPGRADE_TIMEOUT_MS, remainingMs) };
     };
+    const requestPreview = (discountCode: string | null) => client.subscriptions.previewChangePlan(
+      candidate.dodoSubscriptionId,
+      planChangeParams(candidate.toProductId, discountCode),
+      previewOptions(),
+    );
     try {
       let discounted = promo !== null;
       let preview: Awaited<ReturnType<typeof requestPreview>>;
@@ -4834,7 +4942,19 @@ export async function runPlanChange(
         discounted = false;
         preview = await requestPreview(null);
       }
-      const summary = preview.immediate_charge.summary;
+      let summary = preview.immediate_charge.summary;
+      if (creditsYearlyPeriod(candidate)) {
+        // The renewal still comes from the uncoded preview; only the charge changes.
+        const creditCode = await resolvePlanChangeCreditCode(client, candidate, preview, previewOptions);
+        if (creditCode) {
+          const credited = await client.subscriptions.previewChangePlan(
+            candidate.dodoSubscriptionId,
+            creditedPlanChangeParams(candidate.toProductId, creditCode),
+            previewOptions(),
+          );
+          summary = credited.immediate_charge.summary;
+        }
+      }
       const listCents = PRODUCT_CATALOG[candidate.toPlanKey]?.priceCents;
       const recurringCents = preview.new_plan?.recurring_pre_tax_amount;
       // With a discount code, Dodo reports the discounted first period as the
@@ -4894,7 +5014,8 @@ export async function runPlanChange(
     throw new ConvexError({ kind: "PROMO_ENDED" });
   }
   const sentDiscountCode = args.discounted === true && promo ? promo.discountCode : null;
-  const params = planChangeParams(candidate.toProductId, sentDiscountCode);
+  let params: ReturnType<typeof planChangeParams> | ReturnType<typeof creditedPlanChangeParams> =
+    planChangeParams(candidate.toProductId, sentDiscountCode);
 
   // Everything the confirm does, from action entry to the outcome wait, fits this window.
   const confirmDeadline = confirmStartedAt + PLAN_CHANGE_CONFIRM_WORST_CASE_MS;
@@ -4915,7 +5036,14 @@ export async function runPlanChange(
     // The reads before changePlan run side by side, so together they fit the
     // one 15 s window the retrieve alone used. changePlan keeps its own
     // timeout: a change in flight is never cut short.
-    const readOptions = { timeout: PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS };
+    const readDeadline = Date.now() + PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS;
+    if (creditsYearlyPeriod(candidate)) {
+      // These reads come out of the same window, so the worst case is unchanged.
+      const creditOptions = () => remainingConfirmReadOptions(readDeadline);
+      const creditCode = await resolvePlanChangeCreditCode(client, candidate, null, creditOptions);
+      if (creditCode) params = creditedPlanChangeParams(candidate.toProductId, creditCode);
+    }
+    const readOptions = remainingConfirmReadOptions(readDeadline);
     // The outcome window opens a little before the send, for clock skew; the
     // payments already in it belong to earlier attempts.
     paymentsSince = new Date(Date.now() - PLAN_CHANGE_PAYMENT_SKEW_MS).toISOString();
