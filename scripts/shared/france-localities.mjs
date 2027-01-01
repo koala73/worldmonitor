@@ -47,6 +47,7 @@ const PLACE = new RegExp(
 );
 const RESIDENCE_PREFIX = /\b(?:residant|domiciliee?s?|originaires?)\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
 const INCIDENT_AT_RESIDENCE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison))\b/;
+const OTHER_PERSON_HOME_CLAUSE = /\b(?:suspect|auteur|agresseur|tireur|interpelle|arrete|garde a vue)\b/;
 const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
 // Consume one or both complete endpoints, including names such as Le Havre and
@@ -92,7 +93,9 @@ export function frenchLocality(text, fullEvidence = text) {
     // Extend only while the gazetteer contains a longer name with this prefix.
     let name = contracted + match[1];
     let after = text.slice(match.index + match[0].length);
-    if (RESIDENCE_PREFIX.test(normalize(beforePlace)) && !INCIDENT_AT_RESIDENCE.test(normalize(after))) continue;
+    const clauseAfter = normalize(after).replace(/^,\s*/, '').split(/[,;.:!?]/)[0];
+    if (RESIDENCE_PREFIX.test(normalize(beforePlace)) &&
+        (!INCIDENT_AT_RESIDENCE.test(clauseAfter) || OTHER_PERSON_HOME_CLAUSE.test(clauseAfter))) continue;
     while (namePrefixes.has(normalize(name))) {
       const next = after.match(/^\s+([\p{L}’'-]+)/u);
       if (!next) break;
@@ -110,7 +113,7 @@ export function frenchLocality(text, fullEvidence = text) {
     if (!choices) continue;
     // Accept a local desk heading or a qualifier immediately after the place.
     // A department mentioned elsewhere may refer to a different event.
-    const heading = normalize(prefix).split(/[.!?;]/).at(-1).split(':');
+    const heading = normalize(beforePlace).split(/[.!?;]/).at(-1).split(':');
     const suffix = normalize(after).trimStart();
     // A canton or province is not a French department qualifier. Do not
     // fall back to a unique commune when that context cannot be verified.

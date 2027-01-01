@@ -1119,6 +1119,24 @@ test('French contracted articles resolve Le/Les communes without summary destina
   assert.equal(atResidence.store.incidents[0].location.label, 'Le Mans');
   assert.equal(atResidence.store.incidents[0].location.adminCodes.inseeCode, '72181');
 
+  // Another person's home arrest in a later clause must not disable the residence exclusion.
+  const suspectHomeArrest = await produceIncidents(reader([withSnippet(
+    'suspect-home-arrest',
+    'Un homme domicilié au Mans blessé par balle, le suspect interpellé chez lui',
+    'La fusillade a eu lieu à Paris.',
+  )]), now);
+  assert.equal(suspectHomeArrest.store.incidents.length, 1);
+  assert.equal(suspectHomeArrest.store.incidents[0].location.label, 'Paris');
+
+  // Department desk heading before a contracted generic name ("Morbihan : au Palais") stays qualified.
+  const headingQualified = await produceIncidents(reader([withSnippet(
+    'morbihan-palais',
+    'Morbihan : au Palais, un incendie ravage un immeuble',
+  )]), now);
+  assert.equal(headingQualified.store.incidents.length, 1);
+  assert.equal(headingQualified.store.incidents[0].location.label, 'Le Palais');
+  assert.equal(headingQualified.store.incidents[0].location.adminCodes.inseeCode, '56152');
+
   // Capitalized SITE_CUE after "au" ("au Port de Granville") must keep the full site cue.
   const portGranville = await produceIncidents(reader([withSnippet(
     'port-granville',
