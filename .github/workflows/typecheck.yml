@@ -19,7 +19,7 @@ jobs:
   # no code changes. Keep the typecheck check-run name for branch protection.
   typecheck:
     # No secrets needed — run for all PRs including forks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
       pull-requests: read
@@ -65,14 +65,14 @@ jobs:
       - name: Run typechecks
         if: steps.diff.outputs.code == 'true'
         # Run the TypeScript projects in parallel with bounded concurrency
-        # (matching the 2 physical cores on ubuntu-latest, same pattern as
+        # (matching the 4 physical Cobalt 100 cores on ubuntu-24.04-arm, same pattern as
         # lint-code.yml). Covers src/, Web Workers, api/server (+ Convex string-call &
         # Sentry probe-filter drift checks), contract tests, e2e/, convex/
         # (direct tsc, no npx startup cost), dom-tests (moved off the serial
         # dom-tests job critical path), and pro-test/. All checks run to
         # completion so one push reports every failure.
         run: >-
-          node scripts/run-parallel-checks.mjs --concurrency=2
+          node scripts/run-parallel-checks.mjs --concurrency=4
           typecheck
           typecheck:workers
           typecheck:api

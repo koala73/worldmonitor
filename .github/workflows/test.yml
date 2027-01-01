@@ -400,7 +400,7 @@ jobs:
     # semantic documentation contracts. Runs on every PR/push (docs-only PRs
     # set changes.code=false and skip `unit`, so this must not gate on it).
     # Docs date generation uses the existing YAML parser for OpenAPI pages.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       # Docs page dates derive from git history; a shallow checkout would
       # resolve every file to HEAD instead of its last content change. The
@@ -466,7 +466,7 @@ jobs:
     timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       # Suites such as crawlable-corpus and docs-page-dates read commit
       # history (last-modified dates, base drift), so the graph stays
@@ -616,7 +616,7 @@ jobs:
     timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       # The health-probe cutover gate compares the exact PR base with the
       # candidate tree. A shallow checkout would make that gate vacuous, so
@@ -1119,7 +1119,7 @@ jobs:
   convex-tests:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -1139,7 +1139,7 @@ jobs:
   dom-tests:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -1182,7 +1182,7 @@ jobs:
     timeout-minutes: 20
     needs: changes
     if: needs.changes.outputs.browser == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     # No secrets are injected here. The smoke allows provider-level
     # unavailable/stale states and gates app-level boot, variant, 401,
     # page-error, and expected-panel invariants.
@@ -1240,7 +1240,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ steps.playwright-version.outputs.version }}
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
       - run: npx playwright install chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
       # The cache restores only browser binaries (~/.cache/ms-playwright), not
@@ -1260,12 +1260,15 @@ jobs:
         continue-on-error: true
         run: |
           shopt -s nullglob
-          browsers=(
-            ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell
+          headless_shells=(
+            ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell
+          )
+          full_browsers=(
             ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome
           )
+          browsers=("${headless_shells[@]}" "${full_browsers[@]}")
           missing=""
-          [ "${#browsers[@]}" -gt 0 ] || missing="no Playwright browser binary found"
+          [ "${#headless_shells[@]}" -gt 0 ] && [ "${#full_browsers[@]}" -gt 0 ] || missing="no Playwright browser binary found"
           for browser in "${browsers[@]}"; do
             missing+="$(ldd "$browser" | grep 'not found' || true)"
           done
@@ -1384,7 +1387,9 @@ jobs:
       fail-fast: false
       matrix:
         part: [webmcp, pro-gates, plugin-news, plugin-views]
-    runs-on: ubuntu-latest
+    # webmcp requires the system Google Chrome channel (x64 Linux only); the
+    # bundled-Chromium parts run on 4-core ARM64 Cobalt 100 runners.
+    runs-on: ${{ matrix.part == 'webmcp' && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     # No secrets are injected here. The smoke allows provider-level
     # unavailable/stale states and gates app-level boot, variant, 401,
     # page-error, and expected-panel invariants.
@@ -1406,7 +1411,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ steps.playwright-version.outputs.version }}
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
       - name: Use Ubuntu repositories for browser OS libraries
         # Playwright needs Ubuntu libraries. Unrelated Chrome repository index
         # failures must not prevent their installation on this disposable runner.
@@ -1440,12 +1445,15 @@ jobs:
         continue-on-error: true
         run: |
           shopt -s nullglob
-          browsers=(
-            ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell
+          headless_shells=(
+            ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell
+          )
+          full_browsers=(
             ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome
           )
+          browsers=("${headless_shells[@]}" "${full_browsers[@]}")
           missing=""
-          [ "${#browsers[@]}" -gt 0 ] || missing="no Playwright browser binary found"
+          [ "${#headless_shells[@]}" -gt 0 ] && [ "${#full_browsers[@]}" -gt 0 ] || missing="no Playwright browser binary found"
           for browser in "${browsers[@]}"; do
             missing+="$(ldd "$browser" | grep 'not found' || true)"
           done
