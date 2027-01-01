@@ -262,9 +262,14 @@ describe('/pro Pro Yearly switch flow', () => {
     });
   });
 
-  it('unlocks checkout when the server confirms the switch did not apply', async () => {
-    replies = [{ status: 200, body: QUOTE }, { status: 502, body: { error: 'DODO_PLAN_CHANGE_NOT_APPLIED' } }];
-    await runProAnnualSwitchFlow(options());
+  it.each([
+    ['https://api.test', 502, 'DODO_PLAN_CHANGE_NOT_APPLIED'],
+    ['https://www.worldmonitor.app/api', 502, 'DODO_PLAN_CHANGE_NOT_APPLIED'],
+    ['https://www.worldmonitor.app/api', 503, 'Service unavailable'],
+  ] as const)('unlocks checkout after all hosts confirm no change at %s (%i)', async (apiBase, status, error) => {
+    const refusal = { status: 502, body: { error: 'DODO_PLAN_CHANGE_NOT_APPLIED' } };
+    replies = [{ status: 200, body: QUOTE }, { status, body: { error } }, refusal];
+    await runProAnnualSwitchFlow({ ...options(), apiBase });
     dialog().confirm();
     await vi.waitFor(() => expect(annual.endAnnualSwitch).toHaveBeenCalledWith('user_a'));
     expect(dialog().confirmLabel).not.toBe('Check status');

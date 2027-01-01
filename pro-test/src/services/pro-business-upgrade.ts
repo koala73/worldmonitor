@@ -147,6 +147,11 @@ const SWITCH_NOT_SENT = new Set([
   'no_token', 'http_404', 'Unauthorized', 'INVALID_BODY', 'INVALID_JSON', 'Too many requests', 'Service unavailable',
 ]);
 
+function switchDefinitelyFailed(error: string): boolean {
+  return error === 'DODO_PLAN_CHANGE_NOT_APPLIED' || SWITCH_NOT_SENT.has(error) ||
+    (PLAN_CHANGE_REFUSAL_KIND_SET.has(error) && error !== 'UPGRADE_IN_PROGRESS' && error !== 'ALREADY_PRO_ANNUAL');
+}
+
 // One shape rather than a union: this build's tsconfig does not narrow on `ok`.
 interface UpgradeCallResult {
   ok: boolean;
@@ -203,14 +208,18 @@ export async function callUpgrade(
     signal: createTimeoutSignal(30_000),
   });
   try {
-    let retried = false;
-    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, url => {
-      retried = url !== primaryUrl;
-      return send(url);
+    let primary: Response | undefined;
+    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, async url => {
+      const response = await send(url);
+      if (url === primaryUrl) primary = response;
+      return response;
     });
-    // A refusal from the second host cannot rule out a charge on the first.
-    if (retried && confirm && route === 'pro-annual-switch' && !resp.ok) {
-      return { ok: false, data: {}, error: 'SWITCH_OUTCOME_UNKNOWN' };
+    // Only trust a fallback refusal if the first host also ruled out a charge.
+    if (resp !== primary && confirm && route === 'pro-annual-switch' && !resp.ok) {
+      const first = await primary?.json().catch(() => null);
+      if (!switchDefinitelyFailed(first?.error)) {
+        return { ok: false, data: {}, error: 'SWITCH_OUTCOME_UNKNOWN' };
+      }
     }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
@@ -619,9 +628,7 @@ export async function runProAnnualSwitchFlow(options: AnnualSwitchOptions): Prom
             await verifyAnnualSwitch(options, previewUserId, progress);
             return;
           }
-          const rejected = applied.error === 'DODO_PLAN_CHANGE_NOT_APPLIED' || SWITCH_NOT_SENT.has(applied.error) ||
-            (PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error) &&
-              applied.error !== 'UPGRADE_IN_PROGRESS' && applied.error !== 'ALREADY_PRO_ANNUAL');
+          const rejected = switchDefinitelyFailed(applied.error);
           if (rejected) endAnnualSwitch(previewUserId);
           if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
             Sentry.captureMessage('Pro Yearly switch failed', {
