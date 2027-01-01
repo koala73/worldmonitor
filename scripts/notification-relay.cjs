@@ -825,12 +825,19 @@ const RENEW_HELD_DRAIN_SCRIPT = [
   "return {1, ''}",
 ].join('\n');
 
-async function runHeldDrainScript(action, script, claimKey, ...args) {
+// A failed renewal can leave the claim intact. Never remove a new owner's items.
+const RETIRE_HELD_PREFIX_SCRIPT = [
+  "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
+  "for i = 2, #ARGV do redis.call('LREM', KEYS[2], 1, ARGV[i]) end",
+  'return 1',
+].join('\n');
+
+async function runHeldDrainScript(action, script, keys, ...args) {
   try {
     const res = await fetch(UPSTASH_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
-      body: JSON.stringify(['EVAL', script, '1', claimKey, ...args]),
+      body: JSON.stringify(['EVAL', script, String(keys.length), ...keys, ...args]),
       signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -848,7 +855,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
   const token = randomUUID();
   const giveUpAt = Date.now() + waitMs;
   // A stalled request must not outlast the wait: a settings flush blocks the event queue.
-  const ask = (...args) => upstashRequest(args, waitMs ? { signal: AbortSignal.timeout(Math.max(1000, giveUpAt - Date.now())) } : {});
+  const ask = (...args) => upstashRequest(args, waitMs ? { signal: AbortSignal.timeout(Math.max(1, giveUpAt - Date.now())) } : {});
   let claimSent = false;
   let renewal;
   let validUntil = 0;
@@ -856,7 +863,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
   async function renewClaim() {
     if (!ownsClaim()) return false;
     const started = Date.now();
-    const result = await runHeldDrainScript('renewal', RENEW_HELD_DRAIN_SCRIPT, claimKey, token, String(HELD_DRAIN_CLAIM_SECONDS * 1000));
+    const result = await runHeldDrainScript('renewal', RENEW_HELD_DRAIN_SCRIPT, [claimKey], token, String(HELD_DRAIN_CLAIM_SECONDS * 1000));
     // A late response must never revive an expired or superseded claim.
     if (!ownsClaim()) return false;
     if (result?.[0] === 0) validUntil = 0;
@@ -869,10 +876,19 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     validUntil = 0;
     return false;
   }
+  async function retireDelivered(rawItems) {
+    if (ownsClaim()) return removeHeldItems(key, rawItems);
+    // Sending stays disabled. Redis can still verify ownership and retire the
+    // bounded prefix atomically before the settings flush is requeued.
+    const result = await runHeldDrainScript('cleanup', RETIRE_HELD_PREFIX_SCRIPT, [claimKey, key], token, ...rawItems);
+    return { failed: result === 1 ? 0 : rawItems.length };
+  }
   try {
     for (;;) {
+      if (waitMs && Date.now() >= giveUpAt) return false;
       const len = await ask('LLEN', key);
       if (len === 0) return true;
+      if (waitMs && Date.now() >= giveUpAt) return false;
       // null is a failed read, not an empty list.
       if (len !== null) {
         claimSent = true;
@@ -880,19 +896,19 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
         if ((await ask('SET', claimKey, token, 'NX', 'EX', String(HELD_DRAIN_CLAIM_SECONDS))) === 'OK') break;
       }
       if (shuttingDown || Date.now() >= giveUpAt) return false;
-      await new Promise(r => setTimeout(r, HELD_DRAIN_CLAIM_RETRY_MS));
+      await new Promise(r => setTimeout(r, Math.min(HELD_DRAIN_CLAIM_RETRY_MS, giveUpAt - Date.now())));
     }
     // A long 429 wait must not let the claim expire under a live drain.
     renewal = setInterval(renewClaim, HELD_DRAIN_RENEW_MS);
     renewal.unref();
     const items = await upstashRest('LRANGE', key, String(-QUIET_HELD_MAX), '-1');
     if (!Array.isArray(items)) throw new Error('held alerts could not be read');
-    if (items.length > 0) await deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats, ownsClaim, canRetry);
+    if (items.length > 0) await deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats, { ownsClaim, canRetry, retireDelivered });
     return ownsClaim();
   } finally {
     clearInterval(renewal);
     // Also after a claim request that failed here but may have reached Redis.
-    if (claimSent) await runHeldDrainScript('release', COMPARE_AND_DELETE_SCRIPT, claimKey, token);
+    if (claimSent) await runHeldDrainScript('release', COMPARE_AND_DELETE_SCRIPT, [claimKey], token);
   }
 }
 
@@ -900,7 +916,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
 // Used by both drainBatchOnWake (wake-up) and processFlushQuietHeld (settings change), through drainHeldForUser.
 // allowedChannelTypes: which channels to attempt delivery on; null = use rule's channels.
 // ruleCountries: the holding rule's country scope, re-clamped at drain time for free tiers.
-async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats, ownsClaim, canRetry) {
+async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats, { ownsClaim, canRetry, retireDelivered }) {
   const key = `digest:quiet-held:${userId}:${variant}`;
   const parsedEvents = [];
   const itemIndex = new Map(); // parsed event -> its position in `items`
@@ -993,7 +1009,7 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
   let handledThrough = 0;
   const confirmedChannels = events.map(() => []);
   for (const ch of verifiedChannels) {
-    if (!ownsClaim()) return;
+    if (!ownsClaim()) break;
     let ok = false;
     let handled = 0;
     const recordPart = (count, confirmed) => {
@@ -1007,7 +1023,7 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
       if (textLimits[ch.channelType]) {
         const parts = buildHeldTextParts(heldLines, textLimits[ch.channelType]);
         for (const part of parts) {
-          if (!ownsClaim()) return;
+          if (!ownsClaim()) break;
           let uncertain = false;
           const sent = await sendTextPart(ch, part.text, () => { uncertain = true; });
           if (!sent && !uncertain) break;
@@ -1043,7 +1059,10 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
       }
       else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
         const slot = await tryReserveRelayWebhookSlot(userId, drainTier);
-        if (!ownsClaim()) return;
+        if (!ownsClaim()) {
+          await slot.release?.();
+          break;
+        }
         if (!slot.allowed) {
           console.log(`[relay] Webhook daily cap reached for ${userId} during quiet-hours drain (limit=${slot.limit})`);
           ok = false;
@@ -1085,13 +1104,13 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
     if (ok) recordPart(events.length, true);
     handledThrough = Math.max(handledThrough, handled);
   }
-  if (!handledThrough || !ownsClaim()) return;
+  if (!handledThrough) return;
   // Remove by value, since a concurrent hold at the cap shifts every index.
   // An ambiguous Telegram send must not be retried or recorded as a receipt.
   const retired = handledThrough === events.length
     ? removable
     : events.slice(0, handledThrough).map(ev => items[itemIndex.get(ev)]);
-  const cleared = await removeHeldItems(key, retired);
+  const cleared = await retireDelivered(retired);
   let uncertain = 0;
   for (let i = 0; i < handledThrough; i++) {
     const channels = confirmedChannels[i];
@@ -1169,9 +1188,8 @@ async function processFlushQuietHeld(event) {
   let ruleFollowedBeats = null;
   try {
     const allRules = await fetchEnabledRules(true);
-    const rule = Array.isArray(allRules)
-      ? allRules.find(r => r.userId === userId && (r.variant ?? 'full') === variant)
-      : null;
+    if (!Array.isArray(allRules)) throw new Error('invalid enabled-rules response');
+    const rule = allRules.find(r => r.userId === userId && (r.variant ?? 'full') === variant);
     if (rule && Array.isArray(rule.channels) && rule.channels.length > 0) {
       allowedChannels = rule.channels;
       ruleCountries = Array.isArray(rule.countries) ? rule.countries : null;
@@ -1179,7 +1197,8 @@ async function processFlushQuietHeld(event) {
     }
   } catch (err) {
     // If the lookup fails, deliver nothing rather than fan out to wrong channels.
-    console.warn(`[relay] flush_quiet_held: could not fetch rule for ${userId} — held alerts preserved until drain:`, err.message);
+    pendingFlushes.set(`${userId}:${variant}`, event);
+    console.warn(`[relay] flush_quiet_held: rule lookup failed for ${userId}, flush pending:`, err.message);
     return;
   }
   // No matching rule or rule has no channels configured — preserve held events.

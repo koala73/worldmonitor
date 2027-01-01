@@ -770,6 +770,13 @@ const COMPARE_AND_DELETE_SCRIPT = [
 const LEGACY_COMPARE_AND_DELETE_SCRIPT = [
   'if redis.call("get",KEYS[1]) == ARGV[1] then return redis.call("del",KEYS[1]) else return 0 end',
 ].join('\n');
+// Exact copy from notification-relay.cjs. Only the current drain can retire its delivered prefix.
+const RETIRE_HELD_PREFIX_SCRIPT = [
+  "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
+  "for i = 2, #ARGV do redis.call('LREM', KEYS[2], 1, ARGV[i]) end",
+  'return 1',
+].join('\n');
+
 // PINNED COPIES of SEED_LOCK_RENEW_SCRIPT and SEED_LOCK_FENCED_SET_SCRIPT in
 // scripts/_seed-utils.mjs. runSeed renews its seed lock and fences the
 // canonical and seed-meta writes on lock ownership with these (SM-122);
@@ -1248,6 +1255,7 @@ const ALLOWED_EVAL_SCRIPTS = new Set([
   COMPARE_AND_DELETE_SCRIPT,
   LEGACY_COMPARE_AND_DELETE_SCRIPT,
   SEED_LOCK_RENEW_SCRIPT,
+  RETIRE_HELD_PREFIX_SCRIPT,
   SEED_LOCK_FENCED_SET_SCRIPT,
   SEED_LOCK_FENCED_PAIR_SCRIPT,
   CABLE_HEALTH_REPAIR_SCRIPT,
