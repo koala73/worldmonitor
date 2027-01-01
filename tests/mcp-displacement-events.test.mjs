@@ -123,3 +123,22 @@ test('an unknown view is rejected; the three documented views pass', () => {
   for (const view of ['annual', 'movements', 'events']) tool._validateArgs({ view });
   tool._validateArgs({});
 });
+
+// #13237: the UNHCR seeder runs daily, so from 00:00 UTC on Jan 1 until its
+// first tick the new-year key does not exist yet. The annual view must fall
+// back to last year's key instead of failing the call.
+test('the annual view falls back to the prior-year key before the new-year seed lands', async () => {
+  const { [UNHCR_KEY]: current, ...rest } = fixtures();
+  seed({ ...rest, [`displacement:summary:v1:${YEAR - 1}`]: current });
+  const result = await executeTool(tool, {}, NOW);
+  assert.equal(result.data.summary.year, YEAR - 1);
+  assert.deepEqual(result.data.summary.countries, [{ code: 'SDN' }]);
+  assert.equal(read(UNHCR_KEY), true);
+});
+
+test('the annual view keeps the current-year key when both years exist', async () => {
+  seed({ ...fixtures(), [`displacement:summary:v1:${YEAR - 1}`]: { summary: { year: YEAR - 2, globalTotals: { total: 2 }, countries: [{ code: 'AFG' }], topFlows: [] } } });
+  const result = await executeTool(tool, {}, NOW);
+  assert.deepEqual(result.data.summary.countries, [{ code: 'SDN' }]);
+  assert.equal(read(`displacement:summary:v1:${YEAR - 1}`), false);
+});
