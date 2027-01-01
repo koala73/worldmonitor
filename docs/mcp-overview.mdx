@@ -163,6 +163,7 @@ The document is fetched over HTTPS with redirects refused, a 3-second timeout, a
 | MCPJam | `https://www.mcpjam.com/.well-known/oauth/client-metadata.json` |
 | Manufact Cloud | `https://manufact.com/oauth/client-metadata.json` |
 | Hermes Agent | `https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json` |
+| Automatio | `https://automatio.ai/api/integrations/mcp/oauth/client-metadata` ([Automatio docs](https://automatio.ai/docs/integrations#other-mcp-servers)) |
 | Vercel Connect | `https://connect.vercel.com/connectors/<connector id>`, one document per connector, with the callback pinned to `https://connect.vercel.com/callback` ([Vercel Connect provider docs](https://vercel.com/docs/connect/providers)) |
 
 ChatGPT's document prefers `private_key_jwt` but also lists `none`; WorldMonitor advertises only `none`, so ChatGPT uses PKCE without a client assertion. Make.com's published client URL redirects instead of serving a document, so it is not on the list. A client whose document is not listed gets an "Unknown Client" error; ask for it to be added.

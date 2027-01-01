@@ -5,7 +5,7 @@
  * document there instead of looking up a DCR registration. These tests drive
  * the real routes (authorize GET/POST, authorize-pro, the Pro grant mint and
  * context, token code exchange and refresh) with documents captured from each
- * vendor's live URL on 2026-10-17 (tests/fixtures/oauth-cimd/live-documents.json),
+ * vendor's live URL (see tests/fixtures/oauth-cimd/live-documents.json for dates),
  * served through a stubbed fetch so no test reaches the network.
  */
 
