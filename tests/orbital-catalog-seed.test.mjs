@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -167,6 +168,25 @@ describe('fetchOrbitalCatalog', () => {
       assert.equal(gateway.error.nonRetryable, true);
       assert.equal(gateway.error.preservableFetchFailure, true);
       assert.match(gateway.error.cause.message, /Proxy CONNECT/);
+    });
+
+    it('counts a redirect as an answer, even when its target cannot be reached', async () => {
+      const listen = (handler) => new Promise((resolve) => {
+        const s = createServer(handler);
+        s.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      const closed = await listen();
+      const closedPort = closed.address().port;
+      await new Promise((resolve) => closed.close(resolve));
+      const server = await listen((_req, res) => res.writeHead(302, { location: `http://127.0.0.1:${closedPort}/`, connection: 'close' }).end());
+      try {
+        const direct = (_url, options) => fetch(`http://127.0.0.1:${server.address().port}/`, options);
+        const { error, proxyCalls } = await run({ direct });
+        assert.equal(proxyCalls.length, 0);
+        assert.match(error.message, /HTTP 302/);
+      } finally {
+        server.close();
+      }
     });
 
     it('keeps an encoded proxy password intact', async () => {

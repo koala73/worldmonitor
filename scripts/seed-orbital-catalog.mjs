@@ -70,6 +70,8 @@ async function downloadElements({ fetchImpl, proxyAuth, proxyFetchImpl }) {
   try {
     response = await fetchImpl(CELESTRAK_ACTIVE_URL, {
       headers: REQUEST_HEADERS,
+      // A redirect is an answer: a next hop that fails to connect must not look like no connection.
+      redirect: 'manual',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch (err) {
