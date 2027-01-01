@@ -182,8 +182,8 @@
       "ccfiSource": "Šanghajská lodní burza",
       "comtradeSource": "UN Comtrade, vykazující země 156",
       "sourceUnavailable": "Zdroj nedostupný",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Nedostupné",
+      "policyPartial": "Omezený provoz: {{count}}",
       "status": {
         "loading": "Načítání",
         "available": "Dostupné",
@@ -4993,7 +4993,7 @@
   },
   "telegramReconnect": {
     "label": "Oznámení přes Telegram",
-    "message": "Posílání přehledů přes Telegram je pozastaveno. Potvrďte chat v nastavení oznámení.",
+    "message": "Oznámení v Telegramu jsou pozastavena. Potvrďte svůj chat v nastavení oznámení.",
     "action": "Znovu připojit Telegram"
   },
   "connectivity": {
@@ -5011,8 +5011,8 @@
     "features": {
       "orefSirens1": "Výstrahy na rakety a střely v Izraeli v reálném čase",
       "orefSirens2": "Mapování zón sirén s klasifikací hrozby",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Vybrané zpravodajské účty na X",
+      "xIntel2": "Čerstvé příspěvky a trvalé odkazy z API",
       "ukraineSirens1": "Varovné signály pro jednotlivé oblasti Ukrajiny v reálném čase",
       "ukraineSirens2": "Kyjevský zdroj s DST vědomím s ochrannými prvky proti zastarání a zamrznutí upstream"
     }
@@ -6405,5 +6405,10 @@
       "loadFailed": "Načtení se nezdařilo",
       "saveFailed": "Nepodařilo se to uložit. Zkuste znovu."
     }
+  },
+  "emailReconnect": {
+    "label": "Emailová oznámení",
+    "message": "Emailová oznámení jsou pozastavena. Propojte svůj email účtu v nastavení oznámení.",
+    "action": "Znovu připojit email"
   }
 }

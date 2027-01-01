@@ -180,8 +180,8 @@
       "ccfiSource": "Bursa de Navigație din Shanghai",
       "comtradeSource": "UN Comtrade, raportor 156",
       "sourceUnavailable": "Sursă indisponibilă",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Indisponibil",
+      "policyPartial": "Degradat: {{count}}",
       "status": {
         "loading": "Se încarcă",
         "available": "Disponibil",
@@ -4960,7 +4960,7 @@
   },
   "telegramReconnect": {
     "label": "Notificări Telegram",
-    "message": "Trimiterea rezumatelor pe Telegram este suspendată. Confirmă conversația în setările de notificare.",
+    "message": "Notificările Telegram sunt puse în pauză. Confirmă conversația în setările de notificări.",
     "action": "Reconectează Telegram"
   },
   "connectivity": {
@@ -4978,8 +4978,8 @@
     "features": {
       "orefSirens1": "Alerte în timp real pentru rachete și rachete Israel",
       "orefSirens2": "Hartă zonelor de sirenă cu clasificare amenințărilor",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Conturi de știri selectate de pe X",
+      "xIntel2": "Postări și linkuri permanente recente prin API",
       "ukraineSirens1": "Alerte de raid aerian per-județ din Ucraina în timp real",
       "ukraineSirens2": "Feed Kyiv conștient de DST cu garduri anti-stare-veche și anti-upstream-înghețat"
     }
@@ -6358,5 +6358,10 @@
       "loadFailed": "Încărcarea a eșuat",
       "saveFailed": "Nu am putut salva. Încearcă din nou."
     }
+  },
+  "emailReconnect": {
+    "label": "Notificări prin e-mail",
+    "message": "Notificările prin e-mail sunt puse în pauză. Conectează e-mailul tău în setările de notificări.",
+    "action": "Reconectează e-mailul"
   }
 }

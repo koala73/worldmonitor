@@ -72,12 +72,15 @@ const { countDarkShips, seedAisGaps } = loadFunctions(['countDarkShips', 'seedAi
 // The eval'd function bodies resolve free variables against globalThis.
 globalThis.GAP_THRESHOLD = GAP_THRESHOLD_MS;
 
-const STUB_GLOBALS = ['darkShipReturns', 'AIS_GAPS_REDIS_KEY', 'AIS_GAPS_TTL', 'countDarkShips', 'envelopeWrite', 'upstashSet', 'getAisPositionFreshness', 'getAisSources'];
+const STUB_GLOBALS = ['darkShipReturns', 'AIS_GAPS_REDIS_KEY', 'AIS_GAPS_TTL', 'countDarkShips', 'envelopeWrite', 'upstashSet', 'getAisPositionFreshness', 'getAisSources', 'lastFixCapBlindUntil', 'MAX_LAST_FIX'];
+// The last-fix cap has held every fix unless a test says otherwise.
+const STUB_DEFAULTS = { lastFixCapBlindUntil: 0, MAX_LAST_FIX: 500_000 };
 function withStubs(stubs, fn) {
   const saved = {};
   for (const key of STUB_GLOBALS) {
     saved[key] = globalThis[key];
-    if (stubs[key] !== undefined) globalThis[key] = stubs[key];
+    const value = stubs[key] !== undefined ? stubs[key] : STUB_DEFAULTS[key];
+    if (value !== undefined) globalThis[key] = value;
   }
   return Promise.resolve()
     .then(fn)
@@ -185,6 +188,44 @@ test('seedAisGaps skips BOTH writes while the AIS sensor is blind', () => {
   }, async () => {
     await seedAisGaps();
     assert.equal(writes.length, 0, 'a blind sensor must not publish an OK it cannot back');
+  });
+});
+
+test('seedAisGaps skips BOTH writes while a last-fix eviction can still hide a return', () => {
+  const now = Date.now();
+  const { writes, envelopeWrite, upstashSet } = captureWrites();
+  return withStubs({
+    darkShipReturns: new Map(),
+    countDarkShips,
+    AIS_GAPS_REDIS_KEY: 'maritime:ais-gaps:v1',
+    AIS_GAPS_TTL: 3600,
+    envelopeWrite,
+    upstashSet,
+    getAisPositionFreshness: () => ({ currentPositionReady: true, positionAgeMs: 1000 }),
+    getAisSources: () => ['pelyr'],
+    lastFixCapBlindUntil: now + 30 * 60 * 1000,
+  }, async () => {
+    await seedAisGaps();
+    assert.equal(writes.length, 0, 'a count the cap made short must not publish as OK');
+  });
+});
+
+test('seedAisGaps publishes again once every evicted fix would have expired', () => {
+  const now = Date.now();
+  const { writes, envelopeWrite, upstashSet } = captureWrites();
+  return withStubs({
+    darkShipReturns: new Map(),
+    countDarkShips,
+    AIS_GAPS_REDIS_KEY: 'maritime:ais-gaps:v1',
+    AIS_GAPS_TTL: 3600,
+    envelopeWrite,
+    upstashSet,
+    getAisPositionFreshness: () => ({ currentPositionReady: true, positionAgeMs: 1000 }),
+    getAisSources: () => ['pelyr'],
+    lastFixCapBlindUntil: now - 1000,
+  }, async () => {
+    await seedAisGaps();
+    assert.equal(writes.length, 2);
   });
 });
 

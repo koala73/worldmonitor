@@ -41,12 +41,12 @@ const SPEECH_ADVERBS = new Set([
 const ROLE_EVENTS = {
   en: {
     death: ['killed', 'killing', 'kill', 'kills', 'dead', 'died', 'dies', 'death', 'deaths', 'fatality', 'fatalities', 'slain'],
-    injury: ['injured', 'injuring', 'injury', 'injuries', 'wounded', 'wounding', 'hurt'],
+    injury: ['injured', 'injuring', 'injures', 'injury', 'injuries', 'wounded', 'wounding', 'hurt'],
     missing: ['missing'], arrested: ['arrested', 'detained'], displaced: ['displaced', 'evacuated'],
     rescued: ['pulled', 'rescued', 'saved'],
   },
   de: {
-    death: ['getötet', 'tötete', 'töteten', 'tote', 'toten', 'toter', 'gestorben'],
+    death: ['getötet', 'tötet', 'tötete', 'töteten', 'tote', 'toten', 'toter', 'gestorben'],
     injury: ['verletzt', 'verletzte', 'verletzten', 'verletzter', 'verwundet', 'verwundete', 'verwundeten', 'verwundeter', 'schwerverletzt', 'schwerverletzte', 'schwerverletzten', 'schwerverletzter'],
     missing: ['vermisst'], arrested: ['festgenommen'], displaced: ['vertrieben'],
     rescued: ['gerettet'],
@@ -520,6 +520,27 @@ SPECS.ar = arabicLike(
   [],
 );
 
+// Units that count only in a compound: the ordinals of السابعة والأربعين (47th) and
+// الثانية عشرة (12th), alone a rank or "second", and the "two" of اثني عشر (twelve),
+// alone spelled like "ethnic".
+const AR_ORDINAL_UNITS = new Map([
+  'حادي', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع',
+].flatMap((form, i) => [[fold(form), i + 1], [fold(`${form}ة`), i + 1]]));
+const AR_TWELVE_RE = /^[وفبلك]?اثن(?:ي|تا|تي)$/u;
+
+/** The unit at token i when it starts such a compound: its value, and whether it is an ordinal. */
+function arabicCompoundUnit(text, tokens, i) {
+  const word = fold(tokens[i].word);
+  const twelve = AR_TWELVE_RE.test(word);
+  const value = twelve ? 2 : AR_ORDINAL_UNITS.get(word.replace(/^[وفبلك]?ال/u, ''));
+  const next = value && tokens[i + 1];
+  if (!next || !/^\s+$/u.test(text.slice(tokens[i].end, next.start))) return undefined;
+  const nextWord = fold(next.word);
+  const ten = SPECS.ar.map.get(nextWord.replace(/^وال/u, ''));
+  const joins = nextWord.startsWith('وال') ? !twelve && ten >= 20 && ten < 100 : ten === 10;
+  return joins ? { value, ordinal: !twelve } : undefined;
+}
+
 SPECS.fa = latinSpec({
   lang: 'fa',
   units: [
@@ -805,7 +826,8 @@ function extractLatin(text, spec) {
   const tokens = tokenizeLatin(text);
   const out = [];
   for (let i = 0; i < tokens.length; i += 1) {
-    const first = tokenValue(spec, tokens[i]);
+    const compound = spec.lang === 'ar' ? arabicCompoundUnit(text, tokens, i) : undefined;
+    const first = compound?.value ?? tokenValue(spec, tokens[i]);
     if (first == null) continue;
     if (spec.ordinalBefore?.test(beforeToken(text, tokens[i].start))) continue;
     // Article "one" is not a count.
@@ -836,7 +858,7 @@ function extractLatin(text, spec) {
         continue;
       }
       const afterTen = lastNum >= 20 && lastNum < 100 && lastNum % 10 === 0 ? spec.afterTen?.[foldedTok] : undefined;
-      const n = afterTen ?? tokenValue(spec, tokens[j]);
+      const n = (j === i ? compound?.value : afterTen) ?? tokenValue(spec, tokens[j]);
       if (n == null) break;
       // Joined or not, two number words are one number only as a compound:
       // Vietnamese "năm năm" is five years, not ten.
@@ -911,6 +933,7 @@ function extractLatin(text, spec) {
       end: tokens[end].end,
       spelled: true,
       scaled: usedScale >= 1e3,
+      ordinal: compound?.ordinal === true,
     });
     i = end;
   }
@@ -1126,7 +1149,7 @@ export function isCountedOne(source, start, end, words = englishWords(source)) {
   }
   if (next === 'of') return false;
   if (['killed', 'dead', 'died', 'injured', 'wounded', 'hurt', 'missing'].includes(next)) return true;
-  if (['killing', 'injuring'].includes(prev) || ['killed', 'wounded'].includes(prev)) return true;
+  if (['killing', 'injuring', 'kills', 'injures', 'wounds'].includes(prev) || ['killed', 'wounded'].includes(prev)) return true;
   if (next2 && COUNT_NOUNS.has(next2) && ['more', 'other', 'additional'].includes(next)) return true;
   return false;
 }

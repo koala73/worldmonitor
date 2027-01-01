@@ -1,3 +1,4 @@
+import { hotspotKeywordCounter } from '../../shared/hotspot-news';
 import { effectivePubDateMs } from '../../shared/news-item-fields.js';
 import {
   findMatchingKeywords,
@@ -16,6 +17,8 @@ interface DatedHeadline {
 export interface RelatedNewsTarget {
   name: string;
   keywords?: string[];
+  contextKeywords?: string[];
+  ignorePhrases?: string[];
   agencies?: string[];
 }
 
@@ -76,9 +79,10 @@ function rankNews<T extends DatedHeadline>(news: readonly T[], limit: number, sc
 
 export function matchRelatedNews<T extends DatedHeadline>(news: readonly T[], target: RelatedNewsTarget, limit = 5): T[] {
   const keywords = target.keywords ?? [];
+  const countKeywords = hotspotKeywordCounter(target);
   return rankNews(news, limit, (title) => {
     const tokens = tokenizeForMatch(title);
-    const score = findMatchingKeywords(tokens, keywords).length;
+    const score = countKeywords(tokens);
     if (score === 0 || !namesCompetingTopic(tokens, HOTSPOT_TOPIC_GROUPS, keywords)) return score;
     return matchesAnyKeyword(tokens, [target.name, ...(target.agencies ?? [])]) ? score : 0;
   });

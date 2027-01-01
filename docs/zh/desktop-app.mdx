@@ -63,7 +63,7 @@ description: "World Monitor Tauri 桌面应用架构深度详解：涵盖 Rust s
 
 **为什么需要两个平台？** 一些上游 API（OpenSky Network、CNN RSS、UN News、CISA、IAEA）会主动屏蔽来自 Vercel IP 段的请求，还有一些需要持久连接或 edge function 不支持的协议。Railway 中继服务器作为备用源站，负责处理：
 
-- **AIS 船舶追踪** —— 维护到 AISStream.io 的持久 WebSocket 连接，并将其多路复用到所有已连接的浏览器客户端，避免触发每用户连接限制
+- **AIS 船舶追踪** —— 维护到已配置 AIS 提供商（生产环境为 Pelyr，通过 `AIS_FEED_PROVIDER` 设置）的持久 WebSocket 连接，并将其多路复用到所有已连接的浏览器客户端，避免触发每用户连接限制
 - **OpenSky 航空器数据** —— 通过 OAuth2 client credentials 流程进行认证（Vercel IP 在没有 auth token 时会被 OpenSky 返回 403）
 - **Telegram 情报** —— 一个 GramJS MTProto 客户端以 60 秒为周期轮询已审核的 OSINT 频道注册表，具备逐频道超时和 FLOOD_WAIT 处理
 - **OREF 火箭警报** —— 通过 `curl` 经住宅代理轮询以色列后方司令部警报系统（Akamai WAF 会屏蔽数据中心的 TLS 指纹）

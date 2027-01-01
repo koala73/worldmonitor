@@ -249,8 +249,8 @@
       "ccfiSource": "Šangajska brodarska burza",
       "comtradeSource": "UN Comtrade, izvjestitelj 156",
       "sourceUnavailable": "Izvor nedostupan",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Nedostupno",
+      "policyPartial": "Otežan rad: {{count}}",
       "status": {
         "loading": "Učitavanje",
         "available": "Dostupno",
@@ -4901,7 +4901,7 @@
   },
   "telegramReconnect": {
     "label": "Obavijesti na Telegramu",
-    "message": "Slanje sažetaka na Telegram privremeno je zaustavljeno. Potvrdite razgovor u postavkama obavijesti.",
+    "message": "Obavijesti na Telegramu su pauzirane. Potvrdite razgovor u postavkama obavijesti.",
     "action": "Ponovno poveži Telegram"
   },
   "connectivity": {
@@ -4982,8 +4982,8 @@
     "features": {
       "orefSirens1": "Upozorenja o raketama i raketama u izraelskom realnom vremenu",
       "orefSirens2": "Mapiranje zone sirena s klasifikacijom prijetnje",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Odabrani informativni računi na X-u",
+      "xIntel2": "Svježe objave i trajne poveznice putem API-ja",
       "ukraineSirens1": "Upozorenja na zračne napade u realnom vremenu po ukrajinskoj oblasti",
       "ukraineSirens2": "Feed Kijeva sa DST-tom sa zaštitama od zastarjelosti i zamrznutog upstreama"
     }
@@ -6369,5 +6369,10 @@
       "saveFailed": "Nisam mogao to spremiti. Pokušajte ponovno."
     }
   },
-  "app": {}
+  "app": {},
+  "emailReconnect": {
+    "label": "Obavijesti e-poštom",
+    "message": "Obavijesti e-poštom su pauzirane. Povežite e-poštu računa u postavkama obavijesti.",
+    "action": "Ponovno povežite e-poštu"
+  }
 }

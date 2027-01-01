@@ -176,8 +176,8 @@
       "ccfiSource": "上海航運取引所",
       "comtradeSource": "国連Comtrade（報告国156）",
       "sourceUnavailable": "出典不明",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "利用できません",
+      "policyPartial": "低下: {{count}}",
       "status": {
         "loading": "読み込み中",
         "available": "利用可能",
@@ -786,7 +786,7 @@
         "OTX_API_KEY": "サイバー脅威レイヤーのオプション追加ソース。",
         "ABUSEIPDB_API_KEY": "悪意あるIPレピュテーションのオプション追加ソース。",
         "FINNHUB_API_KEY": "遅延またはシード済みの株価・市場データ。キーがあってもライブ配信ではありません。",
-        "NASA_FIRMS_API_KEY": "Fire Information for Resource Management System。",
+        "NASA_FIRMS_API_KEY": "資源管理向け火災情報システム（Fire Information for Resource Management System）。",
         "OLLAMA_API_URL": "e.g. http://127.0.0.1:11434 (Ollama) or http://127.0.0.1:1234/v1 (LM Studio) — OpenAI-compatible endpoint.",
         "OLLAMA_MODEL": "例: llama3.1:8b — 要約に使用するモデルタグ。"
       },
@@ -4894,7 +4894,7 @@
   },
   "telegramReconnect": {
     "label": "Telegramの通知",
-    "message": "Telegramへのダイジェスト配信は一時停止中です。通知設定でチャットを確認してください。",
+    "message": "Telegram通知が一時停止中です。通知設定でチャットを確認してください。",
     "action": "Telegramを再接続"
   },
   "connectivity": {
@@ -4912,8 +4912,8 @@
     "features": {
       "orefSirens1": "イスラエルのミサイル・ロケット警報をリアルタイム配信",
       "orefSirens2": "サイレンゾーンマッピングと脅威分類",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "厳選されたXのニュースアカウント",
+      "xIntel2": "APIで取得する最新の投稿とパーマリンク",
       "ukraineSirens1": "リアルタイム州別ウクライナ防空警報",
       "ukraineSirens2": "DST対応キーウ向けフィード（鮮度確認・アップストリーム凍結対策付き）"
     }
@@ -6264,5 +6264,10 @@
       "loadFailed": "読み込みに失敗しました",
       "saveFailed": "保存できませんでした。もう一度試してください。"
     }
+  },
+  "emailReconnect": {
+    "label": "メール通知",
+    "message": "メール通知が一時停止中です。通知設定でアカウントメールをリンクしてください。",
+    "action": "メールを再接続"
   }
 }

@@ -174,4 +174,49 @@ describe('two windows', () => {
     // The unsaved local edit stays visible in this window rather than being silently overwritten
     expect(document.querySelector('[data-channel-id="custom-hls-1"] .live-news-manage-row-name')?.textContent).toBe('Unsaved TV');
   });
+
+  it('removes Channel Management document drag listeners when aborted mid-drag', async () => {
+    const channelsPayload = JSON.stringify({
+      order: ['custom-hls-1', 'bloomberg'],
+      custom: [{ id: 'custom-hls-1', name: 'Local TV', hlsUrl: 'https://tv.example/live.m3u8' }],
+      displayNameOverrides: {},
+    });
+    storage.setItem(STORAGE_KEYS.liveChannels, channelsPayload);
+    const container = document.createElement('div');
+    document.body.append(container);
+    const controller = new AbortController();
+
+    let mouseMoveCalls = 0;
+    let mouseUpCalls = 0;
+    const origAdd = document.addEventListener.bind(document);
+    const addSpy = vi.spyOn(document, 'addEventListener').mockImplementation((type, listener, options) => {
+      if ((type === 'mousemove' || type === 'mouseup') && typeof listener === 'function') {
+        const wrapped: EventListener = (event) => {
+          if (type === 'mousemove') mouseMoveCalls += 1;
+          else mouseUpCalls += 1;
+          listener(event);
+        };
+        return origAdd(type, wrapped, options);
+      }
+      return origAdd(type, listener, options);
+    });
+
+    await initLiveChannelsWindow(container, controller.signal);
+    addSpy.mockRestore();
+
+    const row = container.querySelector<HTMLElement>('[data-channel-id="custom-hls-1"]')!;
+    row.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientY: 10, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientY: 40, bubbles: true }));
+    expect(mouseMoveCalls).toBe(1);
+
+    const setSpy = vi.spyOn(storage, 'setItem');
+    controller.abort();
+    container.remove();
+    document.dispatchEvent(new MouseEvent('mousemove', { clientY: 80, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+
+    expect(mouseMoveCalls).toBe(1);
+    expect(mouseUpCalls).toBe(0);
+    expect(setSpy).not.toHaveBeenCalled();
+  });
 });

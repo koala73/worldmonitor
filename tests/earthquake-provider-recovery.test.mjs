@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { __testing__ as health } from '../api/health.js';
+import { parseStoredSeedJson } from '../scripts/_seed-payload-codec.mjs';
 import {
   fetchMergedEarthquakes, earthquakesAfterPublish, earthquakesContentMeta, fetchNrcanAtom, NRCAN_ATOM_URL,
 } from '../scripts/seismology/nrcan-atom.mjs';
@@ -337,6 +338,23 @@ function runSeeder(previous, now, nrcanMode, failStateWrite, options) {
   return { ...result, captured: JSON.parse(result.stdout.split('FIXTURE_RESULT=')[1].trim()) };
 }
 
+const PROVIDERS_KEY = 'seismology:earthquakes:providers:v1';
+const CANONICAL_KEY = 'seismology:earthquakes:v1';
+
+function storedProviders(store) {
+  const raw = store.get(PROVIDERS_KEY);
+  assert.match(raw, /^gz64:/);
+  return parseStoredSeedJson(raw);
+}
+
+test('real seeder reuses a legacy JSON snapshot and rewrites it compressed', async () => {
+  const legacy = (await firstRun())._providerSnapshots;
+  const result = runSeeder([[PROVIDERS_KEY, JSON.stringify(legacy)]], NOW + 5 * MIN, 'ok');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.captured.calls.nrcan, 0);
+  assert.deepEqual(storedProviders(new Map(result.captured.store)).nrcan, legacy.nrcan);
+});
+
 test('real seeder persists provider history across cron processes and publishes matching health metadata', () => {
   let previous = [];
   let nrcanSuccessAt = null;
@@ -354,16 +372,16 @@ test('real seeder persists provider history across cron processes and publishes 
     assert.equal(result.status, mode === 'state-write-fail' ? 1 : 0, result.stdout + result.stderr);
     const { captured } = result;
     if (mode === 'state-write-fail') {
-      for (const key of ['seismology:earthquakes:v1', 'seed-meta:seismology:earthquakes', 'seismology:earthquakes:providers:v1']) {
+      for (const key of [CANONICAL_KEY, 'seed-meta:seismology:earthquakes', PROVIDERS_KEY]) {
         assert.equal(new Map(captured.store).get(key), new Map(previous).get(key), `${key} must remain unchanged when recovery-state persistence fails`);
       }
       continue;
     }
     previous = captured.store;
     const store = new Map(previous);
-    const canonical = JSON.parse(store.get('seismology:earthquakes:v1'));
+    const canonical = JSON.parse(store.get(CANONICAL_KEY));
     const meta = JSON.parse(store.get('seed-meta:seismology:earthquakes'));
-    const providers = JSON.parse(store.get('seismology:earthquakes:providers:v1'));
+    const providers = storedProviders(store);
     assert.equal(canonical.data.earthquakes.length, 3);
     assert.deepEqual(Object.keys(canonical.data), ['earthquakes'], 'internal provider records stay out of the API');
     assert.equal(captured.calls.usgs, 2);
@@ -411,9 +429,6 @@ test('NRCan is refetched only once its snapshot is 15 minutes old; USGS every ru
   assert.ok(nrcanFetchAges.length <= 5, `${nrcanFetchAges.length} NRCan fetches in an hour`);
 });
 
-const PROVIDERS_KEY = 'seismology:earthquakes:providers:v1';
-const CANONICAL_KEY = 'seismology:earthquakes:v1';
-
 test('real seeder publishes EMSC events with test-site scoring and survives an EMSC outage', () => {
   const first = runSeeder([], NOW, 'ok');
   assert.equal(first.status, 0, first.stdout + first.stderr);
@@ -427,7 +442,7 @@ test('real seeder publishes EMSC events with test-site scoring and survives an E
   const outage = runSeeder(first.captured.store, NOW + 5 * MIN, 'ok', false, { emscMode: 'fail' });
   assert.equal(outage.status, 0, outage.stdout + outage.stderr);
   assert.deepEqual(quakes(outage.captured.store).map(eq => eq.source).sort(), ['emsc', 'nrcan', 'usgs']);
-  const providers = JSON.parse(new Map(outage.captured.store).get(PROVIDERS_KEY));
+  const providers = storedProviders(new Map(outage.captured.store));
   assert.equal(providers.emsc.fetchedAt, NOW);
   assert.deepEqual(JSON.parse(new Map(outage.captured.store).get('seed-meta:seismology:earthquakes')).failedSources, ['emsc']);
   assert.equal(providers.usgs.fetchedAt, NOW + 5 * MIN);
@@ -436,7 +451,9 @@ test('real seeder publishes EMSC events with test-site scoring and survives an E
 test('a run that lost its lock cannot overwrite a newer run\'s provider snapshots', () => {
   const previous = runSeeder([], NOW, 'ok').captured.store;
   const late = runSeeder(previous, NOW + 5 * MIN, 'ok', false, { loseLockAt: PROVIDERS_KEY });
-  for (const key of [PROVIDERS_KEY, CANONICAL_KEY]) {
+  assert.equal(late.status, 0, late.stdout + late.stderr);
+  assert.match(late.stdout, /LOCK LOST/);
+  for (const key of [PROVIDERS_KEY, CANONICAL_KEY, 'seed-meta:seismology:earthquakes']) {
     assert.equal(new Map(late.captured.store).get(key), new Map(previous).get(key), `${key} belongs to the newer run`);
   }
 });
@@ -446,9 +463,13 @@ test('withdrawing the only event is remembered, so a later outage cannot bring i
   const first = runSeeder([], NOW, 'ok', false, options).captured.store;
   const withdrawn = runSeeder(first, NOW + 5 * MIN, 'ok', false, { ...options, emscMode: 'withdrawn' });
   assert.equal(withdrawn.status, 0, withdrawn.stdout + withdrawn.stderr);
-  const emsc = store => JSON.parse(new Map(store).get(PROVIDERS_KEY)).emsc;
-  assert.deepEqual(emsc(withdrawn.captured.store).earthquakes, []);
-  assert.equal(emsc(withdrawn.captured.store).fetchedAt, NOW + 5 * MIN);
+  const corrected = storedProviders(new Map(withdrawn.captured.store)).emsc;
+  assert.deepEqual(corrected.earthquakes, []);
+  assert.equal(corrected.fetchedAt, NOW + 5 * MIN);
   const outage = runSeeder(withdrawn.captured.store, NOW + 10 * MIN, 'ok', false, { ...options, emscMode: 'fail' });
-  assert.deepEqual(emsc(outage.captured.store).earthquakes, []);
+  assert.equal(outage.status, 0, outage.stdout + outage.stderr);
+  const retained = storedProviders(new Map(outage.captured.store)).emsc;
+  assert.deepEqual(retained.earthquakes, []);
+  assert.equal(retained.fetchedAt, corrected.fetchedAt);
+  assert.equal(retained.firstFailureAt, NOW + 10 * MIN);
 });

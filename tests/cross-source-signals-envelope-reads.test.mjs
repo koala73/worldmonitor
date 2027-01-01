@@ -110,11 +110,37 @@ describe('readAllSourceKeys envelope handling', () => {
   // Stub the Upstash pipeline: `byKey` maps a source key to the raw string
   // Redis would return; anything unlisted comes back as a null result.
   function stubPipeline(byKey) {
-    globalThis.fetch = async () => ({
-      ok: true,
-      json: async () => SOURCE_KEYS.map((key) => ({ result: byKey[key] ?? null })),
-    });
+    const requests = [];
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, `${REDIS_URL}/pipeline`);
+      assert.equal(init.method, 'POST');
+      const commands = JSON.parse(init.body);
+      requests.push(commands);
+      return {
+        ok: true,
+        json: async () => commands.map(([, key]) => ({ result: byKey[key] ?? null })),
+      };
+    };
+    return requests;
   }
+
+  it('reads UK and IDMC in one pipeline without fetching annual displacement stocks', async () => {
+    const uk = FIXTURES.find((f) => f.key === 'displacement:border-uk:v1');
+    const idmc = FIXTURES.find((f) => f.key === 'displacement:idmc-idu:v1');
+    const requests = stubPipeline({
+      [uk.key]: JSON.stringify(seedEnvelope(uk.payload)),
+      [idmc.key]: JSON.stringify(seedEnvelope(idmc.payload)),
+    });
+
+    const data = await readAllSourceKeys();
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0], SOURCE_KEYS.map((key) => ['GET', key]));
+    const keys = requests[0].map(([, key]) => key);
+    assert.ok(!keys.some((key) => key.startsWith('displacement:summary:v1:')));
+    assert.ok(keys.includes(uk.key));
+    assert.ok(keys.includes(idmc.key));
+    assert.deepEqual(data, { [uk.key]: uk.payload, [idmc.key]: idmc.payload });
+  });
 
   it('unwraps a contract-mode envelope down to its payload', async () => {
     const payload = { earthquakes: [{ id: 'us1', magnitude: 7.1 }] };
@@ -553,6 +579,21 @@ const FIXTURES = [
     },
   },
   {
+    // seed-border-uk.mjs via lib/border-route-sources.mjs:51,127 (contract mode).
+    extractor: extractDisplacementSurge,
+    expectTheater: 'Western Europe',
+    expectDetectedAt: (p) => Date.parse(p.routes[0].asOf),
+    key: 'displacement:border-uk:v1',
+    enveloped: true,
+    payload: {
+      routes: [{
+        id: 'english-channel', name: 'English Channel small-boat arrivals', kind: 'arrival',
+        measure: 'daily', countryCode: 'GB', asOf: iso(24 * HOUR).slice(0, 10),
+        latestCount: 1000, last7Days: 7000, surge: true,
+      }],
+    },
+  },
+  {
     // seed-idmc-idu-displacement.mjs (contract mode). detectedAt is the latest
     // displacement date: IDMC publishes weeks late, so the read clock would lie.
     extractor: extractInternalDisplacementSurge,
@@ -572,11 +613,6 @@ const FIXTURES = [
     },
   },
 ];
-
-// extractDisplacementSurge is deliberately absent from FIXTURES: its key
-// publishes an annual UNHCR stock with no flow field, so the extractor is
-// documented-silent rather than fixed. It is pinned separately below.
-const INTENTIONALLY_SILENT = new Set([extractDisplacementSurge]);
 
 describe('every extractor fires on the shape its writer actually publishes', () => {
   for (const { extractor, key, enveloped, payload, expectTheater, expectDetectedAt } of FIXTURES) {
@@ -1035,8 +1071,8 @@ describe('newly readable sources preserve semantics and time', () => {
 });
 
 describe('extractor registry stays covered', () => {
-  it('every registered extractor has a fixture or a documented reason not to', () => {
-    const covered = new Set([...FIXTURES.map((f) => f.extractor), ...INTENTIONALLY_SILENT]);
+  it('every registered extractor has a fixture', () => {
+    const covered = new Set(FIXTURES.map((f) => f.extractor));
     const uncovered = EXTRACTORS.filter((e) => !covered.has(e)).map((e) => e.name);
     assert.deepEqual(uncovered, []);
   });
@@ -1051,11 +1087,10 @@ describe('extractor registry stays covered', () => {
   });
 });
 
-describe('extractDisplacementSurge is intentionally silent', () => {
+describe('extractDisplacementSurge ignores annual stocks', () => {
   // displacement:summary:v1:<year> publishes summary.countries[] — an annual
   // UNHCR stock with no flow, delta or trend field (seed-displacement-summary.mjs:175).
-  // A surge is not derivable from it, so the extractor stays silent rather than
-  // firing off an invented totalDisplaced threshold. See #5870.
+  // Only operational arrivals can trigger this signal. See #5870.
   it('emits nothing for a realistic annual stock payload', () => {
     const payload = {
       summary: {

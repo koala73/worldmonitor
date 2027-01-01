@@ -6,7 +6,14 @@ All notable changes to World Monitor are documented here.
 
 ### Fixed
 
+- **Net insider selling reads `-$1.2M`, not `$-1.2M`**: the Insider Activity section of a stock report put the minus sign after the dollar sign whenever sales exceeded purchases.
+- **Dates without a time no longer read a day early in the Americas**: a defense patent, the EU CISS reading in the Financial Stress panel and a tech event in search each carry a plain calendar day. The dashboard read it as midnight UTC and formatted it in the viewer's time zone, so west of UTC November 25 read "Nov 24". They now show the day the source states.
+- **Live Event Pulse now prioritizes named locations in news headlines** (#13207). Reports of drone and missile strikes on Kyiv now light up Kyiv on the map. Military terms and publisher credits alone no longer trigger a flash.
+- **Hotspot levels and scores no longer rise on a topic word alone** (#13207). Stories about US airstrikes on Cuba were raising the Pakistan–Afghanistan border, and any oil story raised Houston. Words such as "airstrike", "border", "oil" and "AI" now count only beside a keyword that belongs to the hotspot. The escalation scores in MCP and WM Analyst use the same rule and match whole words, so "Ukraine" no longer counts toward London ("uk").
+- **Desktop and local-dev RSS proxies now send the per-host request headers** (#13133): feeds whose edges refuse the default Chrome User-Agent (BleepingComputer, Telegraph, CoinDesk, EIA, and the other hosts in the shared table) were answering 403 or stalling on the desktop digest-outage fallback and in `npm run dev`. Both proxies now apply `RSS_HOST_EXTRA_HEADERS`, and the desktop sidecar uses the shared Chrome 134 User-Agent.
 - **Critical and High tags no longer vanish on light story pages of the brief magazine** (#13051): the tag's fill used `currentColor`, which the same rule had set to the page's paper colour, so its text, fill and border all matched the page and the tag showed as blank space. It is now filled with the page's ink colour. Dark story pages are unchanged.
+- **Stock analysis shows analyst consensus, price targets, and fundamentals again** (#13015): Yahoo `quoteSummary` now authenticates with the same cookie-and-crumb method used by sector valuations. Failures are logged, and sustained empty analyst responses raise a warning. Composite ratings will begin incorporating fundamentals again once Yahoo analyst data returns.
+- AI digest and per-event preference context now include selected market catalog tickers, with custom tickers first at the existing 20-ticker limit.
 
 ## [2.11.12] - 2026-12-27
 
@@ -33,6 +40,7 @@ All notable changes to World Monitor are documented here.
 
 ### Fixed
 
+- **News panels retry once within a minute after two failed digest loads with no saved copy** (#13032): a cold visit whose digest request failed twice left the panels in an error state until the next 10-minute news refresh. The loader now schedules one jittered retry 30 to 60 seconds later, or sooner when the browser comes back online, and that single probe is allowed through the 5-minute digest breaker. A failed probe waits for the normal refresh. A saved or retained copy still skips this recovery.
 - **Scheduled digests are no longer skipped when a run crosses the hour**: the digest job checked each user's hour as it reached them, so a run that started at 13:34 stopped sending to its 13:00 users at 14:00, and they got no digest that day. It now uses the hour the run started in.
 - **News items dated slightly ahead no longer say "in 2,700 seconds"**: the server keeps stories whose feed clock runs up to an hour ahead, and `formatTime` counted the seconds until then. They now read "now".
 - **Relative timestamps no longer say "60 minutes ago" or "24 hours ago"**: `formatTime` chose the unit before rounding, so an item from 59.5 minutes ago read "60 minutes ago" and one from 23.5 hours ago "24 hours ago". It now rounds first and moves to the next unit, so they read "1 hour ago" and "yesterday". The news coverage tooltip in the footer had the same fault and no longer says "from 60 min ago".

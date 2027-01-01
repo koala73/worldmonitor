@@ -31,27 +31,19 @@ export function warningComponent(warningCount) {
 }
 
 /**
- * Compute the AIS-disruption component (0-15).
- *   severity 3 (high)     → 15
- *   severity 2 (elevated)  → 10
- *   severity 1 (low)       → 5
- *   severity 0 (none)      → 0
- */
-export function aisComponent(maxCongestionSeverity) {
-  return Math.min(15, maxCongestionSeverity * 5);
-}
-
-/**
  * Composite disruption score.
  *
  *   score = threatLevel (0-70)
  *         + warningComponent (0-15)
- *         + aisComponent (0-15)
  *
- * Capped at 100.
+ * Capped at 100. The handler adds the transit anomaly bonus. AIS congestion
+ * severity is published as context only: it compares a strait's ship count
+ * with a fixed figure, so it moves with the AIS provider and the relay's vessel
+ * cap rather than with traffic. It scores again once it is measured against
+ * the strait's month-on-month baseline from one provider (#13158).
  */
-export function computeDisruptionScore(threatLevel, warningCount, maxCongestionSeverity) {
-  return Math.min(100, threatLevel + warningComponent(warningCount) + aisComponent(maxCongestionSeverity));
+export function computeDisruptionScore(threatLevel, warningCount) {
+  return Math.min(100, threatLevel + warningComponent(warningCount));
 }
 
 export function scoreToStatus(score) {

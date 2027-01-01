@@ -13,7 +13,8 @@
 //
 // disruptionScore (server/worldmonitor/supply-chain/v1/get-chokepoint-status.ts)
 // is a standing threat level set per chokepoint (war zone 70 ... normal 0)
-// plus live signals: navigational warnings, AIS disruption, a transit drop.
+// plus live signals: navigational warnings and a transit drop (AIS congestion
+// is context only, #13158).
 // The score alone cannot drive an alert: Hormuz and Kerch sit at 70 with no
 // live signal and would fire once and never again, while Bab el-Mandeb (40)
 // would flap on one warning. So an alert needs both the red band and live
@@ -41,7 +42,6 @@ const THREAT_POINTS_BY_TIER = {
   WAR_RISK_TIER_ELEVATED: 15,
   WAR_RISK_TIER_NORMAL: 0,
 };
-const AIS_POINTS_BY_CONGESTION = { high: 15, elevated: 10, low: 5 };
 
 /** Splits a score into its standing threat level and live signals. */
 function breakdown(chokepoint) {
@@ -51,17 +51,17 @@ function breakdown(chokepoint) {
   const baseline = THREAT_POINTS_BY_TIER[chokepoint?.warRiskTier] ?? 0;
   const live = Math.max(0, score - baseline);
   const warnings = Math.min(15, Math.max(0, Number(chokepoint?.activeWarnings) || 0) * 5);
-  const ais = AIS_POINTS_BY_CONGESTION[chokepoint?.congestionLevel] ?? 0;
-  return { score, live, transitDrop: live - warnings - ais > 0 };
+  // AIS congestion is not a score input (#13158).
+  return { score, live, transitDrop: live - warnings > 0 };
 }
 
 /**
  * One chokepoint's edge state: armed → pending (crossing recorded, publish
  * owed) → fired. A pending crossing keeps its crossingAt, so every retry
  * publishes the same coalesceKey. Re-arming needs a reading with the warning
- * and AIS sources available, and transit data too when the crossing carried a
- * transit drop: a missing source can only lower the score. A strait no active
- * AIS feed covers (aisCoverageGap) has its complete reading without AIS.
+ * source available, and transit data too when the crossing carried a transit
+ * drop: a missing source can only lower the score. AIS is not a score input
+ * (#13158), so an AIS outage cannot lower it.
  */
 function advance(previous, chokepoint, nowMs) {
   const { score, live, transitDrop } = breakdown(chokepoint);
@@ -70,7 +70,6 @@ function advance(previous, chokepoint, nowMs) {
   const subsided = score < REARM_SCORE || live < REARM_LIVE_POINTS;
   if (subsided) {
     const complete = chokepoint.navigationalWarningsAvailable === true
-      && (chokepoint.aisSnapshotAvailable === true || chokepoint.aisCoverageGap === true)
       && (previous?.transitDrop !== true || chokepoint.transitSummary?.dataAvailable === true);
     if (!complete || !previous || previous.phase === 'armed') return { next: previous, publish: null };
     return { next: { phase: 'armed', ...(previous.firedAt ? { firedAt: previous.firedAt } : {}) }, publish: null };

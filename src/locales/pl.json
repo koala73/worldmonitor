@@ -182,8 +182,8 @@
       "ccfiSource": "Szanghajska Giełda Żeglugowa",
       "comtradeSource": "UN Comtrade, kraj raportujący 156",
       "sourceUnavailable": "Źródło niedostępne",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Niedostępne",
+      "policyPartial": "Ograniczone: {{count}}",
       "status": {
         "loading": "Ładowanie",
         "available": "Dostępne",
@@ -4993,7 +4993,7 @@
   },
   "telegramReconnect": {
     "label": "Powiadomienia w Telegramie",
-    "message": "Wysyłanie podsumowań w Telegramie jest wstrzymane. Potwierdź czat w ustawieniach powiadomień.",
+    "message": "Powiadomienia Telegram są wstrzymane. Potwierdź swoją rozmowę w ustawieniach powiadomień.",
     "action": "Połącz ponownie z Telegramem"
   },
   "connectivity": {
@@ -5011,8 +5011,8 @@
     "features": {
       "orefSirens1": "Alerty rakietowe i rakietowe Izraela w czasie rzeczywistym",
       "orefSirens2": "Mapowanie stref syren z klasyfikacją zagrożeń",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Wybrane konta informacyjne na X",
+      "xIntel2": "Świeże wpisy i stałe linki z API",
       "ukraineSirens1": "Alerty sygnalizacji przeciwlotniczej na Ukrainie dla poszczególnych obwodów w czasie rzeczywistym",
       "ukraineSirens2": "Kanał Kijowa uwzględniający zmianę czasu z zabezpieczeniami przed stanem i zamarznięciem źródła"
     }
@@ -6405,5 +6405,10 @@
       "loadFailed": "Nie udało się załadować",
       "saveFailed": "Nie udało się zapisać. Spróbuj ponownie."
     }
+  },
+  "emailReconnect": {
+    "label": "Powiadomienia e-mail",
+    "message": "Powiadomienia e-mail są wstrzymane. Powiąż swój adres e-mail w ustawieniach powiadomień.",
+    "action": "Połącz ponownie e-mail"
   }
 }

@@ -4629,8 +4629,8 @@
       "ccfiSource": "Shanghai Shipping Exchange",
       "comtradeSource": "UN Comtrade, rapporteur 156",
       "sourceUnavailable": "Bron niet beschikbaar",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Niet beschikbaar",
+      "policyPartial": "Verminderd: {{count}}",
       "status": {
         "loading": "Laden",
         "available": "Beschikbaar",
@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram-meldingen",
-    "message": "De verzending van Telegram-overzichten is gepauzeerd. Bevestig je chat in de meldingsinstellingen.",
+    "message": "Telegram-meldingen zijn onderbroken. Bevestig uw chat in de meldingsinstellingen.",
     "action": "Telegram opnieuw verbinden"
   },
   "connectivity": {
@@ -4945,8 +4945,8 @@
     "features": {
       "orefSirens1": "Waarschuwingen voor Israëlische raketaanvallen in realtime",
       "orefSirens2": "Sirènezone-mapping met dreiging classificatie",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Geselecteerde nieuwsaccounts op X",
+      "xIntel2": "Actuele berichten en permalinks via API",
       "ukraineSirens1": "Real-time luchtalarmalarmeringen per oblast in Oekraïne",
       "ukraineSirens2": "DST-bewuste Kyiv-feed met verouderingsbeveiliging en bevroren upstream-beveiligingen"
     }
@@ -6311,5 +6311,10 @@
       "loadFailed": "Laden mislukt",
       "saveFailed": "Dit kon niet worden opgeslagen. Probeer het opnieuw."
     }
+  },
+  "emailReconnect": {
+    "label": "E-mailmeldingen",
+    "message": "E-mailmeldingen zijn onderbroken. Koppel het e-mailadres van uw account in de meldingsinstellingen.",
+    "action": "E-mail opnieuw verbinden"
   }
 }

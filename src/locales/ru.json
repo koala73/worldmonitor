@@ -182,8 +182,8 @@
       "ccfiSource": "Шанхайская судоходная биржа",
       "comtradeSource": "ООН Comtrade, отчитывающаяся сторона 156",
       "sourceUnavailable": "Источник недоступен",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Недоступно",
+      "policyPartial": "Работает с перебоями: {{count}}",
       "status": {
         "loading": "Загрузка",
         "available": "Доступно",
@@ -4993,7 +4993,7 @@
   },
   "telegramReconnect": {
     "label": "Уведомления в Telegram",
-    "message": "Отправка сводок в Telegram приостановлена. Подтвердите чат в настройках уведомлений.",
+    "message": "Уведомления Telegram приостановлены. Подтвердите чат в настройках уведомлений.",
     "action": "Подключить Telegram заново"
   },
   "connectivity": {
@@ -6405,5 +6405,10 @@
       "loadFailed": "Ошибка загрузки",
       "saveFailed": "Не удалось сохранить. Попробуйте ещё раз."
     }
+  },
+  "emailReconnect": {
+    "label": "Email-уведомления",
+    "message": "Email-уведомления приостановлены. Привяжите почту аккаунта в настройках уведомлений.",
+    "action": "Переподключить email"
   }
 }

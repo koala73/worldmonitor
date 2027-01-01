@@ -5,6 +5,8 @@
   "redirects": [
     { "source": "/data/v1/chokepoints", "destination": "/data/v1/chokepoints/README.md", "permanent": false },
     { "source": "/data/v1/chokepoints/", "destination": "/data/v1/chokepoints/README.md", "permanent": false },
+    { "source": "/data/v2/chokepoints", "destination": "/data/v2/chokepoints/README.md", "permanent": false },
+    { "source": "/data/v2/chokepoints/", "destination": "/data/v2/chokepoints/README.md", "permanent": false },
     { "source": "/", "has": [{ "type": "host", "value": "^(?:tech|finance|commodity|happy|energy)\\.worldmonitor\\.app$" }], "missing": [{ "type": "query", "key": "mode", "value": "agent" }], "destination": "/dashboard", "permanent": true },
     { "source": "/", "has": [{ "type": "host", "value": "^[a-z0-9-]+\\.vercel\\.app$" }], "missing": [{ "type": "query", "key": "mode", "value": "agent" }], "destination": "/dashboard", "permanent": false },
     { "source": "/", "has": [{ "type": "host", "value": "^api\\.worldmonitor\\.app$" }], "destination": "https://www.worldmonitor.app/", "permanent": true },
@@ -179,7 +181,8 @@
     { "source": "/robots.txt", "has": [{ "type": "host", "value": "^api\\.worldmonitor\\.app$" }], "destination": "/robots.api.txt" },
     { "source": "/robots.txt", "destination": "/robots.www.txt" },
     { "source": "/install.sh", "destination": "https://raw.githubusercontent.com/koala73/worldmonitor/main/scripts/install.sh" },
-    { "source": "/data/v1/chokepoints/:file([0-9a-z-]+\\.(?:json|csv))", "destination": "/api/open-data-chokepoints?file=:file" },
+    { "source": "/data/v1/chokepoints/:file([0-9a-z-]+\\.(?:json|csv))", "destination": "/api/open-data-chokepoints?version=1&file=:file" },
+    { "source": "/data/v2/chokepoints/:file([0-9a-z-]+\\.(?:json|csv))", "destination": "/api/open-data-chokepoints?version=2&file=:file" },
     { "source": "/docs/mcp", "destination": "/api/docs-mcp" },
     { "source": "/docs/mcp/server-card", "destination": "/.well-known/mcp/docs-server-card.json" },
     { "source": "/mcp/server-card", "destination": "/.well-known/mcp/server-card.json" },
@@ -1113,6 +1116,15 @@
     },
     {
       "source": "/data/v1/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" },
+        { "key": "CDN-Cache-Control", "value": "public, s-maxage=3600, stale-while-revalidate=600" },
+        { "key": "Vercel-CDN-Cache-Control", "value": "public, s-maxage=3600, stale-while-revalidate=600" }
+      ]
+    },
+    {
+      "source": "/data/v2/(.*)",
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Cache-Control", "value": "public, max-age=3600" },

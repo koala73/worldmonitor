@@ -879,7 +879,7 @@
         "moderate": "MODERADO",
         "normal": "NORMAL"
       },
-      "infoTooltip": "<strong>Climate Anomaly Monitor</strong> Temperature and precipitation deviations from 30-day baseline. Dados do Open-Meteo (reanálise ERA5).<ul><li><strong>Extremo</strong>: >5°C ou >80mm/dia de desvio</li><li><strong>Moderado</strong>: >3°C ou >40mm/dia de desvio</li></ul>Monitora 15 zonas propensas a conflitos/desastres."
+      "infoTooltip": "<strong>Monitor de Anomalias Climáticas</strong> Anomalias de temperatura e precipitação de 7 dias em relação às normais mensais de 1991-2020. Dados do Open-Meteo (reanálise ERA5).<ul><li><strong>Extremo</strong>: anomalia >5°C ou >12mm/dia</li><li><strong>Moderado</strong>: anomalia >3°C ou >6mm/dia</li></ul>Acompanha zonas sensíveis ao clima em busca de desvios persistentes em relação às linhas de base da OMM."
     },
     "newsPanel": {
       "close": "Fechar",
@@ -4662,8 +4662,8 @@
       "ccfiSource": "Bolsa de Navegação de Xangai",
       "comtradeSource": "UN Comtrade, declarante 156",
       "sourceUnavailable": "Fonte indisponível",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Indisponível",
+      "policyPartial": "Degradado: {{count}}",
       "status": {
         "loading": "Carregando",
         "available": "Disponível",
@@ -4960,7 +4960,7 @@
   },
   "telegramReconnect": {
     "label": "Notificações do Telegram",
-    "message": "O envio de resumos pelo Telegram está pausado. Confirme sua conversa nas configurações de notificações.",
+    "message": "As notificações do Telegram estão pausadas. Confirme seu chat nas configurações de notificações.",
     "action": "Reconectar o Telegram"
   },
   "connectivity": {
@@ -4978,8 +4978,8 @@
     "features": {
       "orefSirens1": "Alertas em tempo real de mísseis e foguetes de Israel",
       "orefSirens2": "Mapeamento de zona de sirene com classificação de ameaça",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Contas de notícias selecionadas no X",
+      "xIntel2": "Publicações e links permanentes recentes via API",
       "ukraineSirens1": "Alertas de ataque aéreo em tempo real por oblast da Ucrânia",
       "ukraineSirens2": "Feed de Kyiv com suporte a DST e proteção contra staleness e upstream congelado"
     }
@@ -6358,5 +6358,10 @@
       "loadFailed": "Falha ao carregar",
       "saveFailed": "Não foi possível salvar. Tente novamente."
     }
+  },
+  "emailReconnect": {
+    "label": "Notificações por email",
+    "message": "As notificações por email estão pausadas. Vincule seu email da conta nas configurações de notificações.",
+    "action": "Reconectar email"
   }
 }

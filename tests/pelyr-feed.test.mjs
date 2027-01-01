@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
-  buildPelyrSubscription,
+  buildPelyrSubscriptions,
   createPelyrTranslator,
   pelyrCloseDetail,
   pelyrErrorDetail,
 } from '../shared/pelyr-feed.js';
+import { createPelyrBatchCoalescer } from '../scripts/lib/pelyr-worker.mjs';
 
 const position = (data) => ({
   type: 'position',
@@ -67,12 +68,19 @@ describe('pelyr feed adapter', () => {
     ]) assert.equal(translate(frame), null);
   });
 
-  test('the worldwide subscription has no box and asks for static data', () => {
-    assert.deepEqual(buildPelyrSubscription(), {
-      type: 'subscribe', id: 'world', msg_types: [1, 2, 3, 5], fields: 'full', include_positionless: true,
-    });
+  test('positions use the compact profile and ship details keep the full one', () => {
+    assert.deepEqual(buildPelyrSubscriptions(), [
+      { type: 'subscribe', id: 'positions', msg_types: [1, 2, 3], fields: 'position' },
+      { type: 'subscribe', id: 'static', msg_types: [5], fields: 'full', include_positionless: true },
+    ]);
+  });
+
+  test('a boxed subscription asks for positions only', () => {
+    // Static frames carry no coordinates, so a box never matches one.
     const bbox = [{ west: 1, south: 2, east: 3, north: 4 }];
-    assert.deepEqual(buildPelyrSubscription(bbox).bbox, bbox);
+    assert.deepEqual(buildPelyrSubscriptions(bbox), [
+      { type: 'subscribe', id: 'positions', msg_types: [1, 2, 3], fields: 'position', bbox },
+    ]);
   });
 
   test('refusals only the account can fix are told apart from transient errors', () => {
@@ -87,5 +95,41 @@ describe('pelyr feed adapter', () => {
     assert.equal(pelyrCloseDetail(4012, () => 0).reconnectAfterMs, 5_000);
     assert.ok(pelyrCloseDetail(4012, () => 0.999).reconnectAfterMs < 30_000);
     assert.equal(pelyrCloseDetail(1006).reconnectAfterMs, null);
+  });
+
+  test('numeric epoch rx_ts timestamps are preserved', () => {
+    const epochMs = 1_766_570_400_250;
+    const { record } = createPelyrTranslator()(position({ rx_ts: epochMs }));
+    assert.equal(record.ts, epochMs);
+  });
+});
+
+describe('pelyr worker batch coalescer', () => {
+  test('keeps only the newest position per ship and preserves static records before positions', () => {
+    const coalescer = createPelyrBatchCoalescer();
+    coalescer.addStatic({ mmsi: 230123456, shipType: 80, name: 'TANKER A' });
+    coalescer.addPosition({ mmsi: 230123456, lat: 10, lon: 20, ts: 1000 });
+    coalescer.addPosition({ mmsi: 230123456, lat: 11, lon: 21, ts: 2000 });
+    // Out-of-order older timestamp must not overwrite a newer queued position.
+    coalescer.addPosition({ mmsi: 230123456, lat: 9, lon: 19, ts: 1500 });
+    coalescer.addPosition({ mmsi: 230999999, lat: 30, lon: 40, ts: null });
+
+    const batch = coalescer.drain();
+    assert.equal(batch.frames, 5);
+    assert.equal(batch.coalesced, 2);
+    assert.equal(batch.statics.length, 1);
+    assert.equal(batch.positions.length, 2);
+    const shipA = batch.positions.find((p) => p.mmsi === 230123456);
+    assert.deepEqual([shipA.lat, shipA.lon, shipA.ts], [11, 21, 2000]);
+    assert.equal(coalescer.hasPending, false);
+  });
+
+  test('bounds queued entries when unique MMSIs exceed maxPending', () => {
+    const coalescer = createPelyrBatchCoalescer({ maxPending: 2 });
+    coalescer.addPosition({ mmsi: 1, lat: 1, lon: 1, ts: 1 });
+    coalescer.addPosition({ mmsi: 2, lat: 2, lon: 2, ts: 2 });
+    coalescer.addPosition({ mmsi: 3, lat: 3, lon: 3, ts: 3 });
+    const batch = coalescer.drain();
+    assert.deepEqual(batch.positions.map((p) => p.mmsi), [2, 3]);
   });
 });

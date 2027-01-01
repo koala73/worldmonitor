@@ -11,7 +11,7 @@
 //                             provider speaks first
 //   decode(frame)             one event, or null for a frame to ignore:
 //                               { kind: 'position' | 'static', record }
-//                               { kind: 'subscribe', message }
+//                               { kind: 'subscribe', messages }
 //                               { kind: 'error', message, statusCode? }
 //                               { kind: 'log', level, message }
 //   closeDetail(code)         optional { statusCode, reconnectAfterMs }
@@ -19,7 +19,7 @@
 import { buildAisRecord } from './ais-record.js';
 import {
   PELYR_STREAM_URL,
-  buildPelyrSubscription,
+  buildPelyrSubscriptions,
   createPelyrTranslator,
   pelyrCloseDetail,
   pelyrErrorDetail,
@@ -30,7 +30,7 @@ const DEFAULT_PROVIDER = 'aisstream';
 const MAX_LOG_FIELD_LEN = 200;
 
 /** Safely stringify an upstream field for server logs: strip ANSI/control bytes and cap length. */
-function sanitizeLogField(value, maxLen = MAX_LOG_FIELD_LEN) {
+export function sanitizeLogField(value, maxLen = MAX_LOG_FIELD_LEN) {
   let raw = '';
   if (typeof value === 'string') raw = value;
   else if (typeof value === 'number' || typeof value === 'boolean') raw = String(value);
@@ -121,46 +121,56 @@ function decodeOpenWatersFrame(frame) {
     : event;
 }
 
-function connectPelyr({ apiKey, url, testBbox }) {
+/**
+ * Build the stateful Pelyr wire-frame decoder. Shared between connectPelyr
+ * (tests and direct mode) and scripts/lib/pelyr-worker.mjs (worker thread).
+ */
+export function createPelyrDecoder({ testBbox } = {}) {
   const translate = createPelyrTranslator();
   let droppedFrames = 0;
+  return function decode(frame) {
+    switch (frame?.type) {
+      case 'position':
+        return translate(frame);
+      // Pelyr speaks first and closes a socket that has not subscribed within 5 s.
+      case 'welcome':
+        droppedFrames = 0;
+        return { kind: 'subscribe', messages: buildPelyrSubscriptions(testBbox) };
+      case 'subscribed': {
+        const notes = Array.isArray(frame.notes)
+          ? frame.notes.map((n) => sanitizeLogField(n)).filter(Boolean).slice(0, 10)
+          : [];
+        return { kind: 'log', level: 'log', message: `subscription active${notes.length ? `: ${notes.join('; ')}` : ''}` };
+      }
+      case 'heartbeat': {
+        if (typeof frame.dropped !== 'number' || !Number.isFinite(frame.dropped) || frame.dropped < 0) return null;
+        // Cumulative per connection, so only the increase is news.
+        const increase = frame.dropped - droppedFrames;
+        if (!(increase > 0)) return null;
+        droppedFrames = frame.dropped;
+        return { kind: 'log', level: 'warn', message: `dropped ${increase} frames: this relay is reading too slowly` };
+      }
+      case 'notice': {
+        const code = sanitizeLogField(frame.code, 64) || 'unknown';
+        const message = sanitizeLogField(frame.message);
+        return { kind: 'log', level: 'warn', message: `notice ${code}: ${message}` };
+      }
+      case 'error':
+        return { kind: 'error', ...pelyrErrorDetail(frame) };
+      default:
+        return null;
+    }
+  };
+}
+
+function connectPelyr({ apiKey, url, testBbox }) {
   return {
     url,
     headers: { Authorization: `Bearer ${apiKey}`, 'User-Agent': 'WorldMonitor-Relay/1.0 (+https://www.worldmonitor.app)' },
+    testBbox,
+    useWorker: true,
     closeDetail: (code) => pelyrCloseDetail(code),
-    decode(frame) {
-      switch (frame?.type) {
-        case 'position':
-          return translate(frame);
-        // Pelyr speaks first and closes a socket that has not subscribed within 5 s.
-        case 'welcome':
-          droppedFrames = 0;
-          return { kind: 'subscribe', message: buildPelyrSubscription(testBbox) };
-        case 'subscribed': {
-          const notes = Array.isArray(frame.notes)
-            ? frame.notes.map((n) => sanitizeLogField(n)).filter(Boolean).slice(0, 10)
-            : [];
-          return { kind: 'log', level: 'log', message: `subscription active${notes.length ? `: ${notes.join('; ')}` : ''}` };
-        }
-        case 'heartbeat': {
-          if (typeof frame.dropped !== 'number' || !Number.isFinite(frame.dropped) || frame.dropped < 0) return null;
-          // Cumulative per connection, so only the increase is news.
-          const increase = frame.dropped - droppedFrames;
-          if (!(increase > 0)) return null;
-          droppedFrames = frame.dropped;
-          return { kind: 'log', level: 'warn', message: `dropped ${increase} frames: this relay is reading too slowly` };
-        }
-        case 'notice': {
-          const code = sanitizeLogField(frame.code, 64) || 'unknown';
-          const message = sanitizeLogField(frame.message);
-          return { kind: 'log', level: 'warn', message: `notice ${code}: ${message}` };
-        }
-        case 'error':
-          return { kind: 'error', ...pelyrErrorDetail(frame) };
-        default:
-          return null;
-      }
-    },
+    decode: createPelyrDecoder({ testBbox }),
   };
 }
 

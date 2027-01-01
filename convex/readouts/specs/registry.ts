@@ -7,6 +7,7 @@ import {
 import { alertPreclassifierLossSpec } from "./alertPreclassifierLoss";
 import { alertQualitySpec } from "./alertQuality";
 import { checkoutAvailabilitySpec } from "./checkoutAvailability";
+import { criticalPageShadowSpec } from "./criticalPageShadow";
 import { lifecycleExperimentSpec } from "./lifecycleExperiment";
 import { liveNewsBloombergHlsSpec } from "./liveNewsBloombergHls";
 import { livingInvestigationsShadowSpec } from "./livingInvestigationsShadow";
@@ -61,6 +62,7 @@ export const READOUT_SPECS: readonly ReadoutSpecDefinition[] = validateSpecRegis
   liveNewsBloombergHlsSpec,
   mcpHostHealthSpec,
   rssCountryCompressionSpec,
+  criticalPageShadowSpec,
 ]);
 
 export const REGISTERED_SPEC_IDS: ReadonlySet<string> = new Set(READOUT_SPECS.map((s) => s.id));

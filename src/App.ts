@@ -316,7 +316,7 @@ import {
   loadPendingCheckoutIntent,
 } from '@/services/checkout-boot-state';
 import { CheckoutLoadRetryController } from '@/app/checkout-load-retry';
-import { mountTelegramReconnectNotice } from '@/app/telegram-reconnect-notice';
+import { mountChannelReconnectNotice } from '@/app/channel-reconnect-notice';
 import {
   clearStoredAnonIdentity,
   getFreshStoredAnonClaimToken,
@@ -398,7 +398,7 @@ export class App {
   });
   private removeDashboardReloadGuard?: () => void;
   private unsubAccountSettingsIntent: (() => void) | null = null;
-  private disposeTelegramNotice: (() => void) | null = null;
+  private disposeReconnectNotice: (() => void) | null = null;
 
   private readonly digestTrialIntent = createDigestTrialIntent({
     getAuth: () => {
@@ -3309,7 +3309,7 @@ export class App {
     // Correlation engine is constructed lazily at its post-loadAllData run site
     // (Phase 6 below) so its bytes + adapters stay off the eager boot graph (#4486).
     this.eventHandlers.setupUnifiedSettings();
-    this.disposeTelegramNotice = mountTelegramReconnectNotice(this.state.container, () => {
+    this.disposeReconnectNotice = mountChannelReconnectNotice(this.state.container, () => {
       void this.state.unifiedSettings?.open('notifications');
     });
     this.eventHandlers.setupAuthWidget();
@@ -4073,7 +4073,7 @@ export class App {
       this.removeDashboardReloadGuard?.();
       this.removeDashboardReloadGuard = undefined;
       this.unsubAccountSettingsIntent?.();
-      this.disposeTelegramNotice?.();
+      this.disposeReconnectNotice?.();
       this.unsubDigestTrialIntent?.();
       this.unsubDigestTrialIntent = null;
       this.digestTrialD0Reservation?.release();

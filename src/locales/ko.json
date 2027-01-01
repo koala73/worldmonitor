@@ -176,8 +176,8 @@
       "ccfiSource": "상하이 해운 거래소",
       "comtradeSource": "UN Comtrade 보고국 156",
       "sourceUnavailable": "출처 없음",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "사용할 수 없음",
+      "policyPartial": "성능 저하: {{count}}",
       "status": {
         "loading": "로딩 중",
         "available": "사용 가능",
@@ -4894,7 +4894,7 @@
   },
   "telegramReconnect": {
     "label": "텔레그램 알림",
-    "message": "텔레그램 요약 전송이 일시 중지되었습니다. 알림 설정에서 채팅을 확인하세요.",
+    "message": "Telegram 알림이 일시 중지되었습니다. 알림 설정에서 채팅을 확인하세요.",
     "action": "텔레그램 다시 연결"
   },
   "connectivity": {
@@ -4912,8 +4912,8 @@
     "features": {
       "orefSirens1": "실시간 이스라엘 미사일 및 로켓 경보",
       "orefSirens2": "경보 영역 지도 및 위협 분류",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "엄선된 X 뉴스 계정",
+      "xIntel2": "API로 가져온 최신 게시물과 퍼머링크",
       "ukraineSirens1": "실시간 우크라이나 주(oblast)별 공습 경보",
       "ukraineSirens2": "DST 고려 키이우 피드 (오래된 데이터 및 정지 상태 보호 포함)"
     }
@@ -6264,5 +6264,10 @@
       "loadFailed": "로드 실패",
       "saveFailed": "저장하지 못했습니다. 다시 시도해 주세요."
     }
+  },
+  "emailReconnect": {
+    "label": "이메일 알림",
+    "message": "이메일 알림이 일시 중지되었습니다. 알림 설정에서 계정 이메일을 연결하세요.",
+    "action": "이메일 재연결"
   }
 }

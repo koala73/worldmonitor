@@ -739,6 +739,38 @@ describe("notificationChannels — live delete/deactivate (ungated)", () => {
     ).toMatchObject([{ channelType: "webhook", verified: false }]);
   });
 
+  test("relay deactivate leaves a link the user made after the refused send (#12996)", async () => {
+    process.env.CONVEX_NOTIFICATION_RELAY_SECRET = "delivery-secret";
+    const t = convexTest(schema, modules);
+    const link = (linkedAt: number) => t.run((ctx) => ctx.db.insert("notificationChannels", {
+      userId: USER.subject, channelType: "telegram", chatId: "12345", verified: true, linkedAt,
+    }));
+    const deactivate = async (of: Record<string, unknown>) => (await t.fetch("/relay/deactivate", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: USER.subject, channelType: "telegram", ...of }),
+    })).status;
+    const verified = () => t.run(async (ctx) => (await ctx.db.query("notificationChannels").unique())?.verified);
+
+    const oldId = await link(1000);
+    // Pairing again reuses the row, and disconnecting first makes a new one.
+    await t.run((ctx) => ctx.db.patch(oldId, { linkedAt: 2000 }));
+    expect(await deactivate({ channelId: oldId, linkedAt: 1000 })).toBe(200);
+    expect(await verified()).toBe(true);
+    await t.run((ctx) => ctx.db.delete(oldId));
+    const newId = await link(2000);
+    expect(await deactivate({ channelId: oldId, linkedAt: 2000 })).toBe(200);
+    expect(await verified()).toBe(true);
+
+    for (const malformed of [{ channelId: 1 }, { linkedAt: "2000" }, { channelId: null }]) {
+      expect(await deactivate(malformed)).toBe(400);
+    }
+    expect(await verified()).toBe(true);
+
+    expect(await deactivate({ channelId: newId, linkedAt: 2000 })).toBe(200);
+    expect(await verified()).toBe(false);
+  });
+
   test("relay deactivate accepts every channel type the schema stores, and nothing else", async () => {
     process.env.CONVEX_NOTIFICATION_RELAY_SECRET = "delivery-secret";
     const t = convexTest(schema, modules);

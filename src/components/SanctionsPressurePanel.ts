@@ -1,5 +1,6 @@
 import { Panel } from './Panel';
 import { getLocale, t } from '@/services/i18n';
+import { getPanelDisplayName } from '@/services/panel-display-name';
 import type {
   CountrySanctionsPressure,
   FlagRegistrySanctionsPressure,
@@ -21,7 +22,7 @@ export class SanctionsPressurePanel extends Panel {
   constructor() {
     super({
       id: 'sanctions-pressure',
-      title: t('components.sanctionsPressure.title'),
+      title: getPanelDisplayName('sanctions-pressure', 'Sanctions Pressure'),
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.sanctionsPressure.infoTooltip'),

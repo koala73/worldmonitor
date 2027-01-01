@@ -1086,15 +1086,19 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
         createdAt: oldTime,
         updatedAt: oldTime,
       });
+      // The scan skips a run with nothing left to clean.
+      await ctx.db.insert("wavePickedContacts", {
+        runId: `run-${substatus}`, normalizedEmail: "picked@example.com", status: "pushed",
+      });
     });
   }
 
   test("auto-cleanup INCLUDES discarded-by-operator runs", async () => {
     const t = convexTest(schema, modules);
     await setupOldFailedRun(t, "discarded-by-operator");
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     expect(candidates).toContain("run-discarded-by-operator");
   });
@@ -1102,9 +1106,9 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
   test("auto-cleanup INCLUDES batch-failure-rate-exceeded (24h safety net)", async () => {
     const t = convexTest(schema, modules);
     await setupOldFailedRun(t, "batch-failure-rate-exceeded");
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     expect(candidates).toContain("run-batch-failure-rate-exceeded");
   });
@@ -1112,9 +1116,9 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
   test("auto-cleanup EXCLUDES recoverable create-broadcast-failed", async () => {
     const t = convexTest(schema, modules);
     await setupOldFailedRun(t, "create-broadcast-failed");
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     // Operator may yet run resumeFinalizeWaveRun; cleanup would unstamp
     // pushed contacts and a subsequent successful send would re-stamp them
@@ -1125,9 +1129,9 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
   test("auto-cleanup EXCLUDES recoverable send-broadcast-failed", async () => {
     const t = convexTest(schema, modules);
     await setupOldFailedRun(t, "send-broadcast-failed");
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     expect(candidates).not.toContain("run-send-broadcast-failed");
   });
@@ -1145,10 +1149,13 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
         pushedCount: 0, failedCount: 0, batchSize: 50,
         createdAt: oldTime, updatedAt: oldTime,
       });
+      await ctx.db.insert("wavePickedContacts", {
+        runId: "run-no-substatus", normalizedEmail: "picked@example.com", status: "pushed",
+      });
     });
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     expect(candidates).not.toContain("run-no-substatus");
   });

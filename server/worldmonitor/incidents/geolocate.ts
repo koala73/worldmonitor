@@ -43,7 +43,7 @@ const GAZETTEER: readonly GazetteerEntry[] = [
       admin1: 'Ile-de-France',
       admin2: 'Paris',
     },
-    contextTokens: ['france', 'french', 'ile-de-france', 'seine', 'ratp', 'sncf', 'gare du nord', 'gare de lyon', 'prefecture de police', 'arrondissement'],
+    contextTokens: ['france', 'french', 'ile-de-france', 'seine', 'ratp', 'sncf', 'tgv', 'gare du nord', 'gare de lyon', 'prefecture de police', 'arrondissement'],
     prominence: 1,
   },
   {
@@ -517,6 +517,7 @@ interface CompiledGazetteerAlias {
 interface CompiledGazetteerEntry {
   readonly entry: GazetteerEntry;
   readonly aliases: readonly CompiledGazetteerAlias[];
+  readonly contextPatterns: readonly RegExp[];
 }
 
 const COMPILED_GAZETTEER: readonly CompiledGazetteerEntry[] = GAZETTEER.map((entry) => ({
@@ -526,6 +527,11 @@ const COMPILED_GAZETTEER: readonly CompiledGazetteerEntry[] = GAZETTEER.map((ent
     re: new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi'),
     unicodeRe: new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gu'),
   })),
+  // Match context tokens on alphanumeric boundaries so short codes like "usa",
+  // "tx", or "uk" do not match substrings inside French words (e.g. "causant").
+  contextPatterns: entry.contextTokens.map(
+    (token) => new RegExp(`(?<![a-z0-9])${escapeRegExp(token)}(?![a-z0-9])`),
+  ),
 }));
 
 const COMPILED_GAZETTEER_BY_ID = new Map<string, CompiledGazetteerEntry>(
@@ -558,6 +564,10 @@ interface DisambiguatedPlaces {
 }
 
 const NEGATED_PLACE_PREFIX = /\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u;
+// A person's residence ("un jeune homme résidant à Genève", "originaire d'Île-de-France") is biographical context, not the incident site,
+// unless the text explicitly places the incident at that residence ("poignardé à son domicile").
+const RESIDENCE_PLACE_PREFIX = /\b(?:residant|domiciliee?s?|originaires?) (?:(?:a|au|aux|de|du|des|en) |d')$/;
+const INCIDENT_AT_RESIDENCE_RE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison))\b/;
 
 function findPlacesInEvidence(report: RawIncidentReport, normBody: string): DisambiguatedPlaces {
   const contextCountries = detectContextCountries(normBody, report);
@@ -580,6 +590,7 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
         const prefix = aliasSearchCorpus.slice(Math.max(0, match.index - 160), match.index);
         if (/\b(?:crews|responders|firefighters) (?:arrive |arrived )?from $/.test(prefix)) continue;
         if (NEGATED_PLACE_PREFIX.test(prefix)) continue;
+        if (RESIDENCE_PLACE_PREFIX.test(prefix) && !INCIDENT_AT_RESIDENCE_RE.test(aliasSearchCorpus.slice(match.index))) continue;
         if (alias === 'nice' && report.language.toLowerCase().startsWith('en') &&
           !hintNorms.includes(alias) && regionNorm !== alias &&
           !/^nice (?:cote d'azur )?airport\b/.test(aliasSearchCorpus.slice(match.index)) &&
@@ -610,8 +621,9 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
       if (explicitCountry && explicitCountry === entry.countryCode) score += 10;
       if (explicitCountry && explicitCountry !== entry.countryCode) score -= 5;
       if (contextCountries.has(entry.countryCode)) score += 4;
-      for (const token of entry.contextTokens) {
-        if (searchCorpus.includes(token)) score += 3;
+      const compiledEntry = COMPILED_GAZETTEER_BY_ID.get(entry.id);
+      for (const pattern of compiledEntry?.contextPatterns ?? []) {
+        if (pattern.test(searchCorpus)) score += 3;
       }
       if (regionNorm && entry.adminCodes.admin1 && normalizeIncidentText(entry.adminCodes.admin1) === regionNorm) {
         score += 8;

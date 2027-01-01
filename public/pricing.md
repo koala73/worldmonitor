@@ -30,6 +30,12 @@ Decision rules before subscribing:
 3. **Verify redistribution exclusions early:** API Business allows R1–R3 customer-facing redistribution, but OpenSky data is display-only (excluded from API, MCP, SDK, webhook, and customer-redistribution outputs) and R4 full source content is not redistributable.
 4. **Know when self-hosting replaces a subscription:** The core platform is AGPL-3.0 open source on GitHub. Self-host or run the desktop app with your own provider and LLM keys at $0 if you do not need hosted feeds, managed digests, or commercial redistribution.
 
+## Self-service checkout
+
+Pro, Pro Business, API Starter and API Business can be purchased online without a sales call. To prepare an order, choose the plan and billing period and share its `review_urls.monthly` or `review_urls.annual` link from the [machine-readable summary](#machine-readable-summary). The link opens a dedicated review page with the selected plan, license, billing options and list price. It requires no account and starts no payment.
+
+The buyer checks the billing period, selects **Continue to checkout**, signs in or creates an account, then reviews the final total including applicable discounts and taxes before confirming payment. Leave account verification and payment to the buyer. Never include personal details, credentials or payment data in a plan link.
+
 ## License scope
 
 - **Pro — Personal license:** one named subscriber may use World Monitor for their own research, learning, investing and decisions. It does not cover employer, business or client use.
@@ -175,6 +181,10 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "Pro",
+      "review_urls": {
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=pro",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=pro"
+      },
       "api_key_included": false,
       "price_usd_monthly": 39.99,
       "price_usd_yearly": 359.99,
@@ -193,6 +203,10 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "Pro Business",
+      "review_urls": {
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=proBusiness",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=proBusiness"
+      },
       "api_key_included": false,
       "price_usd_monthly": 49.99,
       "price_usd_yearly": 449.99,
@@ -210,6 +224,10 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "API",
+      "review_urls": {
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=api",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=api"
+      },
       "api_key_included": true,
       "price_usd_monthly": 99.99,
       "price_usd_yearly": 899.99,
@@ -228,6 +246,10 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "API Business",
+      "review_urls": {
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=apiBusiness",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=apiBusiness"
+      },
       "api_key_included": true,
       "price_usd_monthly": 299.99,
       "price_usd_yearly": 2699.99,

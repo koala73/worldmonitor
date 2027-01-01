@@ -58,6 +58,7 @@ function prefixKey(key: string): string {
 // next read. No production caller should ever invoke this.
 export function __resetKeyPrefixCacheForTests(): void {
   cachedPrefix = undefined;
+  evalRoBackoff = undefined;
 }
 
 export type CacheReadResult = { status: 'hit'; value: unknown } | { status: 'miss' } | { status: 'error'; error: unknown };
@@ -67,6 +68,58 @@ export interface RedisReadTiming {
   headersAt?: number;
   bodyAt?: number;
   failure?: 'timeout' | 'error';
+}
+
+// One opt-in slot per isolate. Keep the exact Redis string, never a parsed
+// response (callers may filter or mutate it) or an unpublished fetch result.
+type RedisCopy = { url: string; key: string; body: string; fingerprint: string };
+let redisCopy: RedisCopy | undefined;
+type EvalRoBackoff = { url: string; until: number };
+let evalRoBackoff: EvalRoBackoff | undefined;
+const MAX_COPY_BYTES = 512 * 1024;
+const EVAL_RO_UNSUPPORTED_COOLDOWN_MS = 5 * 60 * 1000;
+const EVAL_RO_UNSUPPORTED_ERROR = /unknown command|command not allowed|noperm/i;
+const READ_IF_CHANGED = "local v=redis.call('GET',KEYS[1]) if v and redis.sha1hex(v)==ARGV[1] then return 1 end return v";
+
+function isEvalRoBlocked(url: string): boolean {
+  return evalRoBackoff?.url === url && Date.now() < evalRoBackoff.until;
+}
+
+async function rememberRedisCopy(url: string, key: string, body: string): Promise<void> {
+  if (body.length > MAX_COPY_BYTES) return;
+  try {
+    const bytes = new TextEncoder().encode(body);
+    if (bytes.length > MAX_COPY_BYTES) return;
+    // Match Redis's fingerprint of the UTF-8 bytes, not reserialized JSON.
+    const hash = await crypto.subtle.digest('SHA-1', bytes);
+    const fingerprint = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+    redisCopy = { url, key, body, fingerprint };
+  } catch {
+    // An unavailable digest implementation must not turn a GET hit into a miss.
+  }
+}
+
+async function readIfChanged(copy: RedisCopy, token: string, signal: AbortSignal): Promise<string | null | undefined> {
+  try {
+    const resp = await fetch(`${copy.url}/`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)', 'Content-Type': 'application/json' },
+      body: JSON.stringify(['EVAL_RO', READ_IF_CHANGED, '1', copy.key, copy.fingerprint]),
+      signal,
+    });
+    const reply = await resp.json() as { result?: unknown; error?: unknown };
+    if (typeof reply.error === 'string' && EVAL_RO_UNSUPPORTED_ERROR.test(reply.error)) {
+      evalRoBackoff = { url: copy.url, until: Date.now() + EVAL_RO_UNSUPPORTED_COOLDOWN_MS };
+    }
+    if (resp.ok && !signal.aborted && Object.keys(reply).length === 1) {
+      // A Redis string (including "1") can never be the integer marker.
+      if (reply.result === 1) return copy.body;
+      if (reply.result === null || typeof reply.result === 'string') return reply.result;
+    }
+  } catch {
+    // Unsupported command or unreadable response. Retry GET on the same budget.
+  }
+  return undefined;
 }
 
 /**
@@ -80,11 +133,12 @@ export interface RedisReadTiming {
  * seed-owned keys written unprefixed by the Railway seeders, mirroring
  * `getCachedJson`'s own raw flag. Leave false for keys this app writes.
  */
-async function readCachedJsonInternal(
+async function readCachedJsonInternal<T = unknown>(
   key: string,
   raw = false,
   unwrapSeedEnvelope = true,
   timing?: RedisReadTiming,
+  conditionalRead?: (value: T) => boolean,
 ): Promise<CacheReadResult> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
@@ -101,23 +155,45 @@ async function readCachedJsonInternal(
   if (!url || !token) return { status: 'miss' };
   try {
     const finalKey = raw ? key : prefixKey(key);
-    const resp = await fetch(`${url}/get/${encodeURIComponent(finalKey)}`, {
-      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
-      signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
-    });
-    if (timing) timing.headersAt = performance.now();
-    if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
-    const data = (await resp.json()) as { result?: string; error?: string };
-    if (timing) timing.bodyAt = performance.now();
-    if (data.error) throw new Error(`Redis command error: ${data.error}`);
-    if (!data.result) return { status: 'miss' };
+    const signal = AbortSignal.timeout(REDIS_OP_TIMEOUT_MS);
+    // The self-hosted Redis proxy deliberately disallows arbitrary scripts.
+    const canKeep = process.env.VERCEL_ENV && url.startsWith('https://') && !isEvalRoBlocked(url) && conditionalRead;
+    const copy = canKeep && redisCopy?.url === url && redisCopy.key === finalKey ? redisCopy : undefined;
+    let body = copy && await readIfChanged(copy, token, signal);
+    if (copy && body !== copy.body && redisCopy === copy) redisCopy = undefined;
+    if (body === undefined) {
+      if (copy) signal.throwIfAborted();
+      const resp = await fetch(`${url}/get/${encodeURIComponent(finalKey)}`, {
+        headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
+        signal,
+      });
+      if (timing) timing.headersAt = performance.now();
+      if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
+      const data = (await resp.json()) as { result?: string; error?: string };
+      if (timing) timing.bodyAt = performance.now();
+      if (data.error) throw new Error(`Redis command error: ${data.error}`);
+      body = data.result;
+    }
+    if (!body) return { status: 'miss' };
     // Envelope-aware by default — RPC consumers get the bare payload regardless
     // of whether the writer has migrated to contract mode. Legacy shapes pass
     // through unchanged (unwrapEnvelope returns {_seed: null, data: raw}).
-    const parsed = JSON.parse(data.result);
+    const parsed = JSON.parse(body);
+    const value = unwrapSeedEnvelope ? unwrapEnvelope(parsed).data : parsed;
+    if (
+      canKeep
+      && !isEvalRoBlocked(url)
+      && body !== copy?.body
+      && parsed !== NEG_SENTINEL
+      && value !== NEG_SENTINEL
+      && typeof body === 'string'
+      && canKeep(value as T)
+    ) {
+      await rememberRedisCopy(url, finalKey, body);
+    }
     return {
       status: 'hit',
-      value: unwrapSeedEnvelope ? unwrapEnvelope(parsed).data : parsed,
+      value,
     };
   } catch (error) {
     if (timing) timing.failure = isRedisReadTimeout(error) ? 'timeout' : 'error';
@@ -532,6 +608,8 @@ const LOCAL_FALLBACK_MAX_ENTRIES = 5000;
 const localNegativeUntil = new Map<string, number>();
 /** Per-key unavailable backoff used only when `cacheFetcherErrors: false` (no Redis NEG_SENTINEL). */
 const localUnavailableUntil = new Map<string, number>();
+/** Optional provenance tag stored when arming unavailable backoff (#6475). */
+const localUnavailableReason = new Map<string, string>();
 const localPositiveFallback = new Map<string, { value: unknown; expiresAt: number }>();
 
 function evictOldestLocalFallbackEntries<T>(map: Map<string, T>): void {
@@ -539,6 +617,7 @@ function evictOldestLocalFallbackEntries<T>(map: Map<string, T>): void {
     const oldestKey = map.keys().next().value;
     if (oldestKey === undefined) return;
     map.delete(oldestKey);
+    if (map === localUnavailableUntil) localUnavailableReason.delete(oldestKey);
   }
 }
 
@@ -559,8 +638,10 @@ function hasLocalNegativeCooldown(key: string): boolean {
   return false;
 }
 
-function armLocalUnavailableBackoff(key: string, ttlSeconds: number): void {
+function armLocalUnavailableBackoff(key: string, ttlSeconds: number, reasonTag?: string): void {
   localUnavailableUntil.set(key, Date.now() + ttlSeconds * 1000);
+  if (reasonTag !== undefined) localUnavailableReason.set(key, reasonTag);
+  else localUnavailableReason.delete(key);
   evictOldestLocalFallbackEntries(localUnavailableUntil);
 }
 
@@ -569,13 +650,19 @@ function hasLocalUnavailableBackoff(key: string): boolean {
   if (expiresAt === undefined) return false;
   if (expiresAt > Date.now()) return true;
   localUnavailableUntil.delete(key);
+  localUnavailableReason.delete(key);
   return false;
+}
+
+function localUnavailableBackoffReason(key: string): string | undefined {
+  return localUnavailableReason.get(key);
 }
 
 // Test-only: clear the short unavailable backoff so recovery paths can be exercised
 // without sleeping FETCH_ERROR_UNAVAILABLE_BACKOFF_SECONDS.
 export function __clearLocalUnavailableBackoffForTests(): void {
   localUnavailableUntil.clear();
+  localUnavailableReason.clear();
 }
 
 function effectiveRedisFailurePositiveTtlSeconds(ttlSeconds: number): number {
@@ -974,6 +1061,34 @@ export class CachedFetchTimeoutError extends Error {
   }
 }
 
+/**
+ * A fetcher throws this when its own CALLER cancelled the work (deadline,
+ * user abort) — as opposed to the upstream failing (#6475). The cache layer
+ * must not arm the local unavailable backoff for it: an upstream that was
+ * never allowed to answer has not been shown to be unavailable, and arming
+ * would make the NEXT caller's miss read as the provider's failure.
+ */
+export class CachedFetchCancelledError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CachedFetchCancelledError';
+  }
+}
+
+/**
+ * Identifies the local unavailable-backoff short-circuit without matching
+ * text (#6475): the fetcher was NOT run because a recent fetcher failure for
+ * this key armed the 3s backoff. Callers that classify failure provenance
+ * can attribute this to the earlier failure instead of falling through to a
+ * generic reason.
+ */
+export class CachedFetchUnavailableBackoffError extends Error {
+  constructor(message: string, readonly reasonTag?: string) {
+    super(message);
+    this.name = 'CachedFetchUnavailableBackoffError';
+  }
+}
+
 // Test-only: override the DEFAULT inflight timeout so unit tests can exercise
 // the timeout branch without sleeping for 30s. Per-call `opts.timeoutMs` still
 // wins. No production caller should ever invoke this.
@@ -1047,6 +1162,10 @@ function withFetcherTimeout<T>(
  *   `cachedFetchJson` and `cachedFetchJsonWithMeta`.
  */
 export interface CachedFetchOpts {
+  /** When arming isolate-local unavailable backoff, store this tag beside the key. */
+  unavailableBackoffReason?: (err: unknown) => string | undefined;
+  /** Override default arming (skip for caller cancel). Default: skip CachedFetchCancelledError only. */
+  shouldArmUnavailableBackoff?: (err: unknown) => boolean;
   timeoutMs?: number;
   cacheFetcherErrors?: boolean;
   /**
@@ -1079,6 +1198,8 @@ export async function cachedFetchJson<T extends object>(
   const coreOpts = opts === undefined
     ? undefined
     : {
+        unavailableBackoffReason: opts.unavailableBackoffReason,
+        shouldArmUnavailableBackoff: opts.shouldArmUnavailableBackoff,
         timeoutMs: opts.timeoutMs,
         cacheFetcherErrors: opts.cacheFetcherErrors,
         cacheUpstreamUnavailablePayloads: opts.cacheUpstreamUnavailablePayloads,
@@ -1143,6 +1264,8 @@ export interface UsageHook {
  * inheriting any preceding leader's failure.
  */
 type CachedFetchWithMetaOpts<T extends object = object> = CachedFetchOpts & {
+  /** Opt in to Redis-validated raw body reuse only for valid positive hits. */
+  conditionalRead?: (value: T) => boolean;
   usage?: UsageHook;
   shouldFetch?: () => boolean | Promise<boolean>;
   cacheFailures?: boolean;
@@ -1178,7 +1301,7 @@ async function cachedFetchJsonCore<T extends object>(
   opts: CachedFetchWithMetaOpts<T> | undefined,
   callerName: 'cachedFetchJson' | 'cachedFetchJsonWithMeta',
 ): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean; localFallback?: true }> {
-  const cached = await readCachedJson(key);
+  const cached = await readCachedJsonInternal(key, false, true, undefined, opts?.conditionalRead);
   if (cached.status === 'hit') {
     if (cached.value === NEG_SENTINEL) return { data: null, source: 'cache', leader: false };
     return { data: cached.value as T, source: 'cache', leader: false };
@@ -1191,7 +1314,10 @@ async function cachedFetchJsonCore<T extends object>(
     if (hasLocalNegativeCooldown(key)) return { data: null, source: 'cache', leader: false };
   }
   if (hasLocalUnavailableBackoff(key)) {
-    throw new Error(`${callerName} unavailable backoff active for "${key}"`);
+    throw new CachedFetchUnavailableBackoffError(
+      `${callerName} unavailable backoff active for "${key}"`,
+      localUnavailableBackoffReason(key),
+    );
   }
 
   const inflightKey = opts?.inflightKey ?? key;
@@ -1292,7 +1418,16 @@ async function cachedFetchJsonCore<T extends object>(
         await setCachedJson(key, NEG_SENTINEL, errorTtlSeconds);
         console.warn(`[redis] ${callerName} fetcher failed for "${key}":`, errMsg(err));
       } else {
-        armLocalUnavailableBackoff(key, FETCH_ERROR_UNAVAILABLE_BACKOFF_SECONDS);
+        const shouldArm = opts?.shouldArmUnavailableBackoff
+          ? opts.shouldArmUnavailableBackoff(err)
+          : !(err instanceof CachedFetchCancelledError);
+        if (shouldArm) {
+          // A cancellation (or deadline-bound timeout race) is the CALLER giving
+          // up, not the upstream failing — arming would bill the next request's
+          // miss to a provider that was never allowed to answer (#6475).
+          const reasonTag = opts?.unavailableBackoffReason?.(err);
+          armLocalUnavailableBackoff(key, FETCH_ERROR_UNAVAILABLE_BACKOFF_SECONDS, reasonTag);
+        }
       }
       throw err;
     })

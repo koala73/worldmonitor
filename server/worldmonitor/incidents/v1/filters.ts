@@ -1,5 +1,6 @@
 import type { AccessScope } from '../../../_shared/incident-access';
 export { resolveAccessScope, type AccessScope } from '../../../_shared/incident-access';
+import { NWS } from '../../../../shared/eu-public-safety-sources';
 import { haversineKm } from '../../../../shared/geo-distance.js';
 import { hashString } from '../../../_shared/hash';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
@@ -569,7 +570,8 @@ export function matchIncident(
   > & { readonly from?: number; readonly to?: number; readonly timeField?: TimeField },
   accessScope: AccessScope,
   revokedUrls: ReadonlySet<string>,
-  restrictedIncidentIds?: ReadonlySet<string>,
+  restrictedIncidentIds: ReadonlySet<string> | undefined,
+  nowMs: number,
 ): IncidentMatchResult {
   if (isRecordRevoked(record, revokedUrls)) {
     return { matched: false, reason: 'revoked' };
@@ -579,6 +581,11 @@ export function matchIncident(
   }
   if (record.tombstone && record.tombstone.reason !== 'withdrawn') {
     return { matched: false, reason: 'status' };
+  }
+  // NWS deadlines apply between builds, even for a cached snapshot or a historical query window.
+  if (record.timestamps.expiresAt !== null && record.timestamps.expiresAt <= nowMs &&
+      record.sources.some(source => source.source === NWS)) {
+    return { matched: false, reason: 'time' };
   }
   if (filter.emptyCountryIntersection) {
     return { matched: false, reason: 'country' };

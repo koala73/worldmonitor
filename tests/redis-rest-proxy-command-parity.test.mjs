@@ -45,6 +45,7 @@ import {
   BACKFILL_META_IF_ACTIVE_SCRIPT,
 } from '../scripts/seed-military-bases.mjs';
 import { CABLE_HEALTH_REPAIR_SCRIPT } from '../shared/cable-health-repair-script.mjs';
+import { STORY_ALIAS_SINGLETONS_SCRIPT } from '../shared/story-alias-publish-script.mjs';
 import { COMPARE_AND_DELETE_SCRIPT } from '../shared/compare-and-delete-script.cjs';
 import { RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT } from '../shared/free-account-allowance-scripts.mjs';
 import { SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT, SEED_LOCK_FENCED_PAIR_SCRIPT } from '../scripts/_seed-utils.mjs';
@@ -110,6 +111,15 @@ const accepts = (gate, args) => {
     return false;
   }
 };
+
+it('accepts the health deadline script verbatim without allowing general fenced mutations', async () => {
+  const { __testing__: health } = await import('../api/health.js');
+  const gate = buildGate();
+  const [command] = health.fredRatesRolloutCommands(Date.now(), 'owner', 'production');
+  assert.deepEqual(gate.commandForExecution(command), command);
+  assert.equal(accepts(gate, ['EVAL', command[1] + ' ', ...command.slice(2)]), false);
+  assert.equal(accepts(gate, ['EVAL', health.HEALTH_VERDICT_MUTATION_SCRIPT, ...command.slice(2)]), false);
+});
 
 it('accepts the emitted digest delivery claim and rejects a modified script', async () => {
   const gate = buildGate();
@@ -345,6 +355,14 @@ describe('redis-rest-proxy command gate', () => {
     assert.equal(accepts(gate, command), true);
     assert.deepEqual(Array.from(gate.commandForExecution(command)), command);
     assert.equal(accepts(gate, ['EVAL', `${SOURCE_RETRY_CLAIM_SCRIPT} `, '1', 'k']), false);
+  });
+
+  it('admits only the exact singleton alias script and preserves its keys and arguments', () => {
+    const gate = buildGate();
+    const command = ['EVAL', STORY_ALIAS_SINGLETONS_SCRIPT, '3', 'story:alias:publish-lock:v1',
+      'story:alias:v1:a', 'story:alias:v1:b', 'owner', 'other-a', 'other-b', '604800'];
+    assert.deepEqual(Array.from(gate.commandForExecution(command)), command);
+    assert.equal(accepts(gate, ['EVAL', STORY_ALIAS_SINGLETONS_SCRIPT + ' ', ...command.slice(2)]), false);
   });
 
   it('admits only the exact cable snapshot repair script', () => {

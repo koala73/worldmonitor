@@ -247,8 +247,8 @@
       "ccfiSource": "بورس کشتیرانی شانگهای",
       "comtradeSource": "UN Comtrade گزارش‌دهنده 156",
       "sourceUnavailable": "منبع در دسترس نیست",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "در دسترس نیست",
+      "policyPartial": "دچار اختلال: {{count}}",
       "status": {
         "loading": "در حال بارگذاری",
         "available": "در دسترس",
@@ -4858,7 +4858,7 @@
   },
   "telegramReconnect": {
     "label": "اعلان‌های تلگرام",
-    "message": "ارسال خلاصه‌ها در تلگرام متوقف شده است. گفت‌وگوی خود را در تنظیمات اعلان‌ها تأیید کنید.",
+    "message": "اطلاع‌رسانی تلگرام متوقف شده است. چت خود را در تنظیمات اطلاع‌رسانی تأیید کنید.",
     "action": "اتصال دوباره به تلگرام"
   },
   "connectivity": {
@@ -4939,8 +4939,8 @@
     "features": {
       "orefSirens1": "هشدارهای لحظه‌ای موشک و راکت اسرائیل",
       "orefSirens2": "نقشه‌برداری مناطق آژیر با طبقه‌بندی تهدید",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "حساب‌های خبری برگزیده در X",
+      "xIntel2": "پست‌ها و پیوندهای دائمی تازه از API",
       "ukraineSirens1": "هشدارهای هوای بلادرنگ اوکراین به تفکیک استان",
       "ukraineSirens2": "خوراک Kyiv با آگاهی DST و محافظت‌های قدیمی و متوقف‌شدگی"
     }
@@ -5085,10 +5085,10 @@
           "1": "رویدادهای کم‌سروصدا ممکن است جا بیفتند وقتی پوشش RSS یا GDELT نازک یا دیر باشد."
         },
         "related": {
-          "0": "پنل Live News",
-          "1": "پنل Strategic Risk Overview",
-          "2": "Intelligence Brief",
-          "3": "پنجره‌های Intel Hotspots"
+          "0": "پنل اخبار زنده",
+          "1": "پنل ریسک راهبردی",
+          "2": "خلاصه کشور",
+          "3": "پنجره‌های کانون‌های بحران"
         }
       },
       "no2Activity": {
@@ -5132,10 +5132,10 @@
           "1": "برخی شواهد درگیری در رویدادهای درگیری، بی‌ثباتی کشور، یا پنل‌های مرتبط دیده می‌شوند، نه به‌صورت چندضلعی منطقه درگیری."
         },
         "related": {
-          "0": "UCDP Armed Conflict Events",
-          "1": "پنل Country Instability",
-          "2": "Strategic Risk Overview",
-          "3": "Intelligence Brief"
+          "0": "رویدادهای UCDP",
+          "1": "پنل شاخص بی‌ثباتی کشور",
+          "2": "ریسک راهبردی",
+          "3": "خلاصه کشور"
         }
       },
       "aircraftEmergencies": {
@@ -5335,10 +5335,10 @@
           "1": "رنگ در سطح کشور می‌تواند تفاوت درون کشور را پنهان کند و پیش از استناد باید با پنل‌ها سنجیده شود."
         },
         "related": {
-          "0": "پنل Country Instability",
-          "1": "پنل Strategic Risk Overview",
+          "0": "پنل شاخص بی‌ثباتی کشور",
+          "1": "پنل ریسک راهبردی",
           "2": "وضعیت تازگی داده‌ها",
-          "3": "Intelligence Brief"
+          "3": "خلاصه کشور"
         }
       },
       "fires": {
@@ -6311,5 +6311,10 @@
       "loadFailed": "بارگذاری ناموفق بود",
       "saveFailed": "نتوانستیم آن را ذخیره کنیم. دوباره تلاش کنید."
     }
+  },
+  "emailReconnect": {
+    "label": "اطلاع‌رسانی ایمیل",
+    "message": "اطلاع‌رسانی ایمیل متوقف شده است. ایمیل حساب خود را در تنظیمات اطلاع‌رسانی پیوند دهید.",
+    "action": "اتصال مجدد ایمیل"
   }
 }

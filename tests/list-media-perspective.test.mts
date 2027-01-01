@@ -11,6 +11,7 @@ import { unM49RegionCountries } from '../server/_shared/un-m49-regions';
 import { createNewsServiceRoutes, type ListMediaPerspectiveResponse } from '../src/generated/server/worldmonitor/news/v1/service_server';
 import { validateGeneratedRequest } from '../server/request-validator';
 import { framingTitleHash, framingUrlHash, MEDIA_FRAMING_METHOD, MEDIA_FRAMING_PROMPT_VERSION, mediaFramingKey } from '../shared/media-framing.js';
+import { encodeFramingStore } from '../scripts/shared/media-framing-codec.mjs';
 
 // Each test sets its own revocations; drop the previous test's memoized read.
 beforeEach(__resetRevocationMemoForTest);
@@ -368,6 +369,35 @@ describe('ListMediaPerspective', () => {
       favorable: 1, neutral: 0, critical: 1, hostile: 1, unlabeled: 21,
       method: MEDIA_FRAMING_METHOD, model: 'model/a,model/b', promptVersion: MEDIA_FRAMING_PROMPT_VERSION,
     }, 'counts cover every headline in the group, not only the returned ones');
+  });
+
+  it('preserves full coverage and response content across a cold compressed read, bypassing both caches on damage', async t => {
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const items = Array.from({ length: 24 }, (_, index) => article('Al Arabiya', `Saudi Arabia report ${index}`));
+    put('Al Arabiya', items);
+    storeFraming('SA', items.map(item => [item, 'critical']));
+    const query = { subject_country: 'SA', outlet_countries: ['SA', 'GB'] };
+    const plain = await request(query);
+    assert.equal(group(plain.payload, 'SA', 'international')!.framing!.critical, 24);
+    assert.equal(writes.size, 1);
+    writes.clear();
+    const key = mediaFramingKey('SA');
+    const packed = encodeFramingStore(cache.get(key)) as { framingGzipV1: string };
+    assert.ok(packed.framingGzipV1);
+    cache.set(key, { ...packed, framingGzipV1: packed.framingGzipV1.slice(4) });
+    const degraded = await request(query);
+    const saudi = group(degraded.payload, 'SA', 'international')!;
+    assert.equal(saudi.framing!.unlabeled, 24);
+    assert.ok(saudi.headlines.every(item => item.framing === ''));
+    assert.equal(degraded.payload.state, plain.payload.state);
+    assert.equal(drainResponseHeaders(degraded.req)?.['X-No-Cache'], '1');
+    assert.equal(writes.size, 0);
+    cache.set(key, packed);
+    const recovered = await request(query);
+    assert.deepEqual(recovered.payload, plain.payload);
+    assert.equal(drainResponseHeaders(recovered.req)?.['X-No-Cache'], undefined);
+    assert.equal(writes.size, 1);
   });
 
   it('ignores labels from another subject or prompt version', async () => {

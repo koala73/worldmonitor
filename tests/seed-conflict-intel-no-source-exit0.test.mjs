@@ -160,17 +160,37 @@ test('plain zero-yield with expired last-good STILL exits 1 (#5258 intact)', asy
 
 // ─── seeder wiring: the no-creds + GDELT-down path must declare sourceUnavailable ───
 
-test('fetchAll: no ACLED creds + GDELT fallback down -> declares sourceUnavailable', async () => {
+async function fetchWithoutAcled(fetchGdeltFallback) {
   delete process.env.ACLED_EMAIL;
   delete process.env.ACLED_PASSWORD;
   delete process.env.ACLED_ACCESS_TOKEN;
 
-  // Aux feeds (HAPI/PizzINT) 429 like prod; the GDELT fallback is injected because its
-  // proxy path shells out to curl and would otherwise escape the stub and hit the network.
-  globalThis.fetch = async () => new Response('rate limited', { status: 429 });
+  // Record even failures swallowed by allSettled. Serve valid PizzINT fixtures
+  // so a restored legacy fetch also exercises its Redis writes.
+  const redis = globalThis.fetch;
+  const pizzaRequests = [];
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith(process.env.UPSTASH_REDIS_REST_URL)) return redis(url, opts);
+    const { hostname, pathname } = new URL(url);
+    if (hostname.endsWith('pizzint.watch')) {
+      pizzaRequests.push(pathname);
+      return Response.json(pathname === '/api/dashboard-data' ? { success: true, data: [] } : {});
+    }
+    return new Response('rate limited', { status: 429 });
+  };
 
-  const data = await fetchAll({
-    fetchGdeltFallback: async () => { throw new Error('GDELT coverage below floor: 0/20; bulk fallback failed: HTTP 429'); },
+  // Inject the fallback because its curl path would escape the fetch stub.
+  const data = await fetchAll({ fetchGdeltFallback });
+  assert.deepEqual({
+    pizzaRequests,
+    pizzaWrites: recordedCalls.filter(c => JSON.stringify(c.body).includes('intel:pizzint:')),
+  }, { pizzaRequests: [], pizzaWrites: [] });
+  return data;
+}
+
+test('fetchAll: no ACLED creds + GDELT fallback down -> declares sourceUnavailable', async () => {
+  const data = await fetchWithoutAcled(async () => {
+    throw new Error('GDELT coverage below floor: 0/20; bulk fallback failed: HTTP 429');
   });
   assert.equal(Array.isArray(data.events), true);
   assert.equal(data.events.length, 0);
@@ -181,14 +201,9 @@ test('fetchAll: no ACLED creds + GDELT fallback down -> declares sourceUnavailab
 });
 
 test('fetchAll: no ACLED creds but GDELT fallback WORKS -> not sourceUnavailable', async () => {
-  delete process.env.ACLED_EMAIL;
-  delete process.env.ACLED_PASSWORD;
-  delete process.env.ACLED_ACCESS_TOKEN;
-  globalThis.fetch = async () => new Response('rate limited', { status: 429 });
-
-  const data = await fetchAll({
-    fetchGdeltFallback: async () => ({ events: [{ country: 'UA', event_date: '2026-07-13' }], source: 'gdelt' }),
-  });
+  const data = await fetchWithoutAcled(async () => ({
+    events: [{ country: 'UA', event_date: '2026-07-13' }], source: 'gdelt',
+  }));
   assert.equal(data.events.length, 1);
   assert.notEqual(
     data.sourceUnavailable, true,

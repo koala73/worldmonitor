@@ -172,6 +172,8 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     assert.equal(channelReads, 1);
     assert.equal(sends, proof === 'verified' ? 1 : 0);
     assert.equal(metadata[0].sentCount, proof === 'verified' ? 1 : 0);
-    assert.equal(metadata[0].status, proof === 'legacy' ? 'error' : undefined);
+    // A legacy row is skipped and counted, but only its owner can repair it, so the run stays healthy.
+    assert.equal(metadata[0].status, undefined);
+    assert.equal(metadata[0].ownershipMissingRules, proof === 'legacy' ? 1 : 0);
   });
 }

@@ -3955,7 +3955,7 @@ export class EventHandlerManager implements AppModule {
       // The orbital full view raises the map and owns Escape while it is open; it lowers the map itself on leaving.
       // Overlays opened over the fullscreen map close on the same Escape, so the map stays fullscreen.
       if (e.key !== 'Escape' || !isFullscreen || document.body.classList.contains('orbital-full-view')) return;
-      if (document.querySelector('.map-context-menu, .imagery-evidence-sheet, .country-deep-dive.active')) return;
+      if (document.querySelector('.map-context-menu, .imagery-evidence-sheet, .country-deep-dive.active, .layer-help-popup')) return;
       toggle();
     };
     document.addEventListener('keydown', this.boundMapFullscreenEscHandler);

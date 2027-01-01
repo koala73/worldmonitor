@@ -180,8 +180,8 @@
       "ccfiSource": "Borsa marittima di Shanghai",
       "comtradeSource": "UN Comtrade, dichiarante 156",
       "sourceUnavailable": "Fonte non disponibile",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Non disponibile",
+      "policyPartial": "Degradato: {{count}}",
       "status": {
         "loading": "Caricamento",
         "available": "Disponibile",
@@ -4960,7 +4960,7 @@
   },
   "telegramReconnect": {
     "label": "Notifiche di Telegram",
-    "message": "L’invio dei riepiloghi su Telegram è sospeso. Conferma la chat nelle impostazioni delle notifiche.",
+    "message": "Le notifiche Telegram sono in pausa. Conferma la tua chat nelle impostazioni delle notifiche.",
     "action": "Ricollega Telegram"
   },
   "connectivity": {
@@ -4978,8 +4978,8 @@
     "features": {
       "orefSirens1": "Avvisi in tempo reale di missili e razzi israeliani",
       "orefSirens2": "Mappatura zone sirene con classificazione delle minacce",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Account di notizie X selezionati",
+      "xIntel2": "Post e permalink aggiornati via API",
       "ukraineSirens1": "Segnali d'allarme aereo ucraini in tempo reale per oblast",
       "ukraineSirens2": "Feed di Kyiv con consapevolezza dell'ora legale e protezioni contro il decadimento e il congelamento upstream"
     }
@@ -6358,5 +6358,10 @@
       "loadFailed": "Caricamento non riuscito",
       "saveFailed": "Non è stato possibile salvare. Riprova."
     }
+  },
+  "emailReconnect": {
+    "label": "Notifiche email",
+    "message": "Le notifiche email sono in pausa. Collega l'email del tuo account nelle impostazioni delle notifiche.",
+    "action": "Riconnetti email"
   }
 }

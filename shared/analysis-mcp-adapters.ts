@@ -29,6 +29,8 @@ import {
   type EscalationComponents,
 } from './analysis-hotspot-escalation';
 import { getHotspotCountryScore } from './hotspot-country-map';
+import { hotspotKeywordCounter } from './hotspot-news';
+import { tokenizeForMatch } from './keyword-match';
 import type {
   CountrySignalCluster,
   FocalClusterInput,
@@ -680,7 +682,8 @@ export function scoreHotspotEscalation(
   now: number,
   targets: readonly Hotspot[] = INTEL_HOTSPOTS,
 ): HotspotEscalationReading[] {
-  const clusters = insightsToFocalClusters(feeds.insights);
+  const clusterTokens = insightsToFocalClusters(feeds.insights).map(({ primaryTitle, allItems = [] }) =>
+    [primaryTitle, ...allItems.map((item) => item.title)].map(tokenizeForMatch));
   const ciiLookup = riskScoresToCiiLookup(feeds.riskScores);
   const flights = militaryFlightsToSurgeInputs(feeds.militaryFlights);
 
@@ -690,14 +693,8 @@ export function scoreHotspotEscalation(
   geoEngine.ingestEvents(earthquakesToGeoEvents(feeds.earthquakes, { now }), 'earthquake');
 
   const scored = targets.map((hotspot) => {
-    const keywords = (hotspot.keywords ?? []).map((keyword) => keyword.toLowerCase());
-    const matchesKeyword = (title: string) => {
-      const lower = title.toLowerCase();
-      return keywords.some((keyword) => lower.includes(keyword));
-    };
-    const newsMatches = clusters.filter(
-      (cluster) => matchesKeyword(cluster.primaryTitle) || (cluster.allItems ?? []).some((item) => matchesKeyword(item.title)),
-    ).length;
+    const countKeywords = hotspotKeywordCounter(hotspot);
+    const newsMatches = clusterTokens.filter((headlines) => headlines.some((tokens) => countKeywords(tokens) > 0)).length;
     const nearby = geoEngine.alertsNear(hotspot.lat, hotspot.lon, 300);
     const ciiScore = getHotspotCountryScore(hotspot.id, ciiLookup);
     const score = computeEscalationScore(

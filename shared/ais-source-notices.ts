@@ -6,6 +6,10 @@
 // snapshot does not say which upstream source delivered a given position, so a
 // provider's view credits every source that provider redistributes.
 
+import { AIS_COVERAGE_GAPS, lacksAisCoverage } from './ais-coverage-gaps.js';
+
+export { AIS_COVERAGE_GAPS, lacksAisCoverage, relayChokepointLacksAisCoverage } from './ais-coverage-gaps.js';
+
 export interface AisCreditPart {
   text: string;
   href?: string;
@@ -144,30 +148,6 @@ export function aisCreditsForSources(sources: readonly string[] | undefined): Ai
     credits.push(credit);
   }
   return credits;
-}
-
-/**
- * Chokepoints where a feed receives no ships, by chokepoint id (the ids of
- * server/worldmonitor/supply-chain/v1/get-chokepoint-status.ts). A coverage
- * test of the Pelyr feed found no vessels in these three. Update this table
- * when a provider's coverage changes.
- */
-export const AIS_COVERAGE_GAPS: Readonly<Record<string, readonly string[]>> = {
-  hormuz_strait: ['pelyr'],
-  suez: ['pelyr'],
-  bab_el_mandeb: ['pelyr'],
-};
-
-/**
- * True when every active feed is known to receive no ships at this chokepoint.
- * An empty source list proves nothing, so it reports coverage.
- */
-export function lacksAisCoverage(chokepointId: string, sources: readonly string[] | undefined): boolean {
-  if (!Object.prototype.hasOwnProperty.call(AIS_COVERAGE_GAPS, chokepointId)) return false;
-  const gaps = AIS_COVERAGE_GAPS[chokepointId];
-  const active = (sources ?? []).filter(Boolean);
-  if (!gaps || active.length === 0) return false;
-  return active.every((source) => gaps.includes(source));
 }
 
 /** The chokepoint ids without AIS coverage for these feeds, in table order. */

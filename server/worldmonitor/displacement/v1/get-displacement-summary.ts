@@ -29,10 +29,15 @@ export async function getDisplacementSummary(
 
   try {
     // The current-year key can contain prior-year data when UNHCR has not published yet.
-    const [seedRead, seedMeta] = await Promise.all([
+    // The seeder runs daily, so from 00:00 UTC on Jan 1 until its first tick only
+    // last year's key exists; read that instead of serving an empty panel (#13237).
+    const [currentRead, seedMeta] = await Promise.all([
       readCachedEnvelopeJson(`displacement:summary:v1:${currentYear}`, true),
       getCachedJson('seed-meta:displacement:summary', true) as Promise<{ fetchedAt?: number } | null>,
     ]);
+    const seedRead = currentRead.status === 'miss'
+      ? await readCachedEnvelopeJson(`displacement:summary:v1:${currentYear - 1}`, true)
+      : currentRead;
     if (seedRead.status !== 'hit') return emptyResponse;
     const envelope = unwrapEnvelope(seedRead.value);
     const seedData = envelope.data as GetDisplacementSummaryResponse | null;

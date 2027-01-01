@@ -16,8 +16,9 @@
  * snapshot does not carry reach this seam. Keeping the seam narrow means the
  * handler's budget, ordering, and caching rules stay provider-agnostic.
  *
- * Outcomes are distinct (`ok` / `not_found` / `rate_limited` / `error`) so the
- * handler caches only definitive not-found and never caches provider errors.
+ * Outcomes are distinct (`ok` / `not_found` / `forbidden` / `rate_limited` /
+ * `error`) so the handler caches only a definitive not-found or refusal and
+ * never caches provider errors.
  */
 import { CHROME_UA, finnhubGate } from '../../../_shared/constants';
 import stocksConfig from '../../../../shared/stocks.json';
@@ -37,7 +38,17 @@ export interface ProviderQuote {
 export type QuoteProviderOutcome =
   | { status: 'ok'; quote: ProviderQuote }
   | { status: 'not_found' }
+  /** The provider refuses this symbol (outside the plan). `message` names both. */
+  | { status: 'forbidden'; message: string }
   | { status: 'rate_limited' }
+  /**
+   * The CALLER's signal aborted the attempt (#6475). Not a provider verdict:
+   * the provider was never allowed to answer, so this outcome must never be
+   * recorded, cached, or backed-off as the provider's failure. The adapter's
+   * own per-attempt timeout stays `error` — a provider that cannot answer in
+   * its budget is provider-attributable.
+   */
+  | { status: 'cancelled' }
   | { status: 'error'; message: string };
 
 export interface MarketQuoteProvider {
@@ -123,12 +134,16 @@ export class FinnhubQuoteProvider implements MarketQuoteProvider {
       });
 
       if (resp.status === 429) return { status: 'rate_limited' };
-      if (!resp.ok) return { status: 'error', message: `HTTP ${resp.status}` };
+      // Finnhub answers 403 for a symbol outside the plan. 401 is a bad key,
+      // which fails every symbol, so it stays a retryable error.
+      if (resp.status === 403) return { status: 'forbidden', message: `${this.name} HTTP 403 for ${symbol}` };
+      if (!resp.ok) return { status: 'error', message: `${this.name} HTTP ${resp.status} for ${symbol}` };
 
       let data: { c?: number; dp?: number; h?: number; l?: number };
       try {
         data = (await resp.json()) as { c?: number; dp?: number; h?: number; l?: number };
       } catch {
+        if (requestSignal?.aborted) return { status: 'cancelled' };
         return { status: 'error', message: 'malformed JSON' };
       }
 
@@ -149,6 +164,7 @@ export class FinnhubQuoteProvider implements MarketQuoteProvider {
         },
       };
     } catch (err) {
+      if (requestSignal?.aborted) return { status: 'cancelled' };
       return { status: 'error', message: (err as Error).message || 'fetch failed' };
     } finally {
       attempt.cleanup();
@@ -188,7 +204,7 @@ export class AlphaVantageQuoteProvider implements MarketQuoteProvider {
       });
 
       if (resp.status === 429) return { status: 'rate_limited' };
-      if (!resp.ok) return { status: 'error', message: `HTTP ${resp.status}` };
+      if (!resp.ok) return { status: 'error', message: `${this.name} HTTP ${resp.status} for ${symbol}` };
 
       let json: {
         'Global Quote'?: Record<string, string>;
@@ -199,6 +215,7 @@ export class AlphaVantageQuoteProvider implements MarketQuoteProvider {
       try {
         json = (await resp.json()) as typeof json;
       } catch {
+        if (requestSignal?.aborted) return { status: 'cancelled' };
         return { status: 'error', message: 'malformed JSON' };
       }
 
@@ -246,6 +263,7 @@ export class AlphaVantageQuoteProvider implements MarketQuoteProvider {
         },
       };
     } catch (err) {
+      if (requestSignal?.aborted) return { status: 'cancelled' };
       return { status: 'error', message: (err as Error).message || 'fetch failed' };
     } finally {
       attempt.cleanup();
@@ -258,6 +276,7 @@ export class AlphaVantageQuoteProvider implements MarketQuoteProvider {
  * has answered. A definitive cascade result:
  *   - `ok` from any provider wins immediately
  *   - `not_found` only if every serviceable provider agrees
+ *   - `forbidden` if every serviceable provider refused or did not find it
  *   - `rate_limited` if no provider succeeded and any provider was throttled
  *   - otherwise the last `error`
  *
@@ -285,12 +304,23 @@ export class CascadeQuoteProvider implements MarketQuoteProvider {
     }
 
     let notFoundCount = 0;
+    let forbidden: QuoteProviderOutcome | null = null;
     let sawRateLimited = false;
     let lastError: QuoteProviderOutcome | null = null;
 
     for (const provider of candidates) {
-      if (signal?.aborted) return { status: 'error', message: 'request deadline exceeded' };
+      // Caller cancellation, before or between attempts, ends the cascade
+      // without a provider verdict — trying the next provider would spend
+      // budget on an answer nobody is waiting for (#6475). A rate_limited
+      // verdict already on record is preserved (same as the post-error break).
+      if (signal?.aborted) {
+        if (sawRateLimited) return { status: 'rate_limited' };
+        return { status: 'cancelled' };
+      }
       const outcome = await provider.fetchQuote(symbol, signal);
+      if (outcome.status === 'cancelled') {
+        return sawRateLimited ? { status: 'rate_limited' } : outcome;
+      }
       if (outcome.status === 'ok') {
         // Observability without credentials: which authorized provider filled the gap.
         console.info(`[quote-provider] ${symbol} via ${provider.name}`);
@@ -298,6 +328,12 @@ export class CascadeQuoteProvider implements MarketQuoteProvider {
       }
       if (outcome.status === 'not_found') {
         notFoundCount += 1;
+        continue;
+      }
+      if (outcome.status === 'forbidden') {
+        notFoundCount += 1;
+        forbidden = outcome;
+        console.warn(`[quote-provider] ${outcome.message}; trying next`);
         continue;
       }
       if (outcome.status === 'rate_limited') {
@@ -310,10 +346,10 @@ export class CascadeQuoteProvider implements MarketQuoteProvider {
       if (signal?.aborted) break;
     }
 
-    // Only a unanimous not_found is definitive — the handler negative-caches it
-    // for 15m. A mixed not_found + rate_limited/error must NOT cache: the
-    // second provider never confirmed the symbol is missing.
-    if (notFoundCount === candidates.length) return { status: 'not_found' };
+    // Only a unanimous not_found/forbidden is definitive — the handler
+    // negative-caches it for 15m. A mixed not_found + rate_limited/error must
+    // NOT cache: the second provider never confirmed the symbol is missing.
+    if (notFoundCount === candidates.length) return forbidden ?? { status: 'not_found' };
     if (sawRateLimited) return { status: 'rate_limited' };
     return lastError ?? { status: 'error', message: 'all providers failed' };
   }

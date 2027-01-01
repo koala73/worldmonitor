@@ -539,6 +539,7 @@ async function writeDigestLastRunMeta({
   status = 'ok',
   sentCount = 0,
   errorReason = null,
+  ownershipMissingRules = 0,
 }) {
   const run = {
     fetchedAt: finishedAtMs,
@@ -549,6 +550,9 @@ async function writeDigestLastRunMeta({
     durationMs: Math.max(0, finishedAtMs - startedAtMs),
   };
   if (errorReason) run.errorReason = compactDigestLastRunReason(errorReason);
+  // Rules that named a legacy channel without ownership proof. Only the owner
+  // can repair it by reconnecting, so it is reported here and never fails the run.
+  if (ownershipMissingRules > 0) run.ownershipMissingRules = ownershipMissingRules;
 
   try {
     const result = await upstashPipeline([
@@ -1269,7 +1273,8 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
 
 // ── Channel deactivation ──────────────────────────────────────────────────────
 
-async function deactivateChannel(userId, channelType) {
+// `channel` is the link the refused send used, so a link made since then stays on.
+async function deactivateChannel(userId, channelType, channel) {
   try {
     const res = await fetch(`${CONVEX_SITE_URL}/relay/deactivate`, {
       method: 'POST',
@@ -1278,7 +1283,7 @@ async function deactivateChannel(userId, channelType) {
         Authorization: `Bearer ${RELAY_SECRET}`,
         'User-Agent': 'worldmonitor-digest/1.0',
       },
-      body: JSON.stringify({ userId, channelType }),
+      body: JSON.stringify({ userId, channelType, channelId: channel?._id, linkedAt: channel?.linkedAt }),
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) {
@@ -1366,7 +1371,7 @@ async function sendTelegramBriefCarousel(userId, chatId, caption, magazineUrl) {
   }
 }
 
-async function sendTelegram(userId, chatId, text) {
+async function sendTelegram(userId, chatId, text, channel) {
   if (!TELEGRAM_BOT_TOKEN) {
     console.warn('[digest] Telegram: TELEGRAM_BOT_TOKEN not set, skipping');
     return false;
@@ -1389,7 +1394,7 @@ async function sendTelegram(userId, chatId, text) {
     );
     if (res.status === 403) {
       console.warn(`[digest] Telegram 403 for ${userId}, deactivating`);
-      await deactivateChannel(userId, 'telegram');
+      await deactivateChannel(userId, 'telegram', channel);
       return false;
     } else if (!res.ok) {
       const body = await res.text().catch(() => '');
@@ -2753,10 +2758,10 @@ async function main() {
 
   let sentCount = 0;
   let sendFailed = 0;
-  // Rules whose only fault is a verified channel without ownership proof.
-  // They count as failures in health, but that state is stored user data
-  // that repeats on every tick, so it never makes a run exit non-zero.
-  let ownershipMissingFailed = 0;
+  // Rules that named a verified channel without ownership proof. That state is
+  // stored user data only the owner can repair, so health records the count
+  // apart from send failures and it never marks or fails a run.
+  let ownershipMissingRules = 0;
   // Users whose send was delivered or refused this tick, per channel type.
   // A channel send that returns false is retried on the next tick, so one
   // destination that keeps refusing (a deleted webhook, a bounced address)
@@ -2889,9 +2894,11 @@ async function main() {
         (ch.channelType !== 'telegram' || ch.telegramOwnership === 'verified_callback');
       const deliverableChannels = channels.filter(owned);
       if (channels.some(ch => ruleChannelSet.has(ch.channelType) && (ch.ownershipMissing || (eligible(ch) && !owned(ch))))) {
+        // Legacy rows from before the 2026-09 ownership rollout. The rollout
+        // forbids backfilling proof, so the owner must reconnect; this is not
+        // a delivery failure. The rule still sends to any owned channel.
         console.warn('[digest] Verified channel missing ownership proof');
-        sendFailed++;
-        ownershipMissingFailed++;
+        ownershipMissingRules++;
       }
       if (deliverableChannels.length === 0) {
         // A channel linked after the first read belongs to the next tick.
@@ -3220,7 +3227,7 @@ async function main() {
               const caption = `<b>${escapeDigestText(briefT(channelLang, 'digest.telegramCaption', { date: shortDate }), 'telegram')}</b>\n${escapeDigestText(briefPlural(channelLang, 'digest.threadsOnDesk', formatterStories.length), 'telegram')}`;
               await sendTelegramBriefCarousel(rule.userId, ch.chatId, caption, magazineUrl);
             }
-            ok = await sendTelegram(rule.userId, ch.chatId, telegramText);
+            ok = await sendTelegram(rule.userId, ch.chatId, telegramText, ch);
           } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
             ok = await sendSlack(rule.userId, ch.webhookEnvelope, slackText, ch);
           } else if (ch.channelType === 'discord' && ch.webhookEnvelope) {
@@ -3504,9 +3511,12 @@ async function main() {
     ...(sendFailed > 0 ? [`send_failed:${sendFailed}:sent:${sentCount}`] : []),
     ...(channelOutages.length > 0 ? [`channel_outage:${channelOutages.join(',')}`] : []),
   ];
+  if (ownershipMissingRules > 0) {
+    console.warn(`[digest] ${ownershipMissingRules} rule(s) named a verified channel without ownership proof; the owner must reconnect it`);
+  }
   const sendPhaseRun = sendErrors.length > 0
-    ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: sendErrors.join(';') }
-    : { startedAtMs: nowMs, sentCount };
+    ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: sendErrors.join(';'), ownershipMissingRules }
+    : { startedAtMs: nowMs, sentCount, ownershipMissingRules };
   await writeDigestLastRunMeta(sendPhaseRun);
 
   // Default-brief pass: in-app briefs for paid users without a digest rule.
@@ -3557,6 +3567,7 @@ async function main() {
       status: 'error',
       sentCount,
       errorReason: [...sendErrors, `brief_compose_failed:${composeFailed}:success:${composeSuccess}`].join(';'),
+      ownershipMissingRules,
     });
     // process.exit does not drain in-flight promises — flush fire-and-forget
     // llm_call telemetry first (bounded by the 1.5s fetch timeout).
@@ -3568,11 +3579,9 @@ async function main() {
   // heartbeat but keeps the run green, since the failed rules are retried
   // on the next tick. A tick where no send succeeded still exits non-zero,
   // so an Upstash, relay or channel-provider outage keeps Railway red.
-  // Missing ownership proof alone does not: it would crash every tick with
-  // nothing else due.
   if (sendErrors.length > 0) {
     await writeDigestLastRunMeta(sendPhaseRun);
-    if (sentCount === 0 && (sendFailed > ownershipMissingFailed || channelOutages.length > 0)) {
+    if (sentCount === 0) {
       console.warn(`[digest] send: exiting non-zero — nothing sent (${sendPhaseRun.errorReason})`);
       await flushPendingLlmEvents();
       process.exit(1);
@@ -3580,7 +3589,7 @@ async function main() {
     return;
   }
 
-  await writeDigestLastRunMeta({ startedAtMs: nowMs, sentCount });
+  await writeDigestLastRunMeta({ startedAtMs: nowMs, sentCount, ownershipMissingRules });
 }
 
 main().catch(async (err) => {

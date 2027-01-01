@@ -178,8 +178,8 @@
       "ccfiSource": "Шанхайска корабна борса",
       "comtradeSource": "UN Comtrade, докладваща страна 156",
       "sourceUnavailable": "Източникът не е наличен",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Недостъпно",
+      "policyPartial": "Влошено: {{count}}",
       "status": {
         "loading": "Зареждане",
         "available": "Налично",
@@ -407,13 +407,13 @@
     "unavailable": "НЕДОСТЪПНО",
     "commodity": "СУРОВИНА",
     "energy": "ЕНЕРГИЯ",
-    "tabNotifications": "Известувања",
+    "tabNotifications": "Известия",
     "panelCatCorrelation": "Корелација",
     "panelCatCommodityPrices": "Цени & Пазари",
-    "panelCatMining": "Рударство & Снабдување",
+    "panelCatMining": "Минно дело и доставки",
     "panelCatCommodityEcon": "Економија & Трговија",
     "panelCatHappyNews": "Добри Вести",
-    "panelCatHappyPlanet": "Планета & Давање",
+    "panelCatHappyPlanet": "Планета и даряване",
     "embed": "Вграждане",
     "searchPlaceholder": "Търсене на държава, тема, тикер, панел…",
     "searchMobilePlaceholder": "Търсене на държава, тема…"
@@ -1972,7 +1972,7 @@
     "climate": {
       "noAnomalies": "Няма открити значими аномалии",
       "zone": "Зона",
-      "temp": "Темпераeтура",
+      "temp": "Температура",
       "precip": "Валежи",
       "severityLabel": "Тежест",
       "severity": {
@@ -2676,7 +2676,7 @@
       "infoTooltip": "<strong>Военна поза</strong> Корелира военната дейност с геополитичен контекст:<ul><li>Концентрации на военни самолети и военни кораби по регион</li><li>Кросс-справка с активни зони на конфликти и пикове на новини</li><li>Подчертава необичайни военни натрупвания или преместване</li></ul>Кликнете върху карта, за да увеличите мащаба на региона на картата."
     },
     "disasterCorrelation": {
-      "infoTooltip": "<strong>Каскада от災害</strong> Открива конвергиращи сигнали от природни бедствия и инфраструктура:<ul><li>Корелира земетресения, горски пожари, наводнения и екстремни времеви явления</li><li>Проследява каскадни ефекти на инфраструктура и верига на доставки</li><li>Подчертава региони с натрупан риск от бедствия</li></ul>Кликнете върху карта, за да увеличите мащаба на засегнатия регион."
+      "infoTooltip": "<strong>Каскада от бедствия</strong> Открива конвергиращи сигнали от природни бедствия и инфраструктура:<ul><li>Корелира земетресения, горски пожари, наводнения и екстремни времеви явления</li><li>Проследява каскадни ефекти на инфраструктура и верига на доставки</li><li>Подчертава региони с натрупан риск от бедствия</li></ul>Кликнете върху карта, за да увеличите мащаба на засегнатия регион."
     },
     "markets": {
       "infoTooltip": "<strong>Пазари</strong> Забавени или предварително заредени цени на фондови индекси, акции и крипто. Персонализирайте списъка си с наблюдавани стойности с помощта на бутона Списък на наблюдаване. Спарклайните показват скорошния тренд на цената.",
@@ -3537,9 +3537,9 @@
       "checking": "Проверка на украински въздушни тревоги...",
       "noAlerts": "Няма активни тревоги в {{total}} наблюдавани региона",
       "unavailable": "Източникът на сирени е недостъпен",
-      "reasonStale": "Времевата мeтка на източника е по-стара от 10 минути — не показва потвърждение за отмяна.",
+      "reasonStale": "Времевата метка на източника е по-стара от 10 минути — не показва потвърждение за отмяна.",
       "reasonFrozen": "Източникът на тревоги изглежда замръзнал (няма нови активни тревоги повече от 24 часа).",
-      "reasonOffline": "Не мога да се свържа с源 на украински въздушни тревоги.",
+      "reasonOffline": "Не мога да се свържа с източника на украински въздушни тревоги.",
       "activeSirens": "{{count}} от {{total}} региона под въздушна тревога",
       "clearing": "отмяна",
       "justNow": "току що",
@@ -4864,7 +4864,7 @@
     "offlineRetry": "Повтори"
   },
   "widgets": {
-    "confirmDelete": "Премахни този уиджет永久?",
+    "confirmDelete": "Премахни този уиджет завинаги?",
     "chatTitle": "Конструктор на уиджети",
     "modifyTitle": "Редактирай уиджет",
     "inputPlaceholder": "Опиши своя уиджет...",
@@ -4910,24 +4910,24 @@
     "proBadge": "PRO",
     "preflightProUnavailable": "PRO агент за уиджети недостъпен. Провери PRO_WIDGET_KEY на сървъра.",
     "preflightInvalidProKey": "PRO ключ отхвърлен. Актуализирай wm-pro-key и презареди.",
-    "preflightProSubscriptionRequired": "Wymagana subskrypcja Pro. Ако щe си модернизирал, опресни страницата; в противен случай се свържи със поддръжка.",
-    "preflightProRequired": "Wymagana subskrypcja Pro, aby korzystać z Widget Builder. Uaktualnij, aby odblokować.",
+    "preflightProSubscriptionRequired": "Изисква се абонамент Pro. Ако току-що си надградил, опресни страницата; в противен случай се свържи с поддръжката.",
+    "preflightProRequired": "За използване на конструктора на уиджети е необходим абонамент Pro. Надгради, за да го отключиш.",
     "examples": {
-      "oilGold": "Pokaż mi dzisiejszą cenę ropy naftowej w stosunku do złota",
-      "cryptoMovers": "Utwórz widżet dla największych zmian kryptowalut w ostatnich 24 godzinach",
-      "flightDelays": "Podsumuj najgorsze międzynarodowe opóźnienia lotów teraz",
-      "conflictHotspots": "Mapuj najnowsze punkty zapalne konfliktów UCDP z krótkimi etykietami"
+      "oilGold": "Покажи ми днешната цена на суровия петрол спрямо златото",
+      "cryptoMovers": "Създай уиджет с най-големите движения при криптовалутите за последните 24 часа",
+      "flightDelays": "Обобщи най-тежките закъснения на международни полети в момента",
+      "conflictHotspots": "Покажи на картата най-новите горещи точки на конфликти по данни на UCDP с кратки етикети"
     },
     "proExamples": {
-      "interactiveChart": "Interaktywny wykres Chart.js porównujący ceny ropy i złota",
-      "sortableTable": "Sortowalna tabela cen kryptowalut z filtrem wyszukiwania",
-      "animatedCounters": "Animowane liczniki dla kluczowych wskaźników ekonomicznych",
-      "tabbedComparison": "Tabbowe porównanie zdarzeń konfliktowych według regionów"
+      "interactiveChart": "Интерактивна графика с Chart.js, сравняваща цените на петрола и златото",
+      "sortableTable": "Сортируема таблица с цени на криптовалути и филтър за търсене",
+      "animatedCounters": "Анимирани броячи за ключови икономически показатели",
+      "tabbedComparison": "Сравнение на конфликтни събития по региони в отделни раздели"
     }
   },
   "telegramReconnect": {
     "label": "Известия в Telegram",
-    "message": "Обзорите в Telegram са спрени временно. Потвърдете чата си в настройките за известия.",
+    "message": "Известията в Telegram са поставени на пауза. Потвърдете чата си в настройките за известия.",
     "action": "Свържете отново Telegram"
   },
   "connectivity": {
@@ -4945,8 +4945,8 @@
     "features": {
       "orefSirens1": "Алерти в реално време за израелски ракети и снаряди",
       "orefSirens2": "Карта на зоните на сирените с класификация на заплахите",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Подбрани новинарски акаунти в X",
+      "xIntel2": "Пресни публикации и постоянни връзки през API",
       "ukraineSirens1": "Украински въздушни тревоги по област в реално време",
       "ukraineSirens2": "Киевски източник, съсредоточен върху DST, със защита от остарелост и замръзване на източника"
     }
@@ -6311,5 +6311,10 @@
       "loadFailed": "Неуспешно зареждане",
       "saveFailed": "Не можа да се запази. Опитайте отново."
     }
+  },
+  "emailReconnect": {
+    "label": "Известия по имейл",
+    "message": "Известията по имейл са поставени на пауза. Свържете имейла на профила си в настройките за известия.",
+    "action": "Свържете отново имейла"
   }
 }

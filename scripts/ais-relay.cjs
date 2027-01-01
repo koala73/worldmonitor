@@ -23,7 +23,8 @@ const { readFileSync } = require('fs');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const { isIP } = require('node:net');
-const { MIMEType } = require('node:util');
+const { MIMEType, promisify } = require('node:util');
+const { Worker } = require('node:worker_threads');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
 const { parseProxyConfig, proxyFetch, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
@@ -189,12 +190,14 @@ const { isRunningTally } = require('../shared/running-tally.js');
 const { isLiveBlogTopicHeader } = require('../shared/live-blog-topic.js');
 const { isNonEventAlertHeadline } = require('../shared/non-event-alert.js');
 const { classifyVesselType } = require('../shared/ais-vessel-type.js');
+const { relayChokepointLacksAisCoverage } = require('../shared/ais-coverage-gaps.js');
 const {
   POSTURE_THEATERS,
   calculateTheaterPostures: scoreTheaterPostures,
   countUsniVesselsInBounds,
   appendVesselHistory,
   VESSEL_HISTORY_KEY,
+  VESSEL_HISTORY_MIN_GAP_MS,
   VESSEL_HISTORY_TTL_SECONDS,
 } = require('./shared/theater-posture.js');
 const { readTransitWindow } = require('../shared/chokepoint-transit-window.js');
@@ -210,7 +213,8 @@ const {
   classifyAisFailure,
   createAisReconnectPolicy,
 } = require('../shared/ais-watchdog.js');
-const { resolveAisFeeds } = require('../shared/ais-feeds.js');
+const { resolveAisFeeds, sanitizeLogField } = require('../shared/ais-feeds.js');
+const PELYR_WORKER_PATH = path.join(__dirname, 'lib', 'pelyr-worker.mjs');
 const chinaCountryStockIndexHelpersPromise = import('./_country-stock-index.mjs');
 // Terminal handler attached AT DECLARATION. This promise is created at module
 // load but not awaited until seedWeatherAlerts() runs, so without a .catch()
@@ -314,6 +318,11 @@ function parseRetryAfterHeaderMs(raw) {
 }
 const MAX_VESSELS = safeInt(process.env.AIS_MAX_VESSELS, 20000, 1000);
 const MAX_VESSEL_HISTORY = safeInt(process.env.AIS_MAX_VESSEL_HISTORY, 20000, 1000);
+// Last fixes for the dark-ship check, kept for LAST_FIX_RETENTION_MS. A worldwide
+// feed sends ~44,000 distinct ships every 6 minutes, so a 20,000 cap kept under
+// 3 minutes of fixes and no return after an hour of silence could ever be seen.
+// About 100 bytes per entry, so the default costs ~50 MB at the cap.
+const MAX_LAST_FIX = safeInt(process.env.AIS_MAX_LAST_FIX, 500_000, 1000);
 const MAX_DENSITY_CELLS = 5000;
 const MEMORY_CLEANUP_THRESHOLD_GB = (() => {
   const n = Number(process.env.RELAY_MEMORY_CLEANUP_GB);
@@ -1605,6 +1614,15 @@ const telegramState = {
 // its own first poll. The TTL bounds how old a restored feed can be.
 const TELEGRAM_ITEMS_SNAPSHOT_KEY = 'intelligence:telegram-feed:items:v1';
 const TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS = 1800;
+// Enable only after every shared, standby and rollback image can read both
+// formats. Before reverting to older readers, disable everywhere and confirm
+// a plain rewrite. Unlike seed payloads, upstashSet JSON-wraps the gz64 string.
+const TELEGRAM_SNAPSHOT_GZIP = process.env.TELEGRAM_SNAPSHOT_GZIP === 'true';
+const TELEGRAM_SNAPSHOT_PREFIX = 'gz64:';
+const TELEGRAM_SNAPSHOT_MAX_JSON = 1024 * 1024;
+const TELEGRAM_SNAPSHOT_MAX_GZIP = 384 * 1024;
+const gzipTelegramSnapshot = promisify(zlib.gzip);
+const gunzipTelegramSnapshot = promisify(zlib.gunzip);
 
 const TELEGRAM_RESOLVE_CACHE_TTL_MS = 60 * 60 * 1000;
 const TELEGRAM_CHANNEL_CACHE_TTL_MS = 30_000;
@@ -2583,10 +2601,10 @@ async function pollTelegramOnce() {
 
   if (channelsPolled > 0) {
     const rc = telegramState.items.length;
-    upstashSet(TELEGRAM_ITEMS_SNAPSHOT_KEY, {
+    saveTelegramSnapshot({
       savedAt: new Date(telegramState.lastPollAt).toISOString(),
       items: telegramState.items,
-    }, TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS).catch(() => {});
+    });
     // Data key TTL must outlive maxStaleMin (10 min = 600s) by enough
     // buffer so health sees hasData=true + stale seed-meta → STALE_SEED.
     // If both keys expire together, health jumps straight to EMPTY and
@@ -2625,13 +2643,54 @@ function guardedTelegramPoll() {
     });
 }
 
+async function encodeTelegramSnapshot(snapshot) {
+  if (!TELEGRAM_SNAPSHOT_GZIP) return snapshot;
+  const json = JSON.stringify(snapshot);
+  const bytes = Buffer.byteLength(json);
+  // These limits apply only to compression. Larger legacy objects still work.
+  if (bytes > TELEGRAM_SNAPSHOT_MAX_JSON) return snapshot;
+  try {
+    const compressed = await gzipTelegramSnapshot(json, { level: 1, maxOutputLength: TELEGRAM_SNAPSHOT_MAX_GZIP });
+    const encoded = TELEGRAM_SNAPSHOT_PREFIX + compressed.toString('base64');
+    // Include the prefix and both JSON quotes in the stored size.
+    if (encoded.length + 2 < bytes) return encoded;
+  } catch { /* Keep the plain snapshot if gzip fails. */ }
+  return snapshot;
+}
+
+// Serialize only snapshot writes. A slow gzip or SET must neither overtake
+// another poll's snapshot nor hold up health writes or the poll scheduler.
+let telegramSnapshotWrite = Promise.resolve();
+function saveTelegramSnapshot(snapshot) {
+  if (!UPSTASH_ENABLED) return;
+  telegramSnapshotWrite = telegramSnapshotWrite.then(async () => {
+    const value = await encodeTelegramSnapshot(snapshot);
+    return upstashSet(TELEGRAM_ITEMS_SNAPSHOT_KEY, value, TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS, { deadlineMs: 5000 });
+  }).catch(() => false).then(ok => {
+    if (!ok) logThrottled('warn', 'telegram-snapshot-write', '[Relay] Telegram snapshot write failed');
+  });
+}
+
 async function restoreTelegramSnapshot() {
-  const snapshot = await upstashGet(TELEGRAM_ITEMS_SNAPSHOT_KEY);
-  const savedAt = Date.parse(snapshot?.savedAt);
+  let snapshot = await upstashGet(TELEGRAM_ITEMS_SNAPSHOT_KEY);
+  if (typeof snapshot === 'string') {
+    if (!snapshot.startsWith(TELEGRAM_SNAPSHOT_PREFIX)) return;
+    const base64 = snapshot.slice(TELEGRAM_SNAPSHOT_PREFIX.length);
+    if (base64.length > 4 * Math.ceil(TELEGRAM_SNAPSHOT_MAX_GZIP / 3)) return;
+    const compressed = Buffer.from(base64, 'base64');
+    if (compressed.toString('base64') !== base64) return;
+    const json = await gunzipTelegramSnapshot(compressed, { maxOutputLength: TELEGRAM_SNAPSHOT_MAX_JSON });
+    snapshot = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
+  }
+  if (typeof snapshot?.savedAt !== 'string') return;
+  const savedAt = Date.parse(snapshot.savedAt);
   // Keep only feed-item shapes: the topic/channel filters and the poll merge
   // read fields on every entry, and a bad one would sit there until TTL.
   const items = Array.isArray(snapshot?.items)
-    ? snapshot.items.filter(item => item && typeof item === 'object' && typeof item.id === 'string' && item.id)
+    ? snapshot.items.filter(item => typeof item?.id === 'string' && item.id
+      && typeof item.ts === 'string' && Number.isFinite(Date.parse(item.ts))
+      && (item.topic == null || typeof item.topic === 'string')
+      && (item.channel == null || typeof item.channel === 'string'))
     : [];
   if (!items.length || !Number.isFinite(savedAt)) return;
   // A poll that finished first holds fresher items; never overwrite it.
@@ -2640,13 +2699,13 @@ async function restoreTelegramSnapshot() {
   // updatedAt reports when these posts were polled. lastSuccessfulPollAt stays
   // 0: it gates the strike feed's freshness and no poll has run here yet.
   telegramState.lastPollAt = savedAt;
-  console.log(`[Relay] Telegram feed restored ${telegramState.items.length} items from snapshot saved ${snapshot.savedAt}`);
+  console.log(`[Relay] Telegram feed restored ${telegramState.items.length} items from snapshot saved ${new Date(savedAt).toISOString()}`);
 }
 
 function startTelegramPollLoop() {
   if (!TELEGRAM_ENABLED) return;
   loadTelegramChannels();
-  restoreTelegramSnapshot().catch((e) => console.warn('[Relay] Telegram snapshot restore failed:', e?.message || e));
+  restoreTelegramSnapshot().catch(() => console.warn('[Relay] Telegram snapshot restore failed'));
   if (TELEGRAM_STARTUP_DELAY_MS > 0) {
     console.log(`[Relay] Telegram connect delayed ${TELEGRAM_STARTUP_DELAY_MS}ms (waiting for old container to disconnect)`);
     setTimeout(() => {
@@ -3554,6 +3613,7 @@ async function startUkraineAlertsPollLoop() {
 // ─────────────────────────────────────────────────────────────
 const UCDP_ACCESS_TOKEN = (process.env.UCDP_ACCESS_TOKEN || process.env.UC_DP_KEY || '').trim();
 const UCDP_REDIS_KEY = 'conflict:ucdp-events:v1';
+const { publishUcdpRpc } = require('./shared/ucdp-rpc.cjs');
 const UCDP_PAGE_SIZE = 1000;
 // The trailing-window fetch (annual release by date, then every monthly
 // candidate release) is shared with scripts/seed-ucdp-events.mjs so the two
@@ -3837,7 +3897,10 @@ async function seedUcdpEvents() {
     }
 
     const payload = { events: capped, fetchedAt: Date.now(), version, candidateVersion, candidateComplete, annualFailedPages: failedPages, totalRaw: allEvents.length, filteredCount: capped.length, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals, window };
-    const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, { recordCount: capped.length, sourceVersion: 'ucdp' });
+    const groupId = crypto.randomUUID();
+    const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, {
+      fetchedAt: payload.fetchedAt, recordCount: capped.length, sourceVersion: 'ucdp', groupId,
+    });
     if (!ok) {
       console.warn('[UCDP] Canonical write failed, extending existing key TTLs (preserving last good data)');
       await extendUcdpTtls();
@@ -3912,6 +3975,7 @@ async function seedUcdpEvents() {
       } catch (err) {
         console.warn(`[UCDP] intel-history hook unavailable: ${err?.message || err}`);
       }
+      await publishUcdpRpc(payload, groupId, (key, value, ttl) => upstashSet(key, value, ttl, { deadlineMs: 5_000 }));
     }
     const newConflicts = capped.filter(e => e.deathsBest >= 10 && !ucdpPrevAlertedIds.has(e.id)).sort((a, b) => b.deathsBest - a.deathsBest);
     for (const e of newConflicts.slice(0, 2)) {
@@ -4524,22 +4588,11 @@ async function seedCommodityQuotes() {
     return 0;
   }
 
-  const payload = { quotes };
-  const redisKey = `market:commodities:v1:${[...COMMODITY_SYMBOLS].sort().join(',')}`;
-  // Compute once and thread through every write below so the envelopes'
-  // _seed.fetchedAt and seed-meta.fetchedAt agree for this one publish,
-  // instead of each awaited round-trip sampling Date.now() independently.
   const fetchedAt = Date.now();
-  const ok = await envelopeWrite(redisKey, payload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-commodities' });
-  // Also write under market:quotes:v1: key — the frontend routes commodities through
-  // listMarketQuotes RPC, which constructs this key pattern (not market:commodities:v1:)
-  const quotesKey = `market:quotes:v1:${[...COMMODITY_SYMBOLS].sort().join(',')}`;
   const quotesPayload = { quotes, finnhubSkipped: false, skipReason: '', rateLimited: false };
-  const ok2 = await envelopeWrite(quotesKey, quotesPayload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-commodities' });
-  // Bootstrap-friendly fixed key — frontend hydrates from /api/bootstrap without RPC
-  const ok3 = await envelopeWrite('market:commodities-bootstrap:v1', quotesPayload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-commodities' });
-  const ok4 = await upstashSet('seed-meta:market:commodities', { fetchedAt, recordCount: quotes.length }, 604800);
-  console.log(`[Market] Seeded ${quotes.length}/${COMMODITY_SYMBOLS.length} commodities (redis: ${ok && ok2 && ok3 && ok4 ? 'OK' : 'PARTIAL'})`);
+  const bootstrapOk = await envelopeWrite('market:commodities-bootstrap:v1', quotesPayload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-commodities' });
+  const metaOk = await upstashSet('seed-meta:market:commodities', { fetchedAt, recordCount: quotes.length }, 604800);
+  console.log(`[Market] Seeded ${quotes.length}/${COMMODITY_SYMBOLS.length} commodities (redis: ${bootstrapOk && metaOk ? 'OK' : 'PARTIAL'})`);
   const movingCommodities = quotes.filter(q => Math.abs(q.change ?? 0) >= 5).sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   for (const q of movingCommodities.slice(0, 3)) {
     const pct = Math.round(q.change);
@@ -6092,6 +6145,10 @@ const observeJevShadow = jevShadow.createShadowObserver({
   record: (row) => upstashEval(JEV_SHADOW_PUSH_SCRIPT, [jevShadow.SHADOW_LOG_KEY], [JSON.stringify(row), jevShadow.SHADOW_LOG_MAX, jevShadow.SHADOW_LOG_TTL_S]),
 });
 
+// Page shadow (scripts/lib/critical-page-shadow.cjs): two decision models say
+// whether each headline should page. Recorded beside today's decision, never used.
+const pageShadow = require('./lib/critical-page-shadow.cjs').createPageShadow({ evalCommand: upstashEval });
+
 let classifyInFlight = false;
 
 // One edition is classified at a time, whether the 15-minute cycle or the
@@ -6366,6 +6423,12 @@ async function seedClassifyForVariant(variant, seenTitles) {
   const alertGateDrops = { tier4: 0, recency: 0 };
   const shadow = { asked: 0, answered: 0, agreed: 0, alertFlips: 0 };
 
+  const notNewEvent = (title) => {
+    const known = allTitles.get(title);
+    return isRunningTally(title)
+      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
+      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
+  };
   // One publish path for a fresh label and a cached one (#10976).
   // observed: the publisher families the coverage history holds for the title
   // (#10977). crossWording: the families other wordings added, checked when a
@@ -6374,11 +6437,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // A running total ("16 killed so far this month") and a live blog's standing
     // header ("LIVE: Iran-US war") are not new events, so they never page
     // realtime subscribers. The label keeps the classifier's call.
-    const known = allTitles.get(title);
-    const notNewEvent = isRunningTally(title)
-      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
-      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
-    const level = label === 'critical' && notNewEvent ? 'high' : label;
+    const level = label === 'critical' && notNewEvent(title) ? 'high' : label;
     if (level !== label && !cached) console.log(`[Classify] not a new event, alerts as high: ${title.slice(0, 120)}`);
     const meta = allTitles.get(title) ?? {
       source: variant,
@@ -6630,6 +6689,11 @@ async function seedClassifyForVariant(variant, seenTitles) {
 
     if (!Array.isArray(llmResult)) continue;
     // Last, and read-only: the cache and alert attempts have already run.
+    // A feed in another language never alerts, so it has no page decision.
+    try {
+      pageShadow.observe(variant, labelled.filter(({ title }) => !allTitles.get(title)?.otherLanguage)
+        .map(({ title, level }) => ({ title, source: allTitles.get(title)?.source, llm: level, guarded: notNewEvent(title) })));
+    } catch (e) { console.warn('[page-shadow] observe failed:', e?.message || e); }
     const observed = await observeJevShadow(variant, labelled).catch(() => null);
     if (observed) {
       for (const k of Object.keys(shadow)) shadow[k] += observed[k];
@@ -7805,6 +7869,7 @@ const THEATER_POSTURE_SOURCE_COUNT_KEYS = Object.freeze({
 const theaterPostureSourceCounts = { opensky: 0, adsbLol: 0, wingbits: 0, vesselOnly: 0 };
 let theaterPostureEmptyRejections = 0;
 let theaterPostureLastRun = null;
+let lastConfirmedVesselHistoryAt = null;
 
 /**
  * One entry an hour of per-theater AIS and USNI counts, kept 31 days, so ship
@@ -7814,6 +7879,13 @@ let theaterPostureLastRun = null;
  * history with a single entry.
  */
 async function recordTheaterVesselHistory(at, theaters) {
+  // Skip only the ticks too early for another sample. Always reload the rows
+  // after a restart, a clock rollback, or once another append is possible.
+  if (lastConfirmedVesselHistoryAt !== null) {
+    const elapsed = at - lastConfirmedVesselHistoryAt;
+    if (elapsed >= 0 && elapsed < VESSEL_HISTORY_MIN_GAP_MS) return;
+    if (elapsed < 0) lastConfirmedVesselHistoryAt = null;
+  }
   try {
     let readFailure = null;
     const stored = await upstashGet(VESSEL_HISTORY_KEY, (reason) => { readFailure = reason; });
@@ -7822,13 +7894,16 @@ async function recordTheaterVesselHistory(at, theaters) {
       return;
     }
     const prior = Array.isArray(stored?.history) ? stored.history : [];
-    const history = appendVesselHistory(prior, { at, theaters });
-    if (history[history.length - 1]?.at !== at) return; // under an hour since the last entry
+    const entry = { at, theaters };
+    const history = appendVesselHistory(prior, entry);
+    if (history.at(-1) !== entry) return; // A stored row can have the same timestamp.
     // Logged either way: nothing else watches this series, and the ship-threshold
     // calibration needs about 30 days of it.
     const ok = await upstashSet(VESSEL_HISTORY_KEY, { history }, VESSEL_HISTORY_TTL_SECONDS);
-    if (ok) console.log(`[TheaterPosture] Vessel history: ${history.length} hourly entries`);
-    else console.warn('[TheaterPosture] Vessel history not recorded: redis write failed');
+    if (ok) {
+      lastConfirmedVesselHistoryAt = at;
+      console.log(`[TheaterPosture] Vessel history: ${history.length} hourly entries`);
+    } else console.warn('[TheaterPosture] Vessel history not recorded: redis write failed');
   } catch (e) {
     console.warn('[TheaterPosture] Vessel history not recorded:', e?.message || e);
   }
@@ -11414,11 +11489,14 @@ function getRelayRollingMetrics() {
       last429At: openskyLast429At ? new Date(openskyLast429At).toISOString() : null,
       requestSpacingMs: OPENSKY_REQUEST_SPACING_MS,
     },
-    // The counters describe the primary. Readiness describes AIS as a whole.
+    // The counters describe the primary. Readiness, queue depth and pause state
+    // describe AIS as a whole so top-level /health fields stay consistent.
     ais: {
       ...describeAisFeed(aisFeeds[0], nowMs),
       enabled: aisFeeds.some((feed) => feed.enabled),
       connected: isAisConnected(),
+      currentQueue: getTotalUpstreamQueueSize(),
+      upstreamPaused: aisFeeds.some((feed) => feed.paused),
       ...getAisPositionFreshness(nowMs),
       positionFreshnessMs: AIS_POSITION_FRESHNESS_MS,
       positionStaleMs: AIS_POSITION_STALE_MS,
@@ -11574,10 +11652,14 @@ const vesselHistory = new Map();
 // exceed GAP_THRESHOLD: the dark-ship return check compares the CURRENT fix
 // against this value, and the vesselHistory equivalent loses the prior fix
 // to its 30-minute DENSITY_WINDOW prune and 10-entry cap long before a >1h
-// silence ends. Bounded by the same retention prune + recency eviction
-// cleanupAggregates applies to vesselHistory.
+// silence ends. Kept in recency order (every fix re-inserts its ship), so
+// cleanupAggregates prunes and caps it from the front without sorting.
 const vesselLastFixSeen = new Map();
 const LAST_FIX_RETENTION_MS = 6 * 60 * 60 * 1000; // 6h — 6× GAP_THRESHOLD
+// Until when a MAX_LAST_FIX eviction can still hide a dark-ship return: an
+// evicted ship's return would have counted until its fix aged out of
+// LAST_FIX_RETENTION_MS, and a return counts for 10 minutes after it arrives.
+let lastFixCapBlindUntil = 0;
 const densityGrid = new Map();
 const candidateReports = new Map();
 // Parallel store for tanker (AIS ship type 80-89) position reports — populated
@@ -11693,9 +11775,13 @@ function getUpstreamQueueSize(feed) {
   return feed.queue.length - feed.queueReadIndex;
 }
 
+function getTotalUpstreamQueueSize() {
+  return aisFeeds.reduce((sum, item) => sum + getUpstreamQueueSize(item), 0);
+}
+
 function enqueueUpstreamMessage(feed, raw) {
   feed.queue.push(raw);
-  sampleRelayQueueSize(getUpstreamQueueSize(feed));
+  sampleRelayQueueSize(getTotalUpstreamQueueSize());
 }
 
 function dequeueUpstreamMessage(feed) {
@@ -11713,7 +11799,7 @@ function clearUpstreamQueue(feed) {
   feed.queue = [];
   feed.queueReadIndex = 0;
   feed.drainScheduled = false;
-  sampleRelayQueueSize(0);
+  sampleRelayQueueSize(getTotalUpstreamQueueSize());
 }
 
 function evictMapByTimestamp(map, maxSize, getTimestamp) {
@@ -11795,7 +11881,7 @@ function processRawUpstreamMessage(feed, raw, { onFeedError, sendSubscription })
         if (processAisStatic(event.record, feed)) acceptedType = 'static';
         break;
       case 'subscribe':
-        sendSubscription(event.message);
+        for (const message of event.messages) sendSubscription(message);
         return null;
       case 'log':
         console[event.level](`[Relay] ${feed.label} ${event.message}`);
@@ -11906,8 +11992,33 @@ function processAisPosition(record, feed) {
   // a live peer feed never masks real AIS silence.
   const blindMs = sharedBlindMs(feed);
   if (blindMs) {
-    for (const fix of vesselLastFixSeen.values()) {
-      if (fix.source === source) fix.at = Math.min(fix.at + blindMs, now);
+    // A fix the cap evicted would have shifted forward too, so a count still
+    // held back for an eviction stays held back for the outage as well.
+    if (lastFixCapBlindUntil > now) {
+      lastFixCapBlindUntil = Math.min(lastFixCapBlindUntil + blindMs, now + LAST_FIX_RETENTION_MS + 10 * 60 * 1000);
+    }
+    // cleanupAggregates evicts from the front of vesselLastFixSeen, so the map
+    // must stay oldest first. Shifting one feed's fixes breaks that order, so
+    // merge the shifted fixes back in among the others. Each group is already
+    // in order, so one pass rebuilds the map.
+    const shifted = [];
+    const others = [];
+    for (const entry of vesselLastFixSeen) {
+      if (entry[1].source === source) {
+        entry[1].at = Math.min(entry[1].at + blindMs, now);
+        shifted.push(entry);
+      } else {
+        others.push(entry);
+      }
+    }
+    vesselLastFixSeen.clear();
+    let i = 0;
+    let j = 0;
+    while (i < shifted.length || j < others.length) {
+      const next = j >= others.length || (i < shifted.length && shifted[i][1].at <= others[j][1].at)
+        ? shifted[i++]
+        : others[j++];
+      vesselLastFixSeen.set(next[0], next[1]);
     }
   }
 
@@ -11935,6 +12046,7 @@ function processAisPosition(record, feed) {
   if (lastFix && now - lastFix.at - ownerBlindMs > GAP_THRESHOLD) {
     darkShipReturns.set(mmsi, now);
   }
+  vesselLastFixSeen.delete(mmsi);
   vesselLastFixSeen.set(mmsi, { at: now, source });
   history.push(now);
   if (history.length > 10) history.shift();
@@ -11959,10 +12071,18 @@ function processAisPosition(record, feed) {
   updateVesselChokepoints(mmsi, lat, lon);
   transitTracker.observe(mmsi, lat, lon, classifyVesselType(shipType), now);
 
-  // This fix may come from a feed that has not typed the ship yet. The other feed's
-  // report is then an older position, so drop it instead of serving it.
+  // Only drop another feed's active tanker/military report when this feed has
+  // authoritative type metadata to replace or reclassify it, or when the other
+  // feed's report has gone stale past AIS_POSITION_FRESHNESS_MS. Never mix two
+  // providers' fields, and never erase an active report merely because this
+  // feed has not received Type 5 static data yet.
+  const hasAuthoritativeType = shipType != null;
   for (const reports of [candidateReports, tankerReports]) {
-    if ((reports.get(mmsi)?.source ?? source) !== source) reports.delete(mmsi);
+    const existing = reports.get(mmsi);
+    if (!existing || (existing.source ?? source) === source) continue;
+    if (hasAuthoritativeType || now - (existing.timestamp || 0) > AIS_POSITION_FRESHNESS_MS) {
+      reports.delete(mmsi);
+    }
   }
 
   if (isLikelyMilitaryCandidate({ mmsi, name, shipType })) {
@@ -12008,14 +12128,18 @@ function cleanupAggregates() {
       vesselHistory.set(mmsi, filtered);
     }
   }
-  // Retention prune + recency cap for the dark-ship last-fix map: entries
+  // Retention prune + cap for the dark-ship last-fix map, oldest first: entries
   // older than the retention window can never be part of a live >1h silence
-  // comparison again, and the cap bounds memory against vessel churn.
+  // comparison again, and the cap bounds memory against vessel churn. The
+  // shared-outage shift in processAisPosition can move a fix forward without
+  // re-inserting it, which only delays its prune.
   const lastFixCutoff = now - LAST_FIX_RETENTION_MS;
   for (const [mmsi, fix] of vesselLastFixSeen) {
-    if (fix.at < lastFixCutoff) vesselLastFixSeen.delete(mmsi);
+    const expired = fix.at < lastFixCutoff;
+    if (!expired && vesselLastFixSeen.size <= MAX_LAST_FIX) break;
+    vesselLastFixSeen.delete(mmsi);
+    if (!expired) lastFixCapBlindUntil = Math.max(lastFixCapBlindUntil, fix.at + LAST_FIX_RETENTION_MS + 10 * 60 * 1000);
   }
-  evictMapByTimestamp(vesselLastFixSeen, MAX_VESSEL_HISTORY, (fix) => fix.at);
   // Hard cap: keep the most recent vessel histories.
   evictMapByTimestamp(vesselHistory, MAX_VESSEL_HISTORY, (history) => history[history.length - 1] || 0);
 
@@ -12065,18 +12189,20 @@ function cleanupAggregates() {
       vesselMeta.delete(mmsi);
     }
   }
-  // Per-feed hard size cap as defense-in-depth against a high-churn or hostile
-  // upstream evicting static metadata owned by a quieter peer feed.
-  for (const feed of aisFeeds) {
-    if (!feed.id) continue;
+  // Per-feed hard size cap split across enabled feeds so total vesselMeta stays
+  // bounded by MAX_VESSEL_META while preventing a high-churn upstream from
+  // evicting static metadata owned by a quieter peer feed.
+  const activeMetaFeeds = aisFeeds.filter((feed) => feed.id && feed.enabled !== false);
+  const perFeedMetaCap = Math.max(1, Math.floor(MAX_VESSEL_META / Math.max(1, activeMetaFeeds.length)));
+  for (const feed of activeMetaFeeds) {
     const prefix = `${feed.id}:`;
     const owned = [];
     for (const [key, entry] of vesselMeta) {
       if (key.startsWith(prefix)) owned.push([key, entry.lastSeen || 0]);
     }
-    if (owned.length > MAX_VESSEL_META) {
+    if (owned.length > perFeedMetaCap) {
       owned.sort((a, b) => a[1] - b[1]);
-      const toEvict = owned.length - MAX_VESSEL_META;
+      const toEvict = owned.length - perFeedMetaCap;
       for (let i = 0; i < toEvict; i++) vesselMeta.delete(owned[i][0]);
     }
   }
@@ -12130,8 +12256,13 @@ function detectDisruptions() {
   const disruptions = [];
   const now = Date.now();
 
+  // A box around a strait no active feed covers still catches ships near it
+  // (Dubai and Fujairah for Hormuz), so its count is not a count of the strait.
+  const sources = getAisSources();
+
   // O(chokepoints) using pre-built spatial buckets instead of O(chokepoints × vessels)
   for (const chokepoint of CHOKEPOINTS) {
+    if (relayChokepointLacksAisCoverage(chokepoint.name, sources)) continue;
     const bucket = chokepointBuckets.get(chokepoint.name);
     const vesselCount = bucket ? bucket.size : 0;
 
@@ -12412,6 +12543,12 @@ async function seedAisGaps() {
   const now = Date.now();
   if (!getAisPositionFreshness(now).currentPositionReady) {
     console.log(`[AisGaps] Skipping publish: AIS positions not fresh (ageMs=${getAisPositionFreshness(now).positionAgeMs})`);
+    return;
+  }
+  // A ship the last-fix cap evicted can return unseen until its fix would have
+  // aged out, so the count is short until then.
+  if (now < lastFixCapBlindUntil) {
+    console.warn(`[AisGaps] Skipping publish: the last-fix cap (${MAX_LAST_FIX}) evicted ships whose return would be missed; raise AIS_MAX_LAST_FIX`);
     return;
   }
   const darkShips = countDarkShips(now);
@@ -12820,12 +12957,12 @@ const RSS_CACHE_MAX_ENTRIES = 200; // hard cap — ~20 allowed domains × ~5 pat
 const RSS_NEGATIVE_CACHE_MAX_ENTRIES = 64; // short-lived failures need less headroom than feed bodies
 const RSS_CACHE_CLEANUP_INTERVAL_MS = Math.max(1, Number(process.env.RELAY_TEST_RSS_CACHE_CLEANUP_INTERVAL_MS) || 60 * 1000);
 
-// Relay only the publisher's charset. Keep serving the original bytes as XML.
-function rssXmlContentType(header, fallback = 'application/xml') {
+// Relay only the publisher's charset. Keep the original bytes inert in browsers.
+function rssTextContentType(header, fallback = 'text/plain') {
   if (!header) return fallback;
   try {
     const charset = new MIMEType(header).params.get('charset');
-    if (charset && /^[\w.:-]+$/.test(charset)) return `application/xml; charset=${charset}`;
+    if (charset && /^[\w.:-]+$/.test(charset)) return `text/plain; charset=${charset}`;
   } catch {
     // A malformed Content-Type should not discard an otherwise usable feed.
   }
@@ -14568,6 +14705,10 @@ async function handleRelayRequest(req, res) {
   // Always emit Vary: Origin on /rss (browser-direct via CDN) to prevent
   // cached no-CORS responses from being served to browser clients.
   const isRssRoute = pathname.startsWith('/rss');
+  if (isRssRoute) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  }
   if (corsOrigin) {
     res.setHeader('Access-Control-Allow-Origin', corsOrigin);
     res.setHeader('Vary', 'Origin');
@@ -14591,9 +14732,10 @@ async function handleRelayRequest(req, res) {
   // NOTE: Cloudflare edge-caches this host and keys entries on the URL alone, so a
   // response marked `public` or `s-maxage` here is replayed to later callers WITHOUT
   // checking the relay secret. That is acceptable only for data the dashboard already
-  // serves anonymously (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS), where auth is
-  // abuse prevention. Any route whose data is R4 (Telegram/X post text), Pro-gated or
-  // billed per call (AviationStack) must send CREDENTIALED_NO_STORE_HEADERS instead.
+  // serves anonymously (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS counts), where
+  // auth is abuse prevention. Any route whose data is R4 (Telegram/X post text), Pro-gated,
+  // billed per call (AviationStack) or licensed for our own apps only (AIS ship
+  // positions) must send CREDENTIALED_NO_STORE_HEADERS instead.
   const isPublicRoute = pathname === '/health' || pathname === '/' || isRssRoute || pathname.startsWith('/widget-agent');
   if (!isPublicRoute) {
     const authorized = pathname === '/status' || pathname === '/wits'
@@ -14885,6 +15027,12 @@ async function handleRelayRequest(req, res) {
     const includeCandidates = url.searchParams.get('candidates') === 'true';
     const includeTankers = url.searchParams.get('tankers') === 'true';
     const bbox = parseBbox(url.searchParams.get('bbox'));
+    // Ship positions are licensed for World Monitor's own apps only (#11665).
+    // Cloudflare keys this host's cache on the URL alone, so a cacheable reply
+    // carrying them would reach callers without the relay secret.
+    const snapshotHeaders = includeCandidates || includeTankers
+      ? { 'Content-Type': 'application/json', ...CREDENTIALED_NO_STORE_HEADERS }
+      : { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=2', 'CDN-Cache-Control': 'public, max-age=10' };
 
     // Fast path: pre-gzipped cache covers the {with|without}-candidates
     // case only (no tankers, no bbox). Used by the existing AIS density +
@@ -14894,18 +15042,10 @@ async function handleRelayRequest(req, res) {
       const gz = includeCandidates ? lastSnapshotWithCandGzip : lastSnapshotGzip;
       const br = includeCandidates ? lastSnapshotWithCandBrotli : lastSnapshotBrotli;
       if (json) {
-        sendPreGzipped(req, res, 200, {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'public, max-age=2',
-          'CDN-Cache-Control': 'public, max-age=10',
-        }, json, gz, br);
+        sendPreGzipped(req, res, 200, snapshotHeaders, json, gz, br);
       } else {
         const payload = { ...lastSnapshot, candidateReports: includeCandidates ? getCandidateReportsSnapshot() : [], tankerReports: [] };
-        sendCompressed(req, res, 200, {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'public, max-age=2',
-          'CDN-Cache-Control': 'public, max-age=10',
-        }, JSON.stringify(payload));
+        sendCompressed(req, res, 200, snapshotHeaders, JSON.stringify(payload));
       }
     } else {
       // Live-tanker path: bbox-filtered + tanker-included responses skip the
@@ -14917,11 +15057,7 @@ async function handleRelayRequest(req, res) {
         candidateReports: includeCandidates ? getCandidateReportsSnapshot() : [],
         tankerReports: includeTankers ? getTankerReportsSnapshot(bbox) : [],
       };
-      sendCompressed(req, res, 200, {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=2',
-        'CDN-Cache-Control': 'public, max-age=10',
-      }, JSON.stringify(payload));
+      sendCompressed(req, res, 200, snapshotHeaders, JSON.stringify(payload));
     }
   } else if (pathname === '/opensky-reset') {
     openskyToken = null;
@@ -15146,7 +15282,7 @@ async function handleRelayRequest(req, res) {
       }
 
       const sendRssStale = (cacheEntry, cacheLabel = 'STALE', extraHeaders = {}) => sendCompressed(req, res, 200, {
-        'Content-Type': cacheEntry.contentType || 'application/xml',
+        'Content-Type': cacheEntry.contentType || 'text/plain',
         'Cache-Control': 'no-store',
         'CDN-Cache-Control': 'no-store',
         'X-Cache': cacheLabel,
@@ -15181,7 +15317,7 @@ async function handleRelayRequest(req, res) {
       if (rssCached && Date.now() - rssCached.timestamp < RSS_CACHE_TTL_MS) {
         incrementRelayMetric('rssServed');
         return sendCompressed(req, res, 200, {
-          'Content-Type': rssCached.contentType || 'application/xml',
+          'Content-Type': rssCached.contentType || 'text/plain',
           'Cache-Control': 'public, max-age=300',
           'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
           'X-Cache': 'HIT',
@@ -15196,7 +15332,7 @@ async function handleRelayRequest(req, res) {
             return sendRssStale(rssCached, 'NEGATIVE-STALE');
           }
           return sendCompressed(req, res, rssNegativeCached.statusCode || 502, {
-            'Content-Type': rssNegativeCached.contentType || 'application/xml',
+            'Content-Type': rssNegativeCached.contentType || 'text/plain',
             'Cache-Control': 'no-cache',
             'CDN-Cache-Control': 'no-store',
             'X-Cache': 'HIT',
@@ -15223,7 +15359,7 @@ async function handleRelayRequest(req, res) {
               return sendRssStale(deduped, 'DEDUP-STALE');
             }
             return sendCompressed(req, res, 200, {
-              'Content-Type': deduped.contentType || 'application/xml',
+              'Content-Type': deduped.contentType || 'text/plain',
               'Cache-Control': 'public, max-age=300',
               'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
               'X-Cache': 'DEDUP',
@@ -15233,7 +15369,7 @@ async function handleRelayRequest(req, res) {
           if (dedupedNegative) {
             recordRelayOutcome('rss', classifyUpstreamOutcome({ status: dedupedNegative.statusCode }));
             return sendCompressed(req, res, dedupedNegative.statusCode || 502, {
-              'Content-Type': dedupedNegative.contentType || 'application/xml',
+              'Content-Type': dedupedNegative.contentType || 'text/plain',
               'Cache-Control': 'no-cache',
               'CDN-Cache-Control': 'no-store',
               'X-Cache': 'DEDUP',
@@ -15370,12 +15506,12 @@ async function handleRelayRequest(req, res) {
             const outcome = recordAttemptOutcome(200);
             incrementRelayMetric('rssServed');
             rssCached.timestamp = Date.now();
-            rssCached.contentType = rssXmlContentType(response.headers['content-type'], rssCached.contentType);
+            rssCached.contentType = rssTextContentType(response.headers['content-type'], rssCached.contentType);
             rssResetFailure(feedUrl);
             resolveInFlight({ outcome });
             rss304s++;
             sendCompressed(req, res, 200, {
-              'Content-Type': rssCached.contentType || 'application/xml',
+              'Content-Type': rssCached.contentType || 'text/plain',
               'Cache-Control': 'public, max-age=300',
               'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
               'X-Cache': 'REVALIDATED',
@@ -15408,7 +15544,7 @@ async function handleRelayRequest(req, res) {
             responseHandled = true;
             const data = Buffer.concat(chunks);
             const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
-            const contentType = rssXmlContentType(response.headers['content-type']);
+            const contentType = rssTextContentType(response.headers['content-type']);
             const cacheEntry = {
               data, contentType, statusCode: response.statusCode, timestamp: Date.now(),
             };
@@ -17273,10 +17409,45 @@ function connectUpstream(feed) {
 
   console.log(`[Relay] Connecting to ${feed.label}...`);
   feed.metrics.connectionAttempts++;
-  const socket = new WebSocket(feed.url, {
-    handshakeTimeout: AIS_HANDSHAKE_TIMEOUT_MS,
-    headers: feed.headers,
-  });
+
+  let socket;
+  let worker = null;
+  let workerReadyState = WebSocket.CONNECTING;
+  let workerTerminateTimer = null;
+
+  if (feed.useWorker) {
+    worker = new Worker(PELYR_WORKER_PATH, {
+      workerData: {
+        url: feed.url,
+        headers: feed.headers,
+        testBbox: feed.testBbox,
+        handshakeTimeout: AIS_HANDSHAKE_TIMEOUT_MS,
+      },
+    });
+    socket = {
+      get readyState() {
+        return workerReadyState;
+      },
+      terminate() {
+        if (workerReadyState === WebSocket.CLOSED) return;
+        workerReadyState = WebSocket.CLOSED;
+        try { worker.postMessage({ type: 'terminate' }); } catch {}
+        if (!workerTerminateTimer) {
+          workerTerminateTimer = setTimeout(() => {
+            workerTerminateTimer = null;
+            worker.terminate().catch(() => {});
+          }, 250);
+          workerTerminateTimer.unref?.();
+        }
+      },
+    };
+  } else {
+    socket = new WebSocket(feed.url, {
+      handshakeTimeout: AIS_HANDSHAKE_TIMEOUT_MS,
+      headers: feed.headers,
+    });
+  }
+
   let socketServedData = false;
   let socketFailureRecorded = false;
   let socketOpenedAt = 0;
@@ -17284,13 +17455,28 @@ function connectUpstream(feed) {
   let socketHttpStatus = 0;
   let socketRetryAfterMs = null;
   let positionWatchdogTimer = null;
+
+  const invalidateSnapshotIfAvailabilityChanged = () => {
+    if (!lastSnapshot) return;
+    const freshness = getAisPositionFreshness();
+    const cachedSources = Array.isArray(lastSnapshot.sources) ? lastSnapshot.sources.join(',') : '';
+    if (
+      lastSnapshot.status.connected !== isAisConnected()
+      || lastSnapshot.status.currentPositionReady !== freshness.currentPositionReady
+      || lastSnapshot.status.positionStale !== freshness.positionStale
+      || cachedSources !== getAisSources().join(',')
+    ) {
+      lastSnapshotAt = 0;
+    }
+  };
+
   feed.socket = socket;
   feed.lastPositionAt = 0;
   feed.lastPositionMono = 0;
   feed.socketOpenedMono = 0;
-  lastSnapshotAt = 0;
   clearUpstreamQueue(feed);
   feed.paused = false;
+  invalidateSnapshotIfAvailabilityChanged();
 
   // The single place a socket outcome becomes: health telemetry, the failure the
   // reconnect policy sees, and the delay the next attempt uses. Exactly one outcome
@@ -17342,13 +17528,18 @@ function connectUpstream(feed) {
   // path that forgot one of these fields would wedge the reconnect.
   const releaseUpstreamSocket = () => {
     clearPositionWatchdog();
+    if (workerTerminateTimer) {
+      clearTimeout(workerTerminateTimer);
+      workerTerminateTimer = null;
+    }
+    workerReadyState = WebSocket.CLOSED;
     feed.socket = null;
     feed.lastPositionAt = 0;
     feed.lastPositionMono = 0;
     feed.socketOpenedMono = 0;
-    lastSnapshotAt = 0;
     clearUpstreamQueue(feed);
     feed.paused = false;
+    invalidateSnapshotIfAvailabilityChanged();
   };
 
   const armPositionWatchdog = () => {
@@ -17375,10 +17566,28 @@ function connectUpstream(feed) {
     positionWatchdogTimer.unref?.();
   };
 
-  const scheduleUpstreamDrain = () => {
-    if (feed.drainScheduled) return;
-    feed.drainScheduled = true;
-    setImmediate(drainUpstreamQueue);
+  const recordAcceptedFrame = (acceptedType) => {
+    // A successful WebSocket upgrade or arbitrary JSON frame is not AIS
+    // recovery. Only a validated frame accepted into relay state resets
+    // provider failure telemetry and reconnect backoff.
+    if (!socketServedData) {
+      socketServedData = true;
+      feed.metrics.success++;
+      feed.metrics.lastSuccessAt = Date.now();
+      feed.metrics.lastFailure = null;
+    }
+    // Valid data is the ONLY event that proves the feed works, so it is also
+    // the only one that clears the ladder, the throttle escalation and a
+    // refused credential.
+    feed.policy.onAcceptedFrame();
+    if (acceptedType === 'position') {
+      const nowMs = Date.now();
+      feed.lastPositionAt = nowMs;
+      feed.lastPositionMono = monoNow();
+      feed.lastObservedMono = feed.lastPositionMono;
+      armPositionWatchdog();
+      invalidateSnapshotIfAvailabilityChanged();
+    }
   };
 
   const onFeedError = (message, statusCode = 0) => {
@@ -17388,8 +17597,142 @@ function connectUpstream(feed) {
     socket.terminate();
   };
 
+  const handleUpstreamClose = (code, rawReason) => {
+    if (feed.socket !== socket) return;
+    const { statusCode = 0, reconnectAfterMs = null } = feed.closeDetail?.(code) ?? {};
+    const reasonText = sanitizeLogField(rawReason ?? '');
+    if (!relayShuttingDown && !socketFailureRecorded) {
+      const failure = classifyAisFailure({ message: reasonText, statusCode });
+      if (failure.kind !== 'rate-limit') feed.policy.onCleanClose();
+      recordUpstreamOutcome({
+        // A generic policy close can mean a malformed subscription, not auth.
+        message: failure.kind === 'transport' ? '' : reasonText,
+        statusCode,
+        servedData: socketServedData,
+        positionTimedOut: socketPositionTimedOut,
+      });
+    }
+    if (reconnectAfterMs) {
+      feed.pendingReconnectDelayMs = Math.max(feed.pendingReconnectDelayMs ?? 0, reconnectAfterMs);
+    }
+    releaseUpstreamSocket();
+    console.log(`[Relay] Disconnected from ${feed.label} (code=${code ?? 'unknown'}${reasonText ? `, reason=${reasonText}` : ''})`);
+    scheduleUpstreamReconnect(feed);
+  };
+
+  const handleUnexpectedResponse = (statusCode, retryAfterHeader) => {
+    if (feed.socket !== socket) return;
+    socketHttpStatus = Number(statusCode) || 0;
+    socketRetryAfterMs = parseRetryAfterHeaderMs(retryAfterHeader);
+    recordUpstreamOutcome({
+      statusCode: socketHttpStatus,
+      retryAfterMs: socketRetryAfterMs,
+      message: `Unexpected server response: ${socketHttpStatus}`,
+    });
+    if (!relayShuttingDown) {
+      releaseUpstreamSocket();
+      scheduleUpstreamReconnect(feed);
+    }
+  };
+
+  if (worker) {
+    worker.on('message', (msg) => {
+      if (feed.socket !== socket) return;
+      switch (msg?.type) {
+        case 'open': {
+          workerReadyState = WebSocket.OPEN;
+          console.log(`[Relay] Connected to ${feed.label}`);
+          socketOpenedAt = Date.now();
+          feed.socketOpenedMono = monoNow();
+          armPositionWatchdog();
+          invalidateSnapshotIfAvailabilityChanged();
+          break;
+        }
+        case 'batch': {
+          const frames = Number(msg.frames) || 0;
+          const prevCount = messageCount;
+          messageCount += frames;
+          feed.messageCount += frames;
+          if (frames > 0 && Math.floor(prevCount / 5000) < Math.floor(messageCount / 5000)) {
+            const mem = process.memoryUsage();
+            console.log(`[Relay] ${messageCount} msgs, ${clients.size} ws-clients, ${vessels.size} vessels, queue=${getTotalUpstreamQueueSize()}, dropped=${droppedMessages}, rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB, cache: opensky=${openskyResponseCache.size} opensky_neg=${openskyNegativeCache.size} rss_feed=${rssResponseCache.size} rss_neg=${rssNegativeCache.size} rss_backoff=${rssFailureCount.size}`);
+          }
+          let acceptedStatic = false;
+          let acceptedPosition = false;
+          for (const rec of msg.statics ?? []) {
+            if (processAisStatic(rec, feed)) acceptedStatic = true;
+          }
+          for (const rec of msg.positions ?? []) {
+            if (processAisPosition(rec, feed)) {
+              // Advance lastObservedMono on the first accepted position so a
+              // recovery batch applies the sharedBlindMs outage shift at most
+              // once instead of repeating a full-map scan and erasing real
+              // pre-outage ship silence for every position in the batch.
+              if (!acceptedPosition) {
+                feed.lastObservedMono = monoNow();
+                acceptedPosition = true;
+              }
+            }
+          }
+          if (acceptedPosition) recordAcceptedFrame('position');
+          else if (acceptedStatic) recordAcceptedFrame('static');
+          try { worker.postMessage({ type: 'ack' }); } catch {}
+          break;
+        }
+        case 'log': {
+          const level = msg.level === 'warn' || msg.level === 'error' ? msg.level : 'log';
+          console[level](`[Relay] ${feed.label} ${msg.message}`);
+          break;
+        }
+        case 'feedError':
+          console.error(`[Relay] ${feed.label} error ${msg.message}`);
+          onFeedError(msg.message, msg.statusCode || 0);
+          break;
+        case 'error':
+          recordUpstreamOutcome({
+            message: String(msg.message || ''),
+            statusCode: socketHttpStatus,
+            retryAfterMs: socketRetryAfterMs,
+          });
+          console.error(`[Relay] ${feed.label} upstream error:`, String(msg.message || ''));
+          break;
+        case 'unexpectedResponse':
+          handleUnexpectedResponse(msg.statusCode, msg.retryAfterHeader);
+          break;
+        case 'close':
+          handleUpstreamClose(msg.code, msg.reason);
+          break;
+      }
+    });
+
+    worker.on('error', (err) => {
+      const message = sanitizeLogField(err?.message || 'worker error');
+      recordUpstreamOutcome({ message, statusCode: socketHttpStatus, retryAfterMs: socketRetryAfterMs });
+      console.error(`[Relay] ${feed.label} worker error:`, message);
+    });
+
+    worker.on('exit', (exitCode) => {
+      if (feed.socket !== socket) return;
+      handleUpstreamClose(exitCode === 0 ? 1006 : exitCode, exitCode === 0 ? '' : `worker exited (${exitCode})`);
+    });
+    return;
+  }
+
+  const scheduleUpstreamDrain = () => {
+    if (feed.drainScheduled) return;
+    feed.drainScheduled = true;
+    setImmediate(drainUpstreamQueue);
+  };
+
   const sendSubscription = (message) => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    if (socket.readyState !== WebSocket.OPEN) return;
+    try {
+      socket.send(JSON.stringify(message));
+    } catch (err) {
+      const errMsg = sanitizeLogField(err?.message || 'subscription write failed') || 'subscription write failed';
+      console.error(`[Relay] ${feed.label} subscription write failed: ${errMsg}`);
+      onFeedError(errMsg);
+    }
   };
 
   const drainUpstreamQueue = () => {
@@ -17410,30 +17753,7 @@ function connectUpstream(feed) {
       if (!raw) break;
       const acceptedType = processRawUpstreamMessage(feed, raw, { onFeedError, sendSubscription });
       if (socketFailureRecorded) return;
-      if (acceptedType) {
-        // A successful WebSocket upgrade or arbitrary JSON frame is not AIS
-        // recovery. Only a validated frame accepted into relay state resets
-        // provider failure telemetry and reconnect backoff.
-        if (!socketServedData) {
-          socketServedData = true;
-          feed.metrics.success++;
-          feed.metrics.lastSuccessAt = Date.now();
-          feed.metrics.lastFailure = null;
-        }
-        // Valid data is the ONLY event that proves the feed works, so it is also
-        // the only one that clears the ladder, the throttle escalation and a
-        // refused credential.
-        feed.policy.onAcceptedFrame();
-        if (acceptedType === 'position') {
-          const wasCurrentPositionReady = getFeedPositionFreshness(feed).currentPositionReady;
-          const nowMs = Date.now();
-          feed.lastPositionAt = nowMs;
-          feed.lastPositionMono = monoNow();
-          feed.lastObservedMono = feed.lastPositionMono;
-          armPositionWatchdog();
-          if (!wasCurrentPositionReady) lastSnapshotAt = 0;
-        }
-      }
+      if (acceptedType) recordAcceptedFrame(acceptedType);
       processed++;
     }
 
@@ -17465,6 +17785,7 @@ function connectUpstream(feed) {
     socketOpenedAt = Date.now();
     feed.socketOpenedMono = monoNow();
     armPositionWatchdog();
+    invalidateSnapshotIfAvailabilityChanged();
     if (feed.subscription) sendSubscription(feed.subscription);
   });
 
@@ -17488,27 +17809,7 @@ function connectUpstream(feed) {
   });
 
   socket.on('close', (code, reason) => {
-    if (feed.socket === socket) {
-      const { statusCode = 0, reconnectAfterMs = null } = feed.closeDetail?.(code) ?? {};
-      if (!relayShuttingDown && !socketFailureRecorded) {
-        const message = reason.toString();
-        const failure = classifyAisFailure({ message, statusCode });
-        if (failure.kind !== 'rate-limit') feed.policy.onCleanClose();
-        recordUpstreamOutcome({
-          // A generic policy close can mean a malformed subscription, not auth.
-          message: failure.kind === 'transport' ? '' : message,
-          statusCode,
-          servedData: socketServedData,
-          positionTimedOut: socketPositionTimedOut,
-        });
-      }
-      if (reconnectAfterMs) {
-        feed.pendingReconnectDelayMs = Math.max(feed.pendingReconnectDelayMs ?? 0, reconnectAfterMs);
-      }
-      releaseUpstreamSocket();
-      console.log(`[Relay] Disconnected from ${feed.label}`);
-      scheduleUpstreamReconnect(feed);
-    }
+    handleUpstreamClose(code, reason ? reason.toString() : '');
   });
 
   socket.on('error', (err) => {
@@ -17534,18 +17835,7 @@ function connectUpstream(feed) {
   socket.on('unexpected-response', (req, res) => {
     res.resume();
     req.destroy();
-    if (feed.socket !== socket) return;
-    socketHttpStatus = Number(res?.statusCode) || 0;
-    socketRetryAfterMs = parseRetryAfterHeaderMs(res?.headers?.['retry-after']);
-    recordUpstreamOutcome({
-      statusCode: socketHttpStatus,
-      retryAfterMs: socketRetryAfterMs,
-      message: `Unexpected server response: ${socketHttpStatus}`,
-    });
-    if (!relayShuttingDown) {
-      releaseUpstreamSocket();
-      scheduleUpstreamReconnect(feed);
-    }
+    handleUnexpectedResponse(res?.statusCode, res?.headers?.['retry-after']);
   });
 }
 

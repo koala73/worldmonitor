@@ -16,6 +16,23 @@ export const SHELL_BRIEF_PAINTED_MARK = 'wm:shell-brief-painted';
 /** Carries the visitor's query past the rewrite that drops it, for the fallback redirect. */
 export const DASHBOARD_SEARCH_HEADER = 'x-wm-dashboard-search';
 
+/** The AI panel title each covered site shows; happy has no World Brief. */
+export function shellBriefPanelTitle(variant: string): string | null {
+  switch (variant) {
+    case 'full':
+    case 'tech':
+      return 'AI Insights';
+    case 'finance':
+      return 'AI Market Insights';
+    case 'commodity':
+      return 'AI Commodity Insights';
+    case 'energy':
+      return 'AI Energy Insights';
+    default:
+      return null;
+  }
+}
+
 const FIXED_SECTION_HEADER = /^(?:SITUATION NOW|KEY RISKS|OUTLOOK|WATCH ITEMS)$/i;
 
 // Same rule as format-intel-brief.ts: "WHAT THIS MEANS FOR X" is a header only
@@ -64,9 +81,9 @@ export function shellBriefText(raw: string): string {
  * static one the site's CSP allows. It removes itself so the App finds only
  * the skeleton in #app.
  */
-export function shellBriefScript(text: string, generatedAtMs: number): string {
+export function shellBriefScript(text: string, generatedAtMs: number, panelTitle = 'AI Insights'): string {
   // Escaped so no text can close the script element or end a line in old parsers.
-  const data = JSON.stringify({ text, at: generatedAtMs })
+  const data = JSON.stringify({ text, at: generatedAtMs, title: panelTitle })
     .replace(/</g, '\\u003c')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
@@ -79,8 +96,8 @@ export function shellBriefScript(text: string, generatedAtMs: number): string {
     + `var p=d.querySelectorAll('.skeleton-shell .skeleton-grid .skeleton-panel')[1];if(!p)return;`
     + `var t=p.querySelector('.skeleton-panel-title'),k=p.querySelector('.skeleton-panel-kicker'),c=p.querySelector('.skeleton-panel-copy');`
     + `if(!t||!k||!c)return;`
-    + `p.setAttribute('data-shell-brief','page');p.setAttribute('aria-label','AI Insights world brief');`
-    + `t.textContent='AI Insights';k.textContent='World brief';`
+    + `p.setAttribute('data-shell-brief','page');p.setAttribute('aria-label',b.title+' world brief');`
+    + `t.textContent=b.title;k.textContent='World brief';`
     + `var n=d.createElement('p');n.className='skeleton-panel-copy skeleton-panel-brief';n.textContent=b.text;c.replaceWith(n);`
     + `p.querySelectorAll('.skeleton-line').forEach(function(l){l.remove()});`
     // A timer queued from a frame callback runs after that frame paints.

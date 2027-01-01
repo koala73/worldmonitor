@@ -97,7 +97,7 @@ GDACS `RED` 或 `ORANGE` 警报，并将其作为 `hazardAlertLevel` 和 `hazard
 ```text
 disruptionScore = min(
   100,
-  threatLevelWeight + warningComponent + aisComponent + anomalyBonus
+  threatLevelWeight + warningComponent + anomalyBonus
 )
 ```
 
@@ -105,13 +105,12 @@ disruptionScore = min(
 
 - `threatLevelWeight` 是下文分类中的地缘政治基线权重。
 - `warningComponent = min(15, activeWarnings * 5)`。
-- `aisComponent = min(15, maxCongestionSeverity * 5)`，其中低/升高/高
-  AIS 拥堵严重度映射为 1/2/3。
 - `anomalyBonus = 10`，仅当通行历史显示相对于先前 30 天通行计数基线出现 50% 或更大的流量
   下降，且威胁等级为 `war_zone` 或 `critical` 时。
 
-这四项即为公式全部。AIS 事件计数、中继通行计数和 PortWatch 周环比变动均作为背景信息发布，
-不进入评分。PortWatch 同时服务于两侧：`anomalyBonus` 通过 `supply_chain:portwatch:v1`
+这三项即为公式全部。AIS 拥堵严重度、AIS 事件计数、中继通行计数和 PortWatch 周环比变动均作为背景信息发布，
+不进入评分。AIS 拥堵严重度把海峡的船舶数与固定数值比较，会随 AIS 数据源和中继的船舶上限变化，
+而不随实际通行变化；待按同一数据源的逐月基线衡量后再计入评分。PortWatch 同时服务于两侧：`anomalyBonus` 通过 `supply_chain:portwatch:v1`
 读取其每日通行历史，而周环比数字仅用于展示。
 
 评分徽章阈值为：
@@ -216,17 +215,20 @@ top1 * 0.5 + top2 * 0.3 + top3 * 0.2
 所有受监测咽喉要道的每日状态以开放数据集的形式发布，采用
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可，无需密钥或注册。
 
-- [最新快照（JSON）](https://www.worldmonitor.app/data/v1/chokepoints/latest.json)
-- [最新快照（CSV）](https://www.worldmonitor.app/data/v1/chokepoints/latest.csv)
-- [可用日期](https://www.worldmonitor.app/data/v1/chokepoints/index.json)
-- [数据说明（英文）](https://www.worldmonitor.app/data/v1/chokepoints/README.md)：字段、未公开字段、许可和限制
-- [JSON Schema](https://www.worldmonitor.app/data/v1/chokepoints/schema.json)
+- [最新快照（JSON）](https://www.worldmonitor.app/data/v2/chokepoints/latest.json)
+- [最新快照（CSV）](https://www.worldmonitor.app/data/v2/chokepoints/latest.csv)
+- [可用日期](https://www.worldmonitor.app/data/v2/chokepoints/index.json)
+- [数据说明（英文）](https://www.worldmonitor.app/data/v2/chokepoints/README.md)：字段、未公开字段、许可和限制
+- [JSON Schema](https://www.worldmonitor.app/data/v2/chokepoints/schema.json)
 
 每天约 06:23 UTC 发布一份快照，数据来自本页所述的公开
 `GetChokepointStatus` 响应。每天还会保留一份按日期命名的文件
 （`YYYY-MM-DD.json` 和 `.csv`），较早日期的文件不会被改写。
 EIA 基线和 PortWatch 原始计数等第三方数据不包含在数据集中，
 数据说明列出了每个未公开字段及其原因。
+
+这是数据集的第 2 版，自扰动评分不再计入 AIS 拥堵起发布。`/data/v1/chokepoints/`
+下的第 1 版文件仍包含该输入，已停止更新，并保持在线不变。
 
 ## 已知限制
 

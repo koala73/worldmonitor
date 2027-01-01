@@ -3,7 +3,8 @@
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { loadEnvFile } from './_seed-utils.mjs';
-import { unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { buildEnvelope, unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { publishUcdpRpc } from './shared/ucdp-rpc.cjs';
 import {
   buildUcdpCountryMonthsPayload,
   compactUcdpDashboardPayload,
@@ -377,25 +378,30 @@ async function main() {
   }
   console.log();
 
-  const body = JSON.stringify(['SET', REDIS_KEY, JSON.stringify(payload), 'EX', 86400]);
+  const groupId = crypto.randomUUID();
+  const envelope = buildEnvelope({
+    fetchedAt: payload.fetchedAt, recordCount: capped.length, sourceVersion: 'ucdp',
+    schemaVersion: 1, state: 'OK', groupId, data: payload,
+  });
+  const body = JSON.stringify(['SET', REDIS_KEY, JSON.stringify(envelope), 'EX', 86400]);
   const resp = await fetch(redisUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${redisToken}`,
       'Content-Type': 'application/json',
+      'User-Agent': CHROME_UA,
     },
     body,
     signal: AbortSignal.timeout(15_000),
   });
 
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => '');
-    console.error(`Redis SET failed: HTTP ${resp.status} — ${text.slice(0, 200)}`);
+  const result = resp.ok ? await resp.json().catch(() => null) : null;
+  if (result?.result !== 'OK' || result.error) {
+    console.error(`Redis SET failed: HTTP ${resp.status}, no valid OK acknowledgement`);
     await extendExistingTtl(redisUrl, redisToken);
     process.exit(1);
   }
 
-  const result = await resp.json();
   canonicalPublished = true;
   console.log('  Redis SET result:', result);
 
@@ -495,6 +501,17 @@ async function main() {
   // whichever writer publishes appends the same rows under one ingest-health
   // record. Fail-open: the hook logs and returns on every failure.
   await ucdpHistoryAfterPublish(payload, { runId: `${Date.now()}-ucdp-backup` });
+
+  await publishUcdpRpc(payload, groupId, async (key, value, ttl) => {
+    const response = await fetch(redisUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json', 'User-Agent': CHROME_UA },
+      body: JSON.stringify(['SET', key, JSON.stringify(value), 'EX', ttl]),
+      signal: AbortSignal.timeout(5_000),
+    });
+    const ack = response.ok && await response.json();
+    return ack?.result === 'OK' && !ack.error;
+  });
 
   const getResp = await fetch(`${redisUrl}/get/${encodeURIComponent(REDIS_KEY)}`, {
     headers: { Authorization: `Bearer ${redisToken}`, 'User-Agent': CHROME_UA },

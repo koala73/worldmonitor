@@ -11,7 +11,6 @@ import { Window } from 'happy-dom';
 import ts from 'typescript';
 
 import {
-  aisComponent,
   THREAT_LEVEL,
   warningComponent,
 } from '../server/worldmonitor/supply-chain/v1/_scoring.mjs';
@@ -640,8 +639,8 @@ const SERVED_OPEN_DATA_FILES = new Set(['index.json', 'latest.json', 'latest.csv
 function isServedOpenDataDownload(pathname) {
   if (!pathname.startsWith(CHOKEPOINT_OPEN_DATA.basePath)) return false;
   const config = JSON.parse(readFileSync(join(repoRoot, 'vercel.json'), 'utf8'));
-  const rewrite = config.rewrites.find((entry) => entry.destination.startsWith('/api/open-data-chokepoints?'));
-  assert.ok(rewrite, 'vercel.json must rewrite the chokepoint open dataset to its handler');
+  const rewrite = config.rewrites.find((entry) => entry.source.startsWith(CHOKEPOINT_OPEN_DATA.basePath));
+  assert.ok(rewrite?.destination.startsWith('/api/open-data-chokepoints?'), 'vercel.json must rewrite the chokepoint open dataset to its handler');
   const [prefix, pattern] = rewrite.source.split(':file');
   assert.equal(prefix, CHOKEPOINT_OPEN_DATA.basePath, 'the open dataset rewrite must cover the advertised base path');
   const file = pathname.slice(prefix.length);
@@ -651,11 +650,11 @@ function isServedOpenDataDownload(pathname) {
 describe('open dataset download exemption', () => {
   it('covers only files the handler serves without a date lookup', () => {
     for (const file of SERVED_OPEN_DATA_FILES) {
-      assert.equal(isServedOpenDataDownload(`/data/v1/chokepoints/${file}`), true, file);
+      assert.equal(isServedOpenDataDownload(`/data/v2/chokepoints/${file}`), true, file);
     }
     const datedFile = `${new Date().toISOString().slice(0, 10)}.json`;
     for (const file of ['missing.json', datedFile, 'latest.xml', 'README.md']) {
-      assert.equal(isServedOpenDataDownload(`/data/v1/chokepoints/${file}`), false, file);
+      assert.equal(isServedOpenDataDownload(`/data/v2/chokepoints/${file}`), false, file);
     }
     assert.equal(isServedOpenDataDownload('/chokepoints/status.json'), false);
   });
@@ -4551,20 +4550,20 @@ describe('crawlable corpus generator', () => {
       assert.deepEqual(
         archiveDataset.distribution.map((item) => [item.encodingFormat, item.contentUrl]),
         [
-          ['application/json', 'https://www.worldmonitor.app/data/v1/chokepoints/latest.json'],
-          ['text/csv', 'https://www.worldmonitor.app/data/v1/chokepoints/latest.csv'],
+          ['application/json', 'https://www.worldmonitor.app/data/v2/chokepoints/latest.json'],
+          ['text/csv', 'https://www.worldmonitor.app/data/v2/chokepoints/latest.csv'],
         ],
       );
-      assert.equal(archiveDataset.url, 'https://www.worldmonitor.app/data/v1/chokepoints/README.md');
+      assert.equal(archiveDataset.url, 'https://www.worldmonitor.app/data/v2/chokepoints/README.md');
       const openDataSection = chokepointsDocument.querySelector('[data-chokepoint-open-data]');
       assert.match(openDataSection?.textContent ?? '', /CC BY 4\.0/);
       assert.equal(openDataSection.querySelector('a[rel="license"]')?.getAttribute('href'), OPEN_DATA_LICENSE.url);
       assert.deepEqual(
         [...chokepointsDocument.querySelectorAll('[data-chokepoint-open-data-files] a')].map((link) => link.getAttribute('href')),
-        ['latest.json', 'latest.csv', 'index.json', 'README.md', 'schema.json'].map((name) => `/data/v1/chokepoints/${name}`),
+        ['latest.json', 'latest.csv', 'index.json', 'README.md', 'schema.json'].map((name) => `/data/v2/chokepoints/${name}`),
       );
       for (const name of ['README.md', 'schema.json']) {
-        assert.ok(existsSync(join(repoRoot, 'public/data/v1/chokepoints', name)), `${name} is a committed static file`);
+        assert.ok(existsSync(join(repoRoot, 'public/data/v2/chokepoints', name)), `${name} is a committed static file`);
       }
       for (const [index, listEntry] of chokepointItemList.itemListElement.entries()) {
         const visibleRow = chokepointRows[index];
@@ -5079,7 +5078,7 @@ describe('crawlable corpus generator', () => {
       );
       assert.match(
         hormuzDriver,
-        /Observed score inputs: .+\. Context only \(not score inputs\): AIS event count (?:\(.+\)|unavailable); IMF PortWatch latest daily count (?:\(.+\)|unavailable)\.$/,
+        /Observed score inputs: .+\. Context only \(not score inputs\): maximum AIS congestion severity (?:\(.+\)|unavailable); AIS event count (?:\(.+\)|unavailable); IMF PortWatch latest daily count (?:\(.+\)|unavailable)\.$/,
       );
       assert.doesNotMatch(hormuz, /data-chokepoint-status-mapping/);
       assert.ok(hormuz.includes(liveScriptTag), 'chokepoint live script must match the production CSP nonce');
@@ -8511,14 +8510,14 @@ describe('chokepoint disruption-score methodology', () => {
   // The join table between one published input and every surface that has to
   // account for it: the term the server adds, the identifiers that term may be
   // derived from, the identifier the methodology page documents, and the clause
-  // the detail-page score driver renders. Adding a fifth entry to
+  // the detail-page score driver renders. Adding a fourth entry to
   // CHOKEPOINT_SCORE_INPUTS reds every test below until each surface names it,
   // which is the drift #7614 was filed for. It lives here rather than beside
   // the labels so the browser-shipped module stays free of server identifiers.
   //
   // Derivation is guarded as tightly as the sum. The anomaly bonus reads
   // PortWatch daily history, so a maintainer who reaches one field further and
-  // folds in wowChangePct adds a fifth input without touching the score line.
+  // folds in wowChangePct adds a fourth input without touching the score line.
   const SCORE_TERMS = {
     threat: {
       term: 'threatScore',
@@ -8541,14 +8540,6 @@ describe('chokepoint disruption-score methodology', () => {
       driverClause: /2 warnings/,
       methodologyClauses: ['`warningComponent = min(15, activeWarnings * 5)`'],
     },
-    ais: {
-      term: 'maxSeverity',
-      from: ['matchedDisruptions', 'reduce', 'max', 'd', 'score', 'SEVERITY_SCORE', 'Record',
-        'string', 'number', 'severity', 'Math'],
-      methodologyTerm: 'aisComponent',
-      driverClause: /maximum AIS congestion severity High/,
-      methodologyClauses: ['`aisComponent = min(15, maxCongestionSeverity * 5)`'],
-    },
     anomaly: {
       term: 'anomalyBonus',
       from: ['anomaly', 'signal'],
@@ -8563,7 +8554,7 @@ describe('chokepoint disruption-score methodology', () => {
   // numeric term (`+ 5`) and any reformatting that hides one, so this is pinned
   // rather than parsed. Reformatting it is meant to red: the published formula
   // has to be re-read whenever the real one moves.
-  const SCORE_EXPRESSION = 'Math.min(100, computeDisruptionScore(threatScore, matchedWarnings.length, maxSeverity) + anomalyBonus)';
+  const SCORE_EXPRESSION = 'Math.min(100, computeDisruptionScore(threatScore, matchedWarnings.length) + anomalyBonus)';
 
   // TypeScript syntax that survives the identifier regex but names no value.
   const NON_IDENTIFIER_KEYWORDS = new Set(['as', 'const', 'return', 'typeof', 'new', 'in', 'of']);
@@ -8669,16 +8660,16 @@ describe('chokepoint disruption-score methodology', () => {
   const SCORE_HEADING = 'How WorldMonitor scores chokepoint status';
   const englishList = (items) => `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
   const englishContextOnly = englishList(CHOKEPOINT_SCORE_CONTEXT_ONLY);
-  const EN_METHODOLOGY_EXCLUSION = `Those four terms are the whole formula. ${englishContextOnly} are published as context and never enter the score.`;
-  const ZH_METHODOLOGY_EXCLUSION = '这四项即为公式全部。AIS 事件计数、中继通行计数和 PortWatch 周环比变动均作为背景信息发布，不进入评分。';
+  const EN_METHODOLOGY_EXCLUSION = `Those three terms are the whole formula. ${englishContextOnly} are published as context and never enter the score.`;
+  const ZH_METHODOLOGY_EXCLUSION = '这三项即为公式全部。AIS 拥堵严重度、AIS 事件计数、中继通行计数和 PortWatch 周环比变动均作为背景信息发布，不进入评分。';
   const EN_METHODOLOGY_PROVENANCE = 'PortWatch feeds both sides: `anomalyBonus` reads its daily transit history through `supply_chain:portwatch:v1`, while the week-over-week figure is presentation only.';
   const ZH_METHODOLOGY_PROVENANCE = 'PortWatch 同时服务于两侧：`anomalyBonus` 通过 `supply_chain:portwatch:v1` 读取其每日通行历史，而周环比数字仅用于展示。';
-  const EN_FINANCE_INPUTS = `Four inputs set the score: ${englishList(CHOKEPOINT_SCORE_INPUTS.map(({ label }) => label))}.`;
+  const EN_FINANCE_INPUTS = `Three inputs set the score: ${englishList(CHOKEPOINT_SCORE_INPUTS.map(({ label }) => label))}.`;
   const EN_FINANCE_PROVENANCE = 'The anomaly bonus adds 10 points when PortWatch daily transit history shows a drop of at least 50% against the prior 30-day baseline and the threat level is `war_zone` or `critical`.';
   const EN_FINANCE_EXCLUSION = `${englishContextOnly} are context only. They do not change the score.`;
-  const ZH_FINANCE_INPUTS = '评分有四项输入：地缘政治威胁基线权重、活跃 NGA 航行警告、AIS 拥堵严重度，以及 PortWatch 每日通行量在高威胁条件下急剧下降时的通行异常加分。';
+  const ZH_FINANCE_INPUTS = '评分有三项输入：地缘政治威胁基线权重、活跃 NGA 航行警告，以及 PortWatch 每日通行量在高威胁条件下急剧下降时的通行异常加分。';
   const ZH_FINANCE_PROVENANCE = '仅当 PortWatch 每日通行历史比之前 30 天基线下降至少 50%，且威胁等级为 `war_zone` 或 `critical` 时，异常加分才增加 10 分。';
-  const ZH_FINANCE_EXCLUSION = 'AIS 事件计数、中继通行计数和 PortWatch 周环比变动仅作背景信息。它们不改变评分。';
+  const ZH_FINANCE_EXCLUSION = 'AIS 拥堵严重度、AIS 事件计数、中继通行计数和 PortWatch 周环比变动仅作背景信息。它们不改变评分。';
 
   function assertScoreTermSources(statusSource) {
     for (const [id, { term, from }] of Object.entries(SCORE_TERMS)) {
@@ -8710,7 +8701,6 @@ describe('chokepoint disruption-score methodology', () => {
   function assertNumericScoreContract(statusSource, methodologySections) {
     assert.deepEqual(THREAT_LEVEL, SCORE_TERMS.threat.implementationValues);
     assert.deepEqual([0, 1, 2, 3, 10].map(warningComponent), [0, 5, 10, 15, 15]);
-    assert.deepEqual([0, 1, 2, 3, 4].map(aisComponent), [0, 5, 10, 15, 15]);
     assert.equal(
       declarationOf(statusSource, 'anomalyBonus'),
       SCORE_TERMS.anomaly.implementationExpression,
@@ -8768,16 +8758,16 @@ describe('chokepoint disruption-score methodology', () => {
       'SCORE_TERMS covers a term the surfaces no longer publish',
     );
     // The score must reach the response unmodified; a second adjustment on the
-    // way out would be a fifth input the score line never shows.
+    // way out would be a fourth input the score line never shows.
     assert.match(source, /\n {6}disruptionScore,\n/);
-    // Three of the four terms are collapsed into computeDisruptionScore, so the
-    // call site alone cannot see a fifth input added inside it.
+    // Two of the three terms are collapsed into computeDisruptionScore, so the
+    // call site alone cannot see a fourth input added inside it.
     const weighted = repo('server/worldmonitor/supply-chain/v1/_scoring.mjs')
       .match(/export function computeDisruptionScore\([^)]*\) \{([\s\S]*?)\n\}/);
     assert.ok(weighted, '_scoring.mjs must export computeDisruptionScore');
     assert.equal(
       weighted[1].trim(),
-      'return Math.min(100, threatLevel + warningComponent(warningCount) + aisComponent(maxCongestionSeverity));',
+      'return Math.min(100, threatLevel + warningComponent(warningCount));',
       'the weighted components changed; restate the inputs in CHOKEPOINT_SCORE_INPUTS '
       + '(scripts/chokepoint-page-content.mjs) before widening this guard',
     );
@@ -8806,18 +8796,18 @@ describe('chokepoint disruption-score methodology', () => {
   it('discloses the same excluded metrics in every section that states the formula', () => {
     assert.deepEqual(
       CHOKEPOINT_SCORE_CONTEXT_ONLY,
-      ['AIS event counts', 'relay transit counts', 'PortWatch week-over-week movement'],
+      ['AIS congestion severity', 'AIS event counts', 'relay transit counts', 'PortWatch week-over-week movement'],
       'the published context-only list changed; confirm each entry is still absent from the score '
       + 'and restate it on every surface below',
     );
     const llmsFull = repo('public/llms-full.txt');
     const sections = [
-      [BLOG_EXPLAINER, section(repo(BLOG_EXPLAINER), SCORE_HEADING), 'Nothing else moves the number. AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs.'],
+      [BLOG_EXPLAINER, section(repo(BLOG_EXPLAINER), SCORE_HEADING), 'Nothing else moves the number. AIS congestion severity, AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs.'],
       [METHODOLOGY, section(repo(METHODOLOGY), 'Score Badge'), EN_METHODOLOGY_EXCLUSION],
       [ZH_METHODOLOGY, section(repo(ZH_METHODOLOGY), '评分徽章'), ZH_METHODOLOGY_EXCLUSION],
       [FINANCE_DATA, sectionAtLevel(repo(FINANCE_DATA), 'Supply Chain Disruption Intelligence', 3), EN_FINANCE_EXCLUSION],
       [ZH_FINANCE_DATA, sectionAtLevel(repo(ZH_FINANCE_DATA), '供应链中断情报', 3), ZH_FINANCE_EXCLUSION],
-      ['public/llms-full.txt (explainer)', section(llmsFull, SCORE_HEADING), 'Nothing else moves the number. AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs.'],
+      ['public/llms-full.txt (explainer)', section(llmsFull, SCORE_HEADING), 'Nothing else moves the number. AIS congestion severity, AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs.'],
       ['public/llms-full.txt (methodology)', section(llmsFull, 'Score Badge'), EN_METHODOLOGY_EXCLUSION],
     ];
     for (const [label, body, expected] of sections) {
@@ -8861,7 +8851,6 @@ describe('chokepoint disruption-score methodology', () => {
     );
     assert.notEqual(mutated, source, 'the maxSeverity mutation must apply');
     assert.match(declarationOf(mutated, 'maxSeverity'), /wowChangePct/);
-    assert.throws(() => assertScoreTermSources(mutated), /wowChangePct/);
   });
 
   it('rejects an anomaly-bonus coefficient change', () => {
@@ -8877,8 +8866,8 @@ describe('chokepoint disruption-score methodology', () => {
   it('rejects an extra published formula term', () => {
     const source = repo(METHODOLOGY);
     const mutated = source.replace(
-      'threatLevelWeight + warningComponent + aisComponent + anomalyBonus',
-      'threatLevelWeight + warningComponent + aisComponent + anomalyBonus + wowChangePct',
+      'threatLevelWeight + warningComponent + anomalyBonus',
+      'threatLevelWeight + warningComponent + anomalyBonus + wowChangePct',
     );
     assert.notEqual(mutated, source, 'the formula-term mutation must apply');
     assert.throws(() => assertFormulaContracts([
@@ -8889,8 +8878,8 @@ describe('chokepoint disruption-score methodology', () => {
   it('rejects reversed context-only prose', () => {
     const source = repo(METHODOLOGY);
     const mutated = source.replace(
-      'are published as context and never enter\nthe score.',
-      'are published as score inputs and enter\nthe score.',
+      'published as context and never enter the score.',
+      'published as score inputs and enter the score.',
     );
     assert.notEqual(mutated, source, 'the exclusion mutation must apply');
     assert.throws(() => assertExactExclusion(
@@ -8903,8 +8892,8 @@ describe('chokepoint disruption-score methodology', () => {
   it('rejects score drift in the Chinese methodology mirror', () => {
     const source = repo(ZH_METHODOLOGY);
     const mutated = source.replace(
-      'threatLevelWeight + warningComponent + aisComponent + anomalyBonus',
-      'threatLevelWeight + warningComponent + aisComponent',
+      'threatLevelWeight + warningComponent + anomalyBonus',
+      'threatLevelWeight + warningComponent',
     );
     assert.notEqual(mutated, source, 'the Chinese formula mutation must apply');
     assert.throws(() => assertFormulaContracts([

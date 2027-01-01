@@ -849,7 +849,7 @@ function dataDownload(contentUrl, encodingFormat = 'application/json') {
 // these values to scripts/build-open-data-chokepoints.mjs.
 export const CHOKEPOINT_OPEN_DATA = Object.freeze({
   identifier: 'worldmonitor-chokepoint-status',
-  basePath: '/data/v1/chokepoints/',
+  basePath: '/data/v2/chokepoints/',
   licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
 });
 

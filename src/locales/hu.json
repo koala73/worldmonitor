@@ -247,8 +247,8 @@
       "ccfiSource": "Sanghaji Hajózási Tőzsde",
       "comtradeSource": "UN Comtrade, 156-os jelentő",
       "sourceUnavailable": "A forrás nem érhető el",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Nem elérhető",
+      "policyPartial": "Korlátozott: {{count}}",
       "status": {
         "loading": "Betöltés",
         "available": "Elérhető",
@@ -4858,7 +4858,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram-értesítések",
-    "message": "A Telegram-összefoglalók küldése szünetel. Erősítse meg a csevegést az értesítési beállításokban.",
+    "message": "A Telegram értesítések szünetelnek. Erősítsd meg a csevegést az értesítési beállításokban.",
     "action": "Telegram újracsatlakoztatása"
   },
   "connectivity": {
@@ -4939,8 +4939,8 @@
     "features": {
       "orefSirens1": "Valós idejű izraeli rakéta- és légicsapás-riasztások",
       "orefSirens2": "Szirénazóna térképezése veszélyforrás besorolással",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Válogatott X-hírfiókok",
+      "xIntel2": "Friss bejegyzések és állandó hivatkozások API-n keresztül",
       "ukraineSirens1": "Valós idejű oblaszszintű ukrajnai légirtvény-riasztások",
       "ukraineSirens2": "DST-kompatibilis Kijev feed elavulás- és befagyott-felsőszint védelmekkel"
     }
@@ -6311,5 +6311,10 @@
       "loadFailed": "Betöltés sikertelen",
       "saveFailed": "Nem sikerült elmenteni. Próbáld újra."
     }
+  },
+  "emailReconnect": {
+    "label": "E-mail értesítések",
+    "message": "Az e-mail értesítések szünetelnek. Kapcsold össze a fiókod e-mail-címét az értesítési beállításokban.",
+    "action": "E-mail újracsatlakoztatása"
   }
 }

@@ -10,6 +10,8 @@
 // real ccTLDs infer automatically. Generic or vanity TLDs need an explicit
 // override so a new .com source cannot ship without a country decision.
 
+import { US_LOCAL_FEEDS } from './shared/us-local-feeds.js';
+
 export const INTERNATIONAL_FILTER = 'intl';
 
 // Keep this module runtime-neutral: it is consumed by both Node corpus scripts
@@ -1022,11 +1024,14 @@ export function inferOriginFromHost(host) {
   return ISO2_CODES.has(iso2) ? iso2 : undefined;
 }
 
+const US_LOCAL_FEED_HOSTS = new Set(US_LOCAL_FEEDS.map((feed) => normalizeHost(feed.host)));
+
 export function resolveHostOrigin(host) {
   const lower = normalizeHost(host);
   if (hasOwn(HOST_ORIGINS, lower)) return HOST_ORIGINS[lower];
   const wwwAlias = lower.startsWith('www.') ? lower.slice(4) : `www.${lower}`;
   if (hasOwn(HOST_ORIGINS, wwwAlias)) return HOST_ORIGINS[wwwAlias];
+  if (US_LOCAL_FEED_HOSTS.has(lower) || US_LOCAL_FEED_HOSTS.has(wwwAlias)) return 'US';
   return inferOriginFromHost(lower);
 }
 

@@ -178,8 +178,8 @@
       "ccfiSource": "Şanghay Denizcilik Borsası",
       "comtradeSource": "UN Comtrade, raporlayan 156",
       "sourceUnavailable": "Kaynak yok",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Kullanılamıyor",
+      "policyPartial": "Kısıtlı: {{count}}",
       "status": {
         "loading": "Yükleniyor",
         "available": "Kullanılabilir",
@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram bildirimleri",
-    "message": "Telegram özetlerinin gönderimi duraklatıldı. Bildirim ayarlarından sohbetinizi onaylayın.",
+    "message": "Telegram bildirimleri duraklatıldı. Bildirim ayarlarında sohbetinizi onaylayın.",
     "action": "Telegram’ı yeniden bağla"
   },
   "connectivity": {
@@ -4945,8 +4945,8 @@
     "features": {
       "orefSirens1": "Gerçek zamanlı İsrail füze ve roket uyarıları",
       "orefSirens2": "Tehdit sınıflandırması ile siren bölgesi haritalaması",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Seçilmiş X haber hesapları",
+      "xIntel2": "API’den güncel gönderiler ve kalıcı bağlantılar",
       "ukraineSirens1": "Gerçek zamanlı oblast başına Ukrayna hava saldırısı uyarıları",
       "ukraineSirens2": "DST'ye duyarlı Kyiv beslemesi eski veri ve donmuş upstream korumaları ile"
     }
@@ -6311,5 +6311,10 @@
       "loadFailed": "Yükleme başarısız",
       "saveFailed": "Kaydedilemedi. Lütfen tekrar deneyin."
     }
+  },
+  "emailReconnect": {
+    "label": "E-posta bildirimleri",
+    "message": "E-posta bildirimleri duraklatıldı. Bildirim ayarlarında hesap e-postanızı bağlayın.",
+    "action": "E-postayı yeniden bağla"
   }
 }

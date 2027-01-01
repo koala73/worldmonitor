@@ -107,7 +107,8 @@ import { getCachedStorageFacilityRegistry } from '@/shared/storage-facility-regi
 import { getCachedFuelShortageRegistry } from '@/shared/fuel-shortage-registry-store';
 // getCountryCentroid is imported lower in the file alongside other
 // country-geometry helpers; don't re-import it here.
-import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch } from '@/utils/keyword-match';
+import { tokenizeForMatch } from '@/utils/keyword-match';
+import { hotspotKeywordCounter } from '../../shared/hotspot-news';
 import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
@@ -6887,7 +6888,7 @@ export class DeckGLMap {
       return;
     }
     existing?.remove();
-    this.container.querySelector('.layer-help-popup')?.remove();
+    this.closeLayerHelp?.();
     this.container.querySelectorAll('.layer-explain-btn.active').forEach(btn => btn.classList.remove('active'));
 
     const def = getLayersForVariant((SITE_VARIANT || 'full') as MapVariant, 'deck').find(item => item.key === layer);
@@ -6913,11 +6914,11 @@ export class DeckGLMap {
 
   /** Show layer help popup explaining each layer */
   private showLayerHelp(): void {
-    const existing = this.container.querySelector('.layer-help-popup');
-    if (existing) {
-      existing.remove();
+    if (this.closeLayerHelp) {
+      this.closeLayerHelp();
       return;
     }
+    document.querySelector('.layer-help-popup')?.remove();
     this.container.querySelector('.layer-explanation-popup')?.remove();
     this.container.querySelectorAll('.layer-explain-btn.active').forEach(btn => btn.classList.remove('active'));
 
@@ -7062,7 +7063,30 @@ export class DeckGLMap {
         ? financeHelpContent
         : fullHelpContent, "legacy direct innerHTML migration"));
 
-    popup.querySelector('.layer-help-close')?.addEventListener('click', () => popup.remove());
+    let closeOutsideHandler: ((e: MouseEvent) => void) | null = null;
+    let outsideTimer: ReturnType<typeof setTimeout> | null = null;
+    const closeKeyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePopup();
+    };
+    const closePopup = () => {
+      if (outsideTimer !== null) {
+        clearTimeout(outsideTimer);
+        outsideTimer = null;
+      }
+      popup.remove();
+      document.removeEventListener('keydown', closeKeyHandler);
+      if (closeOutsideHandler) {
+        document.removeEventListener('click', closeOutsideHandler);
+        closeOutsideHandler = null;
+      }
+      if (this.closeLayerHelp === closePopup) {
+        this.closeLayerHelp = null;
+      }
+    };
+    this.closeLayerHelp = closePopup;
+
+    popup.querySelector('.layer-help-close')?.addEventListener('click', closePopup);
+    document.addEventListener('keydown', closeKeyHandler);
 
     // Prevent scroll events from propagating to map
     const content = popup.querySelector('.layer-help-content');
@@ -7072,17 +7096,17 @@ export class DeckGLMap {
     }
 
     // Close on click outside
-    setTimeout(() => {
-      const closeHandler = (e: MouseEvent) => {
-        if (!popup.contains(e.target as Node)) {
-          popup.remove();
-          document.removeEventListener('click', closeHandler);
-        }
+    outsideTimer = setTimeout(() => {
+      outsideTimer = null;
+      if (!popup.isConnected) return;
+      closeOutsideHandler = (e: MouseEvent) => {
+        if (!popup.contains(e.target as Node)) closePopup();
       };
-      document.addEventListener('click', closeHandler);
+      document.addEventListener('click', closeOutsideHandler);
     }, 100);
 
-    this.container.appendChild(popup);
+    const host = window.matchMedia('(max-width: 768px)').matches ? document.body : this.container;
+    host.appendChild(popup);
   }
 
   private createLegend(): void {
@@ -8991,12 +9015,12 @@ export class DeckGLMap {
     // Count matches per hotspot for escalation tracking
     const matchCounts = new Map<string, number>();
 
-    const hotspotKeywords = this.hotspots.map(({ id, keywords }) => ({ id, keywords: keywords.map(prepareKeyword) }));
+    const hotspotCounters = this.hotspots.map(spot => ({ id: spot.id, countKeywords: hotspotKeywordCounter(spot) }));
 
     recentNews.forEach(item => {
       const tokens = tokenizeForMatch(item.title);
-      hotspotKeywords.forEach(({ id, keywords }) => {
-        if (keywords.some(keyword => matchPreparedKeyword(tokens, keyword))) {
+      hotspotCounters.forEach(({ id, countKeywords }) => {
+        if (countKeywords(tokens) > 0) {
           breakingKeywords.add(id);
           matchCounts.set(id, (matchCounts.get(id) || 0) + 1);
         }
@@ -9883,7 +9907,10 @@ export class DeckGLMap {
     }
   }
 
+  private closeLayerHelp: (() => void) | null = null;
+
   public destroy(): void {
+    this.closeLayerHelp?.();
     this.controlDisclosureCleanups.forEach(cleanup => cleanup());
     this.controlDisclosureCleanups = [];
     this.destroyed = true;

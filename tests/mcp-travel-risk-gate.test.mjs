@@ -312,15 +312,15 @@ describe('prepare_travel_risk_assessment plan gate through mcpHandler', () => {
     assert.equal(pipe.count, 0);
   });
 
-  it('on ChatGPT the refusal keeps the factual message and drops the upgrade offer and plans link', async () => {
+  it('on ChatGPT the factual refusal links only the access guide', async () => {
     const { deps } = makeProDeps({ getEntitlements: async () => catalogEntitlement('pro_monthly') });
     const { response, body } = await call(mcpHandler, proReq('POST', callBody(TOOL, TRIP), { 'User-Agent': 'openai-mcp/1.0.0' }), deps);
     assertPlanFeatureRefusal(response, body, 'chatgpt');
-    assert.equal(body.error.data.nextStep, informOnlyNextStep({ reason: 'upgrade-required', planFeature: 'travelRiskAssessment' }));
+    assert.equal(body.error.data.nextStep, informOnlyNextStep({ reason: 'upgrade-required', planFeature: 'travelRiskAssessment' })
+      + ' See plan details at https://www.worldmonitor.app/mcp-access.html');
     assert.doesNotMatch(body.error.data.nextStep, /\bUpgrade to\b/);
     assert.equal(body.error.data.recommendedPlan, undefined);
     assert.equal(body.error.data.checkoutTool, undefined);
-    // OpenAI's 2026-11-13 review: ChatGPT gets no plans page link.
     assert.equal('upgradeUrl' in body.error.data, false);
   });
 });

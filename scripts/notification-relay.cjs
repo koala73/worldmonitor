@@ -414,7 +414,8 @@ async function releaseDedupClaim(key, token) {
 
 // ── Channel deactivation ──────────────────────────────────────────────────────
 
-async function deactivateChannel(userId, channelType) {
+// `channel` is the link the refused send used, so a link made since then stays on.
+async function deactivateChannel(userId, channelType, channel) {
   try {
     const res = await fetch(`${CONVEX_SITE_URL}/relay/deactivate`, {
       method: 'POST',
@@ -423,7 +424,7 @@ async function deactivateChannel(userId, channelType) {
         'Authorization': `Bearer ${RELAY_SECRET}`,
         'User-Agent': 'worldmonitor-relay/1.0',
       },
-      body: JSON.stringify({ userId, channelType }),
+      body: JSON.stringify({ userId, channelType, channelId: channel?._id, linkedAt: channel?.linkedAt }),
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) console.warn(`[relay] Deactivate failed ${userId}/${channelType}: ${res.status}`);
@@ -984,7 +985,7 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
     discord: { limit: DISCORD_MAX_CONTENT, measure: (t) => escapeDiscordText(t).length },
   };
   const sendTextPart = (ch, part, onUnconfirmed) => {
-    if (ch.channelType === 'telegram' && ch.chatId) return sendTelegram(userId, ch.chatId, part, 0, onUnconfirmed, canRetry);
+    if (ch.channelType === 'telegram' && ch.chatId) return sendTelegram(userId, ch.chatId, part, 0, onUnconfirmed, ch, canRetry);
     if (ch.channelType === 'slack' && ch.webhookEnvelope) return sendSlack(userId, ch.webhookEnvelope, part, ch);
     if (ch.channelType === 'discord' && ch.webhookEnvelope) return sendDiscord(userId, ch.webhookEnvelope, part, 0, ch, canRetry);
     return false;
@@ -1200,7 +1201,7 @@ async function processFlushQuietHeld(event) {
 
 // ── Delivery: Telegram ────────────────────────────────────────────────────────
 
-async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed, canRetry) {
+async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed, channel, canRetry) {
   if (!TELEGRAM_BOT_TOKEN) {
     console.warn('[relay] Telegram: TELEGRAM_BOT_TOKEN not set — skipping');
     return false;
@@ -1216,7 +1217,7 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed
     console.warn(`[relay] Telegram ${res.status} for ${userId}: ${body.description ?? '(no description)'}`);
     if (res.status === 403 || body.description?.includes('chat not found')) {
       console.warn(`[relay] Telegram deactivating channel for ${userId}`);
-      await deactivateChannel(userId, 'telegram');
+      await deactivateChannel(userId, 'telegram', channel);
     }
     return false;
   }
@@ -1230,7 +1231,7 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed
     const wait = ((body.parameters?.retry_after ?? 5) + 1) * 1000;
     await new Promise(r => setTimeout(r, wait));
     if (canRetry && !(await canRetry())) return false;
-    return sendTelegram(userId, chatId, text, _retryCount + 1, onUnconfirmed); // single retry
+    return sendTelegram(userId, chatId, text, _retryCount + 1, onUnconfirmed, channel); // single retry
   }
   if (res.status === 401) {
     console.error('[relay] Telegram 401 Unauthorized — TELEGRAM_BOT_TOKEN is invalid or belongs to a different bot; correct the Railway env var to restore Telegram delivery');
@@ -3759,7 +3760,7 @@ async function deliverToRules(event, outcome) {
         let sent = false;
         if (ch.channelType === 'telegram' && ch.chatId) {
           nonCappedChannelAttempted = true;
-          sent = await sendTelegram(rule.userId, ch.chatId, deliveryTextFor('telegram'));
+          sent = await sendTelegram(rule.userId, ch.chatId, deliveryTextFor('telegram'), 0, undefined, ch);
         } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
           nonCappedChannelAttempted = true;
           sent = await sendSlack(rule.userId, ch.webhookEnvelope, deliveryTextFor('slack'), ch);

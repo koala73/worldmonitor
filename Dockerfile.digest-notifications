@@ -89,6 +89,7 @@ COPY shared/story-phase.js shared/story-phase.d.ts ./shared/
 # tests/dockerfile-digest-notifications-imports.test.mjs.
 COPY scripts/shared/package.json ./scripts/shared/
 COPY scripts/shared/diplomacy-keywords.json ./scripts/shared/
+COPY scripts/shared/market-catalog-symbols.generated.json ./scripts/shared/
 # Watchlist story alerts (#4922 e): seed-digest-notifications.mjs extracts
 # tickers from scanned stories (shared/ticker-extract.js + stocks.json via
 # scripts/lib/watchlist-story-events.mjs) and enqueues watchlist_story_alert

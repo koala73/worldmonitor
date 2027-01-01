@@ -18,6 +18,7 @@ import {
   selectFramingCandidates,
 } from '../scripts/seed-media-framing.mjs';
 import { SeedLockLostError } from '../scripts/_seed-utils.mjs';
+import { decodeFramingStore, encodeFramingStore } from '../scripts/shared/media-framing-codec.mjs';
 import { framingTitleHash, framingUrlHash, MEDIA_FRAMING_PROMPT_VERSION, mediaFramingKey } from '../scripts/shared/media-framing.js';
 import { INTEL_SOURCES, VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds.ts';
 import { rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache.ts';
@@ -62,11 +63,69 @@ function fakeRedis(store) {
   return { command, sets };
 }
 
+function enableCompression(t) {
+  const previous = process.env.MEDIA_FRAMING_COMPRESS_WRITES;
+  t.after(() => {
+    if (previous === undefined) delete process.env.MEDIA_FRAMING_COMPRESS_WRITES;
+    else process.env.MEDIA_FRAMING_COMPRESS_WRITES = previous;
+  });
+  process.env.MEDIA_FRAMING_COMPRESS_WRITES = '1';
+}
+
 describe('framing label publication', () => {
   const url = 'https://redis.example.org';
   const ok = { result: 'OK' };
   const labelSet = ([subject, value]) => ['SET', mediaFramingKey(subject), JSON.stringify(value), 'EX', String(FRAMING_TTL_SECONDS)];
-  const emptyStores = count => Object.fromEntries(mediaFramingSubjects().slice(0, count).map(subject => [subject, { labels: {} }]));
+  const emptyStores = count => Object.fromEntries(mediaFramingSubjects().slice(0, count).map(subject =>
+    [subject, { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: 'm', updatedAt: NOW, labels: {} }]));
+
+  it('reuses mixed stores without paid calls and rewrites all labels plain when disabled', async t => {
+    enableCompression(t);
+    const source = byName('Al Arabiya');
+    const items = Array.from({ length: 12 }, () => row(source.name, 'Saudi Arabia and Iran resume talks'));
+    const store = new Map([[source.keys[0], { items, parsedAt: NOW }]]);
+    const { command, sets } = fakeRedis(store);
+    const { llm, calls } = stubLlm(() => 'critical');
+    const opts = { url, token: 'fixture', now: NOW, subjects: ['SA', 'IR', 'FR'], feeds: [source], command, llm };
+    const first = await runFramingCycle(opts);
+    assert.equal(first.classifiedThisRun, 24);
+    const sa = mediaFramingKey('SA');
+    const ir = mediaFramingKey('IR');
+    const plain = decodeFramingStore(store.get(sa));
+    assert.ok(store.get(sa).framingGzipV1);
+    assert.ok(store.get(ir).framingGzipV1);
+    store.set(ir, decodeFramingStore(store.get(ir))); // A partly completed rollback.
+    calls.length = sets.length = 0;
+    delete process.env.MEDIA_FRAMING_COMPRESS_WRITES;
+    const second = await runFramingCycle(opts);
+    assert.deepEqual(second, { ...first, classifiedThisRun: 0 });
+    assert.equal(calls.length, 0);
+    assert.equal(sets.length, 2);
+    assert.deepEqual(store.get(sa), plain);
+    assert.deepEqual(store.get(ir), plain);
+    store.set(sa, encodeFramingStore({ ...plain, promptVersion: 'v0' }));
+    assert.equal((await runFramingCycle(opts)).classifiedThisRun, 12);
+    assert.equal(calls.length, 1);
+  });
+
+  it('stops on any unreadable present store before classification or writes, even in a later MGET', async () => {
+    const source = byName('Al Arabiya');
+    const { llm, calls } = stubLlm(() => 'neutral');
+    const subjects = ['SA', ...mediaFramingSubjects().filter(code => code !== 'SA').slice(0, 50)];
+    const badKey = mediaFramingKey(subjects.at(-1));
+    const { command, sets } = fakeRedis(new Map([
+      [source.keys[0], { items: [row(source.name, 'Saudi Arabia hosts talks')] }],
+    ]));
+    for (const raw of ['{private', 'null', '{}', '[]', '{"framingGzipV1":"private"}',
+      '{"method":"m","promptVersion":"v1","labels":{"x":{}}}', JSON.stringify({ framingGzipV1: 'A'.repeat(2 ** 21 + 1), gzipCrc32: 0 })]) {
+      await assert.rejects(runFramingCycle({
+        url, token: 'fixture', now: NOW, subjects, feeds: [source], llm,
+        command: (...args) => args[2][1] === badKey ? { result: [raw] } : command(...args),
+      }), { message: `Unreadable framing labels for ${subjects.at(-1)}; labels kept`, nonRetryable: true });
+    }
+    assert.equal(calls.length, 0);
+    assert.equal(sets.length, 0);
+  });
 
   it('writes 199 subjects in order, including empty labels, and skips an empty store', async t => {
     const stores = emptyStores(199);
@@ -91,10 +150,16 @@ describe('framing label publication', () => {
   });
 
   it('splits one byte over the encoded limit and sends oversized single SETs directly', async t => {
+    enableCompression(t);
     const limit = 4 * 1024 * 1024;
-    const stores = { FR: { link: '界"'.repeat(300_000) }, DE: { link: '' } };
-    const size = Buffer.byteLength(JSON.stringify(Object.entries(stores).map(labelSet)));
-    stores.DE.link = 'x'.repeat(limit + 1 - size);
+    const fr = { promptVersion: 'v1', method: 'm', updatedAt: NOW, labels: {
+      a: { link: '界"'.repeat(300), model: 'm', framing: 'neutral', titleHash: 'a', publishedAt: NOW },
+    } };
+    const stores = { FR: fr, DE: { link: '界"'.repeat(300_000) } };
+    const packed = encodeFramingStore(fr);
+    assert.ok(packed.framingGzipV1);
+    const size = Buffer.byteLength(JSON.stringify([labelSet(['FR', packed]), labelSet(['DE', stores.DE])]));
+    stores.DE.link += 'x'.repeat(limit + 1 - size);
     stores.SA = { link: 'x'.repeat(limit) };
     stores.IR = { labels: {} };
     const requests = [];
@@ -104,7 +169,9 @@ describe('framing label publication', () => {
     });
     await publishFraming(url, 'fixture', stores);
     assert.deepEqual(requests.map(r => r.target), [url + '/pipeline', url + '/pipeline', url, url + '/pipeline']);
-    assert.deepEqual(requests.flatMap(r => r.target === url ? [JSON.parse(r.body)] : JSON.parse(r.body)), Object.entries(stores).map(labelSet));
+    assert.ok(requests.every(r => r.target === url || Buffer.byteLength(r.body) <= limit));
+    assert.deepEqual(requests.flatMap(r => r.target === url ? [JSON.parse(r.body)] : JSON.parse(r.body)),
+      Object.entries({ ...stores, FR: packed }).map(labelSet));
   });
 
   it('blocks index publication on missing, extra, failed or malformed SET replies', async t => {
@@ -123,10 +190,11 @@ describe('framing label publication', () => {
   });
 
   it('renews and retries only the failed batch without repeating classification', async t => {
+    enableCompression(t);
     const source = byName('Al Arabiya');
     const prior = emptyStores(50);
     const { command } = fakeRedis(new Map([
-      [source.keys[0], { items: [row('Al Arabiya', 'Saudi Arabia hosts talks')], parsedAt: NOW }],
+      [source.keys[0], { items: Array.from({ length: 10 }, () => row('Al Arabiya', 'Saudi Arabia hosts talks')), parsedAt: NOW }],
       ...Object.entries(prior).map(([subject, value]) => [mediaFramingKey(subject), value]),
     ]));
     const { llm, calls } = stubLlm(() => 'neutral');
@@ -144,8 +212,10 @@ describe('framing label publication', () => {
     const subjects = ['SA', ...Object.keys(prior)];
     const seed = buildFramingSeedOptions({ url, token: 'fixture', llm, now: () => NOW, subjects, feeds: [source] });
     const data = await seed.fetchFn();
+    data.stores = { ...prior, SA: data.stores.SA }; // Fail the batch carrying the compressed SET.
     await seed.options.beforePublish(data, { lockFence: { renew: async () => events.push('renew') } });
     assert.deepEqual(events, ['renew', 50, 'renew', 1, 'renew', 1, 'renew', 1]);
+    assert.ok(JSON.parse(JSON.parse(bodies[1])[0][2]).framingGzipV1);
     assert.equal(bodies[1], bodies[2]);
     assert.equal(bodies[2], bodies[3]);
     assert.equal(calls.length, 1);
@@ -297,12 +367,12 @@ describe('seed-media-framing', () => {
 
   it('keeps stored labels when every classification call fails and marks the error non-retryable', async () => {
     const source = byName('Al Arabiya');
-    const prior = { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: 'm', labels: { k: { framing: 'critical', model: 'm', publishedAt: NOW } } };
+    const prior = { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: 'm', labels: { k: { framing: 'critical', model: 'm', link: 'https://x.test/k', titleHash: 't', publishedAt: NOW } } };
     const store = new Map([[source.keys[0], { items: [row('Al Arabiya', 'Saudi Arabia hosts talks')], parsedAt: NOW }], [mediaFramingKey('SA'), prior]]);
     const { command, sets } = fakeRedis(store);
     await assert.rejects(
       runFramingCycle({ url: 'u', token: 't', command, llm: async () => null, now: NOW, subjects: ['SA'], feeds: [source] }),
-      error => /labels kept/.test(error.message) && error.nonRetryable === true,
+      error => /classification calls failed; labels kept/.test(error.message) && error.nonRetryable === true,
     );
     assert.equal(sets.length, 0);
     assert.deepEqual(store.get(mediaFramingKey('SA')), prior);

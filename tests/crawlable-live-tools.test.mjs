@@ -303,7 +303,7 @@ describe('crawlable live intelligence view models', () => {
       assert.equal(document.querySelector('[data-chokepoint-open-status]').textContent, expectedPassage);
       assert.match(
         document.querySelector('[data-chokepoint-score-driver]').textContent,
-        /Context only \(not score inputs\): AIS event count \(0 AIS disruptions\); IMF PortWatch latest daily count \(4 on Oct 18, 2026\)\.$/,
+        /Context only \(not score inputs\): maximum AIS congestion severity (?:\([^)]+\)|unavailable); AIS event count \(0 AIS disruptions\); IMF PortWatch latest daily count \(4 on Oct 18, 2026\)\.$/,
       );
       assert.equal(document.querySelector('[data-chokepoint-official-transits]').textContent, '4');
       assert.equal(document.querySelector('[data-chokepoint-official-date]').textContent, 'Oct 18, 2026');
@@ -1149,7 +1149,7 @@ describe('crawlable live intelligence view models', () => {
     );
     assert.match(
       tool.querySelector('[data-chokepoint-score-driver]').textContent,
-      /Configured geopolitical baseline: Active conflict\. Observed score inputs: 0 warnings; maximum AIS congestion severity Normal\. Context only \(not score inputs\): AIS event count \(0 AIS disruptions\); IMF PortWatch latest daily count \(6 on Aug 26, 2026\)\./,
+      /Configured geopolitical baseline: Active conflict\. Observed score inputs: 0 warnings\. Context only \(not score inputs\): maximum AIS congestion severity \(Normal\); AIS event count \(0 AIS disruptions\); IMF PortWatch latest daily count \(6 on Aug 26, 2026\)\./,
     );
   });
 
@@ -1222,7 +1222,7 @@ describe('crawlable live intelligence view models', () => {
     assert.doesNotMatch(passage, / is (?:open|restricted|effectively closed) /);
     assert.match(
       tool.querySelector('[data-chokepoint-score-driver]').textContent,
-      /Observed score inputs: maximum AIS congestion severity Low\. Unavailable score inputs: navigational warning count\./,
+      /Observed score inputs: none available\. Unavailable score inputs: navigational warning count\. Context only \(not score inputs\): maximum AIS congestion severity \(Low\);/,
     );
   });
 
@@ -1336,7 +1336,7 @@ describe('crawlable live intelligence view models', () => {
     }
   });
 
-  it('keeps maximum AIS congestion severity as a score input and AIS event count as context', () => {
+  it('publishes maximum AIS congestion severity and AIS event count as context, not score inputs (#13158)', () => {
     const narrative = chokepointEvidenceNarrative({
       displayName: 'Suez Canal',
       score: '35',
@@ -1363,10 +1363,10 @@ describe('crawlable live intelligence view models', () => {
         + ' The Yellow disruption score is a risk signal; it does not verify unrestricted passage or operational closure.',
       scoreDriver: 'The score of 35 (Yellow) has this evidence basis.'
         + ' Configured geopolitical baseline: JWC Listed Area.'
-        + ' Observed score inputs: 1 warning; maximum AIS congestion severity High.'
-        + ' Context only (not score inputs): AIS event count (7 AIS disruptions); IMF PortWatch latest daily count (1 on Aug 30, 2026).',
+        + ' Observed score inputs: 1 warning.'
+        + ' Context only (not score inputs): maximum AIS congestion severity (High); AIS event count (7 AIS disruptions); IMF PortWatch latest daily count (1 on Aug 30, 2026).',
     });
-    assert.doesNotMatch(narrative.scoreDriver, /Observed score inputs:[^.]*7 AIS disruptions/);
+    assert.doesNotMatch(narrative.scoreDriver, /Observed score inputs:[^.]*(?:7 AIS disruptions|congestion)/);
   });
 
   it('leads the passage with a traffic status measured against the PortWatch baseline', () => {
@@ -1475,12 +1475,13 @@ describe('crawlable live intelligence view models', () => {
     assert.match(narrative.passage, /IMF PortWatch counted 12 transits on Aug 30, 2026 \(latest published day\)\. World Monitor cannot verify/);
     assert.match(narrative.passage, /cannot verify operational passage status/);
     assert.doesNotMatch(narrative.passage, / is (?:open|restricted|effectively closed) /);
-    assert.match(narrative.scoreDriver, /Observed score inputs: maximum AIS congestion severity Low\./);
+    assert.match(narrative.scoreDriver, /Observed score inputs: none available\./);
+    assert.match(narrative.scoreDriver, /Context only \(not score inputs\): maximum AIS congestion severity \(Low\);/);
     assert.match(narrative.scoreDriver, /Unavailable score inputs: navigational warning count\./);
     assert.doesNotMatch(narrative.scoreDriver, /unavailable[^.]*observed/i);
   });
 
-  it('separates both missing score sources from observed inputs', () => {
+  it('separates a missing score source and missing context from observed inputs', () => {
     const narrative = chokepointEvidenceNarrative({
       displayName: 'Panama Canal',
       score: 0,
@@ -1496,7 +1497,7 @@ describe('crawlable live intelligence view models', () => {
     assert.match(narrative.scoreDriver, /Observed score inputs: none available\./);
     assert.match(
       narrative.scoreDriver,
-      /Unavailable score inputs: navigational warning count; maximum AIS congestion severity\./,
+      /Unavailable score inputs: navigational warning count\. Context only \(not score inputs\): maximum AIS congestion severity unavailable;/,
     );
     assert.match(narrative.scoreDriver, /AIS event count unavailable; IMF PortWatch latest daily count unavailable/);
   });
@@ -1536,7 +1537,7 @@ describe('crawlable live intelligence view models', () => {
       if (/transit/i.test(sentence)) assert.match(sentence, /IMF PortWatch/, sentence);
     }
     assert.doesNotMatch(sentences[1], /transit/i);
-    assert.match(scoreDriver, /Observed score inputs: 5 warnings; maximum AIS congestion severity Low\./);
+    assert.match(scoreDriver, /Observed score inputs: 5 warnings\./);
 
     const signals = (fields) => chokepointEvidenceNarrative({ ...base, ...fields }).passage
       .split(/(?<=\.) (?=[A-Z])/)[1];
@@ -1593,7 +1594,7 @@ describe('crawlable live intelligence view models', () => {
     assert.match(anomaly.scoreDriver, /Configured geopolitical baseline: Active conflict — blockade risk\./);
     assert.match(
       anomaly.scoreDriver,
-      /Observed score inputs: 0 warnings; maximum AIS congestion severity Normal; PortWatch daily-transit anomaly: Traffic down 55%/,
+      /Observed score inputs: 0 warnings; PortWatch daily-transit anomaly: Traffic down 55%/,
     );
     assert.equal(chokepointEvidenceNarrative({ score: null }), null);
   });

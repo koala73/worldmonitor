@@ -40,7 +40,7 @@ async function seedEntitlement(
 // ---------------------------------------------------------------------------
 
 describe("entitlement query", () => {
-  test("only prompts the eligible owner of an enabled legacy Telegram digest until confirmation", async () => {
+  test("only prompts the eligible owner of an enabled legacy Telegram rule until confirmation", async () => {
     const t = convexTest(schema, modules);
     const userId = "user-test";
     const owner = t.withIdentity({ subject: userId });
@@ -68,8 +68,11 @@ describe("entitlement query", () => {
       .not.toHaveProperty("telegramReconnectRequired");
     await t.run(ctx => ctx.db.patch(rule, { enabled: false }));
     expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+    // Real-time delivery drops a legacy row as well, so real-time rules prompt too.
     await t.run(ctx => ctx.db.patch(rule, { enabled: true, digestMode: "realtime" }));
-    expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+    expect(await snapshot()).toHaveProperty("telegramReconnectRequired", true);
+    await t.run(ctx => ctx.db.patch(rule, { digestMode: undefined }));
+    expect(await snapshot()).toHaveProperty("telegramReconnectRequired", true);
     await t.run(ctx => ctx.db.patch(rule, { digestMode: "weekly", channels: ["email"] }));
     expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
     await t.run(ctx => ctx.db.patch(rule, { channels: ["telegram"] }));
@@ -78,6 +81,60 @@ describe("entitlement query", () => {
     expect(await snapshot()).toHaveProperty("telegramReconnectRequired", true);
     await t.mutation(internal.notificationChannels.claimPairingToken, { token, chatId: "67890" });
     expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+  });
+
+  test("prompts a free owner of an enabled legacy email rule until the account email is linked", async () => {
+    const t = convexTest(schema, modules);
+    const userId = "user-email";
+    const owner = t.withIdentity({ subject: userId });
+    const snapshot = () => owner.query(api.entitlements.getEntitlementsForUser, {});
+    const rule = await t.run(async ctx => {
+      await ctx.db.insert("notificationChannels", {
+        userId, channelType: "email", verified: true, email: "owner@example.com", linkedAt: PAST,
+      });
+      return ctx.db.insert("alertRules", {
+        userId, variant: "full", enabled: true, channels: ["email"], digestMode: "realtime",
+        sensitivity: "critical", eventTypes: [], updatedAt: NOW,
+      });
+    });
+    // Email is a free channel, so the free plan is prompted without an entitlement row.
+    const free = await snapshot();
+    expect(free.planKey).toBe("free");
+    expect(free).toHaveProperty("emailReconnectRequired", true);
+    expect(free).not.toHaveProperty("telegramReconnectRequired");
+    await seedEntitlement(t, { userId });
+    expect(await snapshot()).toHaveProperty("emailReconnectRequired", true);
+    expect(await t.withIdentity({ subject: "other" }).query(api.entitlements.getEntitlementsForUser, {}))
+      .not.toHaveProperty("emailReconnectRequired");
+    await t.run(ctx => ctx.db.patch(rule, { enabled: false }));
+    expect(await snapshot()).not.toHaveProperty("emailReconnectRequired");
+    await t.run(ctx => ctx.db.patch(rule, { enabled: true, channels: ["web_push"] }));
+    expect(await snapshot()).not.toHaveProperty("emailReconnectRequired");
+    await t.run(ctx => ctx.db.patch(rule, { channels: ["email"] }));
+    // Reconnecting cannot restore mail the owner opted out of or that the address blocks.
+    const user = await t.run(ctx => ctx.db.insert("users", { userId, firstSeenAt: PAST, lastSeenAt: NOW, alertsEmailOptOut: true }));
+    expect(await snapshot()).not.toHaveProperty("emailReconnectRequired");
+    await t.run(ctx => ctx.db.patch(user, { alertsEmailOptOut: false }));
+    expect(await snapshot()).toHaveProperty("emailReconnectRequired", true);
+    const suppression = await t.run(ctx => ctx.db.insert("emailSuppressions", {
+      normalizedEmail: "owner@example.com", reason: "bounce", suppressedAt: NOW,
+    }));
+    expect(await snapshot()).not.toHaveProperty("emailReconnectRequired");
+    await t.run(ctx => ctx.db.patch(suppression, { reason: "unsubscribe" }));
+    expect(await snapshot()).toHaveProperty("emailReconnectRequired", true);
+    // Reconnecting links the account email, so only a block on that address hides the prompt.
+    await t.run(async ctx => {
+      await ctx.db.patch(suppression, { reason: "bounce" });
+      await ctx.db.patch(user, { email: "New@example.com" });
+    });
+    expect(await snapshot()).toHaveProperty("emailReconnectRequired", true);
+    await t.run(ctx => ctx.db.patch(suppression, { normalizedEmail: "new@example.com" }));
+    expect(await snapshot()).not.toHaveProperty("emailReconnectRequired");
+    await t.run(ctx => ctx.db.delete(suppression));
+    await t.mutation(internal.notificationChannels.setChannelForUser, {
+      userId, channelType: "email", email: "owner@example.com", verifiedAccountEmail: "owner@example.com",
+    });
+    expect(await snapshot()).not.toHaveProperty("emailReconnectRequired");
   });
 
   test("public query returns free-tier defaults when unauthenticated", async () => {

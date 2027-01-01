@@ -1,11 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Check, ShieldCheck, ArrowRight, Loader2 } from 'lucide-react';
-import { startCheckout, subscribeCheckoutPhase, type CheckoutPhase } from '../services/checkout';
+import { useState, useEffect } from 'react';
+import { Check, ShieldCheck, ArrowRight, Loader2, Link2 } from 'lucide-react';
+import { planReviewPath } from '../../../shared/plan-review';
+import { subscribeCheckoutPhase, type CheckoutPhase } from '../services/checkout';
 import { createTimeoutSignal } from '../services/timeout-signal';
 import { CheckoutConsent } from './CheckoutConsent';
+import { PricingAssistant } from './PricingAssistant';
+import type { PricingTier } from './pricing-answers';
 import { t, tArray, currentLanguageBase } from '../i18n';
-import type { CheckoutAttribution } from '../../../shared/checkout-attribution';
-import type { DesktopCheckoutHandoff } from '../../../shared/desktop-checkout-handoff';
 import { activePromo, formatPromoEnd, type PromoCampaign } from '../../../shared/promo-campaign';
 
 // Static fallback from build-time generation (used while fetching live prices)
@@ -15,9 +16,7 @@ import { parseCheckoutIntentFromSearch } from '../services/checkout-intent-url';
 import { promoPricingForTier, type PromoPricing } from './pricing-promo';
 import { currentVisitorLocale, isMainlandChinaVisitor, weChatPassProductId } from './pricing-wechat-pass';
 
-interface Tier {
-  name: string;
-  localeKey?: string;
+interface Tier extends PricingTier {
   description: string;
   features: string[];
   /** License/commercial-use callouts, rendered green + distinct from features. */
@@ -25,12 +24,8 @@ interface Tier {
   highlighted?: boolean;
   price?: number | null;
   period?: string;
-  monthlyPrice?: number;
-  annualPrice?: number | null;
   cta?: string;
   href?: string;
-  monthlyProductId?: string;
-  annualProductId?: string;
 }
 
 import {
@@ -39,8 +34,8 @@ import {
   resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
 
-function usePricingData(): Tier[] {
-  const [tiers, setTiers] = useState<Tier[]>(fallbackTiers as Tier[]);
+export function usePricingData(): Tier[] | null {
+  const [tiers, setTiers] = useState<Tier[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,14 +48,15 @@ function usePricingData(): Tier[] {
           fallbackUrl,
           (url) => fetch(url, { signal: createTimeoutSignal(5000) }),
         );
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && data?.tiers?.length) {
-          setTiers(data.tiers as Tier[]);
+        const data = res.ok ? await res.json() : null;
+        if (Array.isArray(data?.tiers)) {
+          if (!cancelled) setTiers(data.tiers);
+          return;
         }
       } catch {
-        /* keep fallback */
+        /* Use the published list prices when the live catalog is unreachable. */
       }
+      if (!cancelled) setTiers(fallbackTiers);
     };
     void loadCatalog();
     return () => { cancelled = true; };
@@ -73,7 +69,7 @@ function usePricingData(): Tier[] {
  * The running promotion, set only after mount so it never reaches prerendered
  * HTML or structured data, and cleared at its end instant on a page left open.
  */
-function useActivePromo(): PromoCampaign | null {
+export function useActivePromo(): PromoCampaign | null {
   const [promo, setPromo] = useState<PromoCampaign | null>(null);
   useEffect(() => {
     const running = activePromo(Date.now());
@@ -150,7 +146,7 @@ const BAND_TIER_KEY = 'enterprise';
  * value when the locale hasn't translated this tier yet. Generated tiers
  * carry a stable localeKey so display-name changes do not affect lookup.
  */
-function localizeTier(tier: Tier): {
+export function localizeTier(tier: Tier): {
   description: string;
   features: string[];
   highlightFeatures?: string[];
@@ -173,7 +169,7 @@ function localizeTier(tier: Tier): {
   return { description, features, highlightFeatures, cta };
 }
 
-function formatPrice(tier: Tier, billing: 'monthly' | 'annual'): { amount: string; suffix: string } {
+export function formatPrice(tier: Tier, billing: 'monthly' | 'annual'): { amount: string; suffix: string } {
   // Free tier
   if (tier.price === 0) {
     return { amount: "$0", suffix: t('pricing.suffixForever') };
@@ -193,7 +189,13 @@ function formatPrice(tier: Tier, billing: 'monthly' | 'annual'): { amount: strin
   return { amount: `$${tier.monthlyPrice}`, suffix: t('pricing.suffixPerMonth') };
 }
 
-function ProPriceEstimate({ productId, billing }: { productId: string; billing: 'monthly' | 'annual' }) {
+export function checkoutPriceLabel(price: ReturnType<typeof formatPrice>, period: 'monthly' | 'annual', promo: PromoPricing | null) {
+  return promo && period === 'annual'
+    ? `${promo.promoLabel} ${t('pricing.promo.suffixFirstYear')}. ${t('pricing.promo.annualNoteShortYearlyOnly', { listPrice: promo.listLabel })}`
+    : `${price.amount}${price.suffix}`;
+}
+
+export function ProPriceEstimate({ productId, billing }: { productId: string; billing: 'monthly' | 'annual' }) {
   const [estimate, setEstimate] = useState<{ productId: string; billing: string; country: string; total: string; tax: string }>();
   useEffect(() => {
     let cancelled = false;
@@ -317,12 +319,44 @@ const PRIMARY_CTA_CLASS = 'border border-wm-green bg-wm-green text-wm-bg hover:b
 // look like they had no way to buy (a customer asked how to get API Starter).
 const SECONDARY_CTA_CLASS = 'border border-wm-green text-wm-green bg-wm-green/10 hover:bg-wm-green/20';
 
+function PlanLink({ path, name }: { path: string; name: string }) {
+  const [result, setResult] = useState<'copied' | 'manual'>();
+  useEffect(() => {
+    if (result !== 'copied') return;
+    const timer = setTimeout(() => setResult(undefined), 2500);
+    return () => clearTimeout(timer);
+  }, [result]);
+
+  const label = t('pricing.copyPlanLink');
+  return (
+    <div className="text-center text-xs text-wm-muted">
+      <a href={path} aria-label={`${label} · ${name}`} className="inline-flex items-center gap-1 min-h-8 hover:text-wm-green" onClick={async (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        try {
+          await navigator.clipboard.writeText(event.currentTarget.href);
+          setResult('copied');
+        } catch {
+          setResult('manual');
+        }
+      }}>
+        <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+        <span role="status">{result === 'copied' ? t('pricing.linkCopied') : label}</span>
+      </a>
+      {result === 'manual' && (
+        <input readOnly autoFocus aria-label={label} className="block w-full bg-wm-bg p-2"
+          value={new URL(path, window.location.origin).href} onFocus={event => event.currentTarget.select()} />
+      )}
+    </div>
+  );
+}
+
 /**
- * The tier CTA — rendered identically by the card columns and the Enterprise
- * band, so the checkout spinner/disabled semantics and the external-link rel
- * policy can never drift between the two surfaces.
+ * The tier CTA — rendered identically by the card columns, the Enterprise
+ * band and the review page, so the checkout spinner/disabled semantics and the
+ * external-link rel policy can never drift between them.
  */
-function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }: {
+export function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }: {
   cta: CtaProps;
   highlighted: boolean;
   loadingProductId: string | null;
@@ -415,16 +449,34 @@ function WeChatPassCta({ productId, loadingProductId, rateLimited, onCheckout }:
   );
 }
 
-export function PricingSection({
-  refCode,
-  attributionSource,
-  checkoutAttribution,
-  desktopHandoff,
-}: {
-  refCode?: string;
-  attributionSource?: string;
-  checkoutAttribution?: CheckoutAttribution;
-  desktopHandoff?: DesktopCheckoutHandoff;
+function readPlanReview() {
+  const query = new URLSearchParams(window.location.search);
+  const [period, extra] = query.getAll('billing');
+  if (extra !== undefined || query.has('wm_reactivate_plan')) return;
+  if (period !== 'monthly' && period !== 'annual') return;
+  const tier = fallbackTiers.find(item => window.location.hash === `#plan-${item.localeKey}`);
+  if (tier && (period === 'annual' ? tier.annualProductId : tier.monthlyProductId)) {
+    return { key: tier.localeKey, period } as const;
+  }
+}
+
+export function useCheckoutStatus() {
+  // Loading state is driven by the service's checkout phase. Only the
+  // auth loading and `creating_checkout` phases disable the clicked CTA.
+  // During the Clerk modal window, phase stays idle —
+  // the modal backdrop is the user's feedback, so locking the pricing
+  // section underneath adds no value and creates recovery problems
+  // (watchdogs, DOM polling) that we don't need.
+  const [phase, setPhase] = useState<CheckoutPhase>({ kind: 'idle' });
+  const loadingProductId = phase.kind === 'loading_auth' || phase.kind === 'creating_checkout'
+    ? phase.productId : null;
+  const rateLimited = phase.kind === 'rate_limited';
+  useEffect(() => subscribeCheckoutPhase(setPhase), []);
+  return { loadingProductId, rateLimited };
+}
+
+export function PricingSection({ onCheckout }: {
+  onCheckout: (productId: string, review?: string) => void;
 }) {
   // Capture the product before App consumes the one-use sign-in URL.
   const [resumeProduct] = useState(() => {
@@ -436,22 +488,26 @@ export function PricingSection({
     const query = new URLSearchParams(window.location.search);
     return query.has('discount') || query.has('wm_checkout_discount');
   });
-  const [selectedBilling, setBilling] = useState<'monthly' | 'annual'>();
+  const [reviewPlan, setReviewPlan] = useState(() => resumeProduct ? undefined : readPlanReview());
+  const [selectedBilling, setBilling] = useState<'monthly' | 'annual'>(reviewPlan?.period);
+  useEffect(() => {
+    // A second plan link with the same query only changes the fragment.
+    // Ordinary anchors clear the highlight without changing the billing toggle.
+    const syncReview = () => {
+      const next = readPlanReview();
+      setReviewPlan(next);
+      if (next) setBilling(next.period);
+    };
+    window.addEventListener('hashchange', syncReview);
+    return () => window.removeEventListener('hashchange', syncReview);
+  }, []);
   const [defaultBilling, setDefaultBilling] = useState<'monthly' | 'annual'>(() => {
     const planKey = new URLSearchParams(window.location.search).get('wm_reactivate_plan');
     return planKey?.endsWith('_annual') ? 'annual' : 'monthly';
   });
-  // Loading state is driven by the service's checkout phase. Only the
-  // auth loading and `creating_checkout` phases disable the clicked CTA.
-  // During the Clerk modal window, phase stays idle —
-  // the modal backdrop is the user's feedback, so locking the pricing
-  // section underneath adds no value and creates recovery problems
-  // (watchdogs, DOM polling) that we don't need.
-  const [phase, setPhase] = useState<CheckoutPhase>({ kind: 'idle' });
-  const loadingProductId = phase.kind === 'loading_auth' || phase.kind === 'creating_checkout'
-    ? phase.productId : null;
-  const rateLimited = phase.kind === 'rate_limited';
-  const TIERS = usePricingData();
+  const { loadingProductId, rateLimited } = useCheckoutStatus();
+  const catalog = usePricingData();
+  const TIERS = catalog?.length ? catalog : fallbackTiers;
   const billing = selectedBilling ?? resumedBillingMode(TIERS, resumeProduct) ?? defaultBilling;
   const promo = useActivePromo();
   // The offer is yearly only, so a monthly default would hide it. A
@@ -473,25 +529,14 @@ export function PricingSection({
   const gridTiers = TIERS.filter(tier => tierKey(tier) !== BAND_TIER_KEY);
   const bandTier = TIERS.find(tier => tierKey(tier) === BAND_TIER_KEY);
 
-  useEffect(() => subscribeCheckoutPhase(setPhase), []);
   // Decided after mount: the page is prerendered, and the visitor's time zone
   // and languages exist only in the browser.
   const [showWeChatPass, setShowWeChatPass] = useState(false);
   useEffect(() => setShowWeChatPass(isMainlandChinaVisitor(currentVisitorLocale())), []);
 
-  // checkoutInFlight in the service guards concurrent doCheckout runs.
-  // The handler is fire-and-forget — no local loading state to manage.
-  const handleCheckout = useCallback((productId: string) => {
-    void startCheckout(productId, {
-      referralCode: refCode,
-      attributionSource,
-      checkoutAttribution,
-      desktopHandoff,
-    });
-  }, [refCode, attributionSource, checkoutAttribution, desktopHandoff]);
-
   return (
     <section id="pricing" className="pt-20 pb-24 px-4 sm:px-6 border-t border-wm-border bg-wm-bg">
+      <PricingAssistant tiers={TIERS} />
       <div className="max-w-7xl mx-auto">
         {/* Header. The promotion strip (md and up) sits under it with a
             tighter gap, so the checkout buttons stay in a 1440x900 first
@@ -598,12 +643,15 @@ export function PricingSection({
             const localizedTier: Tier = { ...tier, cta: localized.cta };
             const cta = getCtaProps(localizedTier, billing);
             const tierPromo = promoPricingForTier(tier, promo);
+            const period = cta.type === 'checkout' && cta.billedMonthlyOnly ? 'monthly' : billing;
+            const reviewPrice = checkoutPriceLabel(price, period, tierPromo);
 
             return (
               <div
                 key={tier.name}
                 id={`plan-${tierKey(tier)}`}
-                className={`relative scroll-mt-20 overflow-hidden bg-wm-card rounded-xl p-6 row-span-3 grid grid-cols-1 grid-rows-subgrid gap-y-6 ${
+                aria-current={reviewPlan?.key === tierKey(tier) ? 'true' : undefined}
+                className={`relative scroll-mt-20 overflow-hidden bg-wm-card rounded-xl p-6 row-span-3 grid grid-cols-1 grid-rows-subgrid gap-y-6 aria-[current=true]:ring-2 aria-[current=true]:ring-wm-green ${
                   tier.highlighted
                     ? 'border border-wm-green/40 order-first md:order-none'
                     : 'border border-wm-border'
@@ -729,7 +777,7 @@ export function PricingSection({
                     highlighted={!!tier.highlighted}
                     loadingProductId={loadingProductId}
                     rateLimited={rateLimited}
-                    onCheckout={handleCheckout}
+                    onCheckout={productId => onCheckout(productId, `${tier.name} · ${reviewPrice} USD`)}
                   />
                   {showWeChatPass && cta.type === 'checkout' && (() => {
                     const passProductId = weChatPassProductId(tierKey(tier));
@@ -738,7 +786,7 @@ export function PricingSection({
                         productId={passProductId}
                         loadingProductId={loadingProductId}
                         rateLimited={rateLimited}
-                        onCheckout={handleCheckout}
+                        onCheckout={onCheckout}
                       />
                     ) : null;
                   })()}
@@ -746,6 +794,11 @@ export function PricingSection({
 
                 {/* Features */}
                 <ul className="space-y-2.5">
+                  {cta.type === 'checkout' && (
+                    <li key={period} className="-mt-4">
+                      <PlanLink path={planReviewPath(tierKey(tier), period)} name={tier.name} />
+                    </li>
+                  )}
                   {localized.features.map((feature, fi) => (
                     <li key={fi} className="flex items-start gap-2.5 text-sm leading-snug">
                       <Check className={`w-4 h-4 shrink-0 mt-0.5 ${
@@ -814,7 +867,7 @@ export function PricingSection({
                   highlighted={!!bandTier.highlighted}
                   loadingProductId={loadingProductId}
                   rateLimited={rateLimited}
-                  onCheckout={handleCheckout}
+                  onCheckout={onCheckout}
                 />
               </div>
             </div>

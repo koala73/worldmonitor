@@ -26,12 +26,13 @@
     "sax": "^1.6.0",
     "telegram": "^2.22.2",
     "tsx": "^4.21.0",
-    "undici": "^8.12.3",
+    "undici": "^8.14.1",
     "web-push": "^3.6.7",
-    "ws": "^8.23.1",
+    "ws": "^8.23.4",
     "yaml": "^2.8.3"
   },
   "overrides": {
+    "domutils": "4.1.0",
     "deepmerge": "$deepmerge",
     "fast-xml-parser": "$fast-xml-parser",
     "uuid@8": "11.1.1",

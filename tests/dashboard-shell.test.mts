@@ -59,7 +59,7 @@ afterEach(() => {
 
 const injected = (html: string) => html.match(/<script nonce="wm-static-bootstrap" data-wm-shell-brief>[\s\S]*?<\/script>/g) ?? [];
 const rawBriefData = (script: string) => script.slice(script.lastIndexOf('})({') + 3, script.lastIndexOf(')</script>'));
-const briefData = (script: string): { text: string; at: number } => JSON.parse(rawBriefData(script));
+const briefData = (script: string): { text: string; at: number; title: string } => JSON.parse(rawBriefData(script));
 const sMaxAge = (response: Response) => Number(response.headers.get('vercel-cdn-cache-control')?.match(/s-maxage=(\d+)/)?.[1]);
 
 describe('GET /api/dashboard-shell', () => {
@@ -74,6 +74,7 @@ describe('GET /api/dashboard-shell', () => {
     const [script, ...others] = injected(html);
     assert.equal(others.length, 0);
     assert.equal(briefData(script!).text, 'Ceasefire holds in the north.');
+    assert.equal(briefData(script!).title, 'AI Insights');
     // Nothing else on the page changes.
     assert.equal(html.replace(script!, SHELL_BRIEF_MARKER), INDEX_HTML);
     assert.deepEqual(calls.sort(), [`${REDIS_URL}/get/news%3Ainsights%3Av1`, 'https://www.worldmonitor.app/dashboard.html']);
@@ -100,6 +101,41 @@ describe('GET /api/dashboard-shell', () => {
     stubUpstreams();
     const response = await handler(new Request(SHELL_URL));
     assert.equal(response.headers.get('cdn-cache-control'), DASHBOARD_EDGE_CACHE_CONTROL);
+  });
+
+  for (const [variant, title] of [
+    ['tech', 'AI Insights'],
+    ['finance', 'AI Market Insights'],
+    ['commodity', 'AI Commodity Insights'],
+    ['energy', 'AI Energy Insights'],
+  ] as const) {
+    it(`serves the ${variant} page with its panel title`, async () => {
+      const calls = stubUpstreams();
+      const response = await handler(new Request(`https://${variant}.worldmonitor.app/api/dashboard-shell`));
+      const html = await response.text();
+
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('x-wm-shell-brief'), 'included');
+      const [script, ...others] = injected(html);
+      assert.equal(others.length, 0);
+      assert.equal(briefData(script!).text, 'Ceasefire holds in the north.');
+      assert.equal(briefData(script!).title, title);
+      assert.equal(html.replace(script!, SHELL_BRIEF_MARKER), INDEX_HTML);
+      assert.deepEqual(calls.sort(), [
+        `${REDIS_URL}/get/news%3Ainsights%3Av1`,
+        `https://${variant}.worldmonitor.app/dashboard-${variant}.html`,
+      ].sort());
+    });
+  }
+
+  it('leaves the happy page unchanged without reading Redis', async () => {
+    const calls = stubUpstreams();
+    const response = await handler(new Request('https://happy.worldmonitor.app/api/dashboard-shell'));
+
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), INDEX_HTML);
+    assert.equal(response.headers.get('x-wm-shell-brief'), 'none');
+    assert.deepEqual(calls, ['https://happy.worldmonitor.app/dashboard-happy.html']);
   });
 
   it('keeps brief text that looks like markup or a replacement pattern inside the script', async () => {
@@ -199,6 +235,15 @@ describe('GET /api/dashboard-shell', () => {
     assert.equal(response.headers.get('location'), `/dashboard.html${search}`);
   });
 
+  it('falls back to the variant static page with the map state', async () => {
+    const search = '?lat=20&lon=10';
+    const rewritten = middleware(new Request(`https://finance.worldmonitor.app/dashboard${search}`, { headers: { 'user-agent': BROWSER_UA } })) as Response;
+    const forwarded = rewritten.headers.get('x-middleware-request-x-wm-dashboard-search');
+    stubUpstreams({ page: () => new Response('missing', { status: 404 }) });
+    const response = await handler(new Request('https://finance.worldmonitor.app/api/dashboard-shell', { headers: { 'x-wm-dashboard-search': forwarded! } }));
+    assert.equal(response.headers.get('location'), `/dashboard-finance.html${search}`);
+  });
+
   it('ignores a forwarded value that is not a query', async () => {
     stubUpstreams({ page: () => new Response('missing', { status: 404 }) });
     const response = await handler(new Request(SHELL_URL, { headers: { 'x-wm-dashboard-search': '.evil.test/' } }));
@@ -238,10 +283,16 @@ describe('www /dashboard routing', () => {
     assert.match(response!.headers.get('set-cookie') ?? '', /^wm-acq=/);
   });
 
-  it('leaves variant hosts and the other dashboard routes on their static pages', async () => {
+  it('sends the covered variant hosts to the shell and leaves happy on its static page', async () => {
+    for (const host of ['tech', 'finance', 'commodity', 'energy']) {
+      assert.equal(
+        rewriteOf(await visit(`https://${host}.worldmonitor.app/dashboard`)),
+        `https://${host}.worldmonitor.app/api/dashboard-shell`,
+        host,
+      );
+    }
     for (const url of [
-      'https://tech.worldmonitor.app/dashboard',
-      'https://finance.worldmonitor.app/dashboard',
+      'https://happy.worldmonitor.app/dashboard',
       'https://worldmonitor-abc.vercel.app/dashboard',
       'https://www.worldmonitor.app/stocks',
       'https://www.worldmonitor.app/story',
@@ -275,5 +326,10 @@ describe('the marker the brief replaces', () => {
       return t.skip('needs a build');
     }
     assert.equal(readFileSync(built, 'utf8').split(SHELL_BRIEF_MARKER).length, 2);
+    for (const variant of ['tech', 'finance', 'commodity', 'happy', 'energy']) {
+      const page = new URL(`dist/dashboard-${variant}.html`, ROOT);
+      if (!existsSync(page)) continue;
+      assert.equal(readFileSync(page, 'utf8').split(SHELL_BRIEF_MARKER).length, 2, variant);
+    }
   });
 });

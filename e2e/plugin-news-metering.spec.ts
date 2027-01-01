@@ -1048,7 +1048,16 @@ for (const mobile of [false, true]) {
         await holdGlobeMovementUntilInput(page, gesture === 'wheel' ? 'wheel' : 'pointerdown');
         const pending = action('apply_news_view', { renderer: 'globe', source: 'Unapplied publisher', map_latitude: -20, map_longitude: 50, map_zoom: 8, map_layers: [] });
         await expect.poll(() => frame.locator('body').evaluate(() => Boolean((window as unknown as { __newsCamera?: { viewportTarget?: object } }).__newsCamera?.viewportTarget))).toBe(true);
-        const bounds = await frame.locator('#mapContainer canvas').first().boundingBox();
+        // focus_news_article smooth-scrolls the article row into view, which can scroll the host page and the view document.
+        // Measure the canvas only after its on-screen position settles, or the gesture lands on the news panels.
+        const canvas = frame.locator('#mapContainer canvas').first();
+        await expect.poll(async () => {
+          const first = await canvas.boundingBox();
+          if (!first) return false;
+          await page.waitForTimeout(150);
+          return JSON.stringify(first) === JSON.stringify(await canvas.boundingBox());
+        }).toBe(true);
+        const bounds = await canvas.boundingBox();
         expect(bounds).not.toBeNull();
         await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
         if (gesture === 'wheel') await page.mouse.wheel(0, -400);
@@ -1915,7 +1924,9 @@ test('host resize preserves a newer category refusal after a superseded human ob
       finally { finish(); }
     };
   });
-  await frame.locator('[data-action="zoom-in"]').click();
+  // focus_news_article smooth-scrolls the selected row to the centre, which can move the
+  // zoom control between a mouse click's down and up. Enter activates it once, wherever it is.
+  await frame.locator('[data-action="zoom-in"]').press('Enter');
   await expect.poll(() => frame.locator('body').evaluate(() => Boolean((window as unknown as RendererProbeWindow & { __observerEntered?: boolean }).__observerEntered))).toBe(true);
   const refusal = await newsAction(page, 'apply_news_view', { category: 'missing', source: 'Unapplied publisher' });
   const expected = { applied: false, reason: 'unknown_category', requestedCategory: 'missing', latestInteraction: selected };

@@ -887,6 +887,103 @@ describe('translate prompt and parser', () => {
     });
 
     // Each of these passed only because of a rule this block added.
+    // Source texts of the stories production still kept in English on 28 and 29 December.
+    const ANNIVERSARY = 'Afghanistan observed the forty-seventh anniversary of the Soviet military intervention.';
+    const MARKS_47 = 'Afghanistan marks 47 years since soviet invasion';
+    const YEMEN = 'An airstrike on a crowded market in Yemen resulted in twelve fatalities.';
+    const LIGUE = "Toulouse FC's pursuit of Montassar Talbi risks destabilizing Ligue 1's competitive balance.";
+    const SLOVIANSK = 'Russian airstrike on Sloviansk kills one, injures five';
+    const CEASEFIRE = 'Urgent: New year ceasefire between Russia, Ukraine will begin on Dec. 31 at 12:01 a.m.: Trump';
+    const POSTWAR = "The conflict's trajectory tests NATO cohesion and the post-1945 international order.";
+
+    it('reads an Arabic compound ordinal and the feminine twelve as one number', () => {
+      accept([
+        [ANNIVERSARY, 'شهدت أفغانستان الذكرى السابعة والأربعين للتدخل العسكري السوفيتي.', 'ar'],
+        [ANNIVERSARY, 'شهدت أفغانستان الذكرى السابعة والاربعين للتدخل العسكري السوفيتي.', 'ar'],
+        [MARKS_47, 'أفغانستان تحيي الذكرى السابعة والأربعين للغزو السوفيتي', 'ar'],
+        ['The 47th anniversary of the invasion', 'الذكرى السابعة والأربعون للغزو', 'ar'],
+        ['The twenty-first century began with two wars', 'بدأ القرن الحادي والعشرون بحربين', 'ar'],
+        [YEMEN, 'أسفرت غارة جوية على سوق مكتظ في اليمن عن وقوع اثنتي عشرة وفاة.', 'ar'],
+        [YEMEN, 'أسفرت غارة جوية على سوق مزدحمة في اليمن عن سقوط اثني عشر قتيلاً.', 'ar'],
+        // "Ethnic" is spelled like the "two" of twelve.
+        ['Ethnic violence kills three people', 'مقتل ثلاثة أشخاص في العنف الإثني', 'ar'],
+        ['Report on ethnic cleansing names three officials', 'تقرير عن تطهير إثني يذكر ثلاثة مسؤولين', 'ar'],
+        ['47 years have passed since the Soviet invasion', 'الذكرى السابعة والأربعون للغزو السوفيتي', 'ar'],
+        ['Afghanistan, 47 years on, marks the Soviet invasion', 'أفغانستان تحيي الذكرى السابعة والأربعين للغزو السوفيتي', 'ar'],
+      ]);
+      reject([
+        [ANNIVERSARY, 'شهدت أفغانستان الذكرى السابعة والستين للتدخل العسكري السوفيتي.', 'ar'],
+        [ANNIVERSARY, 'شهدت أفغانستان الذكرى السادسة والأربعين للتدخل العسكري السوفيتي.', 'ar'],
+        [ANNIVERSARY, 'شهدت أفغانستان الذكرى الأربعين للتدخل العسكري السوفيتي.', 'ar'],
+        [ANNIVERSARY, 'شهدت أفغانستان الذكرى السابعة عشرة للتدخل العسكري السوفيتي.', 'ar'],
+        [MARKS_47, 'أفغانستان تحيي الذكرى السابعة والستين للغزو السوفيتي', 'ar'],
+        [MARKS_47, 'أفغانستان تحيي ذكرى الغزو السوفيتي', 'ar'],
+        ['Blast kills 47 at the market', 'انفجار في السوق في الذكرى السابعة والأربعين', 'ar'],
+        // A rank is not a count, nor an age.
+        ['Twelve people were wounded in the attack', 'إصابة الشخص الثاني عشر في الهجوم', 'ar'],
+        ['Blast kills 47-year-old man at the market', 'انفجار في السوق في الذكرى السابعة والأربعين يقتل رجلاً', 'ar'],
+        ['Blast kills forty-seven at the market', 'انفجار في السوق في الذكرى السابعة والأربعين', 'ar'],
+        ['He was sentenced to 47 years in prison', 'حكم عليه في الذكرى السابعة والأربعين', 'ar'],
+        ['He spent 47 years on death row in Kabul', 'قضى الذكرى السابعة والأربعين في انتظار الإعدام في كابول', 'ar'],
+        ['Blast kills man, 47 years old, at the market', 'انفجار في السوق في الذكرى السابعة والأربعين يقتل رجلاً', 'ar'],
+        [YEMEN, 'أسفرت غارة جوية على سوق مكتظ في اليمن عن وقوع عشر وفيات.', 'ar'],
+        [YEMEN, 'أسفرت غارة جوية على سوق مكتظ في اليمن عن وقوع ثلاث عشرة وفاة.', 'ar'],
+      ]);
+    });
+
+    it('reads a name or period that carries the number of the source', () => {
+      accept([
+        [LIGUE, 'سعي نادي تولوز لضم منتصر طالبي يهدد بزعزعة التوازن التنافسي في الدوري الفرنسي.', 'ar'],
+        [LIGUE, 'سعي نادي تولوز لضم منتصر طالبي يهدد بزعزعة التوازن التنافسي للدوري الفرنسي.', 'ar'],
+        ['Stand collapse at Ligue 1 match kills 1', 'انهيار مدرج في مباراة بالدوري الفرنسي يودي بحياة 1', 'ar'],
+        [POSTWAR, 'Der Verlauf des Konflikts stellt die internationale Nachkriegsordnung seit 1945 auf die Probe.', 'de'],
+        ['The post-1945 order faced 1945 protests', 'Die Nachkriegsordnung stand vor 1945 Protesten', 'de'],
+        // The name does not take the place of a "one" or a digit beside it.
+        ['Ligue 1 match leaves one person dead', 'مقتل شخص واحد في مباراة بالدوري الفرنسي', 'ar'],
+        ['Ligue 1 stadium collapse kills one person, officials said on Monday.', 'انهيار ملعب في الدوري الفرنسي يقتل واحدا، قال مسؤولون يوم الاثنين.', 'ar'],
+        ['Ligue 1 match drew 1,000 fans on Saturday', 'مباراة الدوري الفرنسي جذبت 1,000 مشجع يوم السبت', 'ar'],
+        ['Ligue 1: 2 players injured', 'أصيب في الدوري الفرنسي 2 من اللاعبين', 'ar'],
+        [LIGUE, 'سعي نادي تولوز لضم منتصر طالبي يهدد بزعزعة التوازن التنافسي في الدوري الفرنسي (1).', 'ar'],
+        [POSTWAR, 'Der Verlauf des Konflikts stellt den Zusammenhalt der NATO sowie die internationale Nachkriegsordnung auf die Probe.', 'de'],
+      ]);
+      reject([
+        [LIGUE.replace('Ligue 1', 'Ligue 2'), 'سعي نادي تولوز لضم منتصر طالبي يهدد بزعزعة التوازن التنافسي في الدوري الفرنسي.', 'ar'],
+        ['Stand collapse at Ligue 1 match kills 1', 'انهيار مدرج في مباراة الدوري الفرنسي، والدوري الفرنسي يعلن الحداد', 'ar'],
+        ['Stand collapse at Ligue 1 match kills 1', 'انهيار مدرج في مباراة Ligue 1، الدوري الفرنسي', 'ar'],
+        ['Stadium blast in France kills 1', 'انفجار في ملعب ضمن الدوري الفرنسي', 'ar'],
+        ['The post-1945 order faced 1945 protests', 'Die Nachkriegsordnung und die Nachkriegszeit stehen unter Druck', 'de'],
+        [POSTWAR.replace('1945', '1918'), 'Der Verlauf des Konflikts stellt den Zusammenhalt der NATO sowie die internationale Nachkriegsordnung auf die Probe.', 'de'],
+      ]);
+    });
+
+    it('reads "kills one, injures five" as two counts', () => {
+      accept([
+        [SLOVIANSK, 'Russischer Luftangriff auf Slowjansk tötet eine Person, fünf Verletzte', 'de'],
+        [SLOVIANSK, 'Russischer Luftangriff auf Slowjansk fordert ein Todesopfer und fünf Verletzte', 'de'],
+        [SLOVIANSK, 'Russischer Luftangriff auf Slowjansk tötet eine Person, 5 Verletzte', 'de'],
+        // "Wounds" is also a noun.
+        ['The victim suffered 3 wounds', 'La victime est morte de 3 blessures', 'fr'],
+        ['Strikes in Kyiv killed one person and injured six others, including a child.', 'Angriffe in Kiew forderten ein Todesopfer und sechs weitere Verletzte, darunter ein Kind.', 'de'],
+      ]);
+      reject([
+        [SLOVIANSK, 'Russischer Luftangriff auf Slowjansk tötet fünf Personen, eine Person verletzt', 'de'],
+        [SLOVIANSK, 'Russischer Luftangriff auf Slowjansk tötet eine Person, sechs Verletzte', 'de'],
+        [SLOVIANSK, 'Russischer Luftangriff auf Slowjansk: 5 Tote', 'de'],
+      ]);
+    });
+
+    it('reads 12:01 a.m. as 00:01', () => {
+      accept([
+        [CEASEFIRE, 'Dringend: Waffenruhe zwischen Russland und der Ukraine beginnt am 31. Dezember um 00:01 Uhr: Trump', 'de'],
+        [CEASEFIRE, 'Urgent : le cessez-le-feu entre la Russie et l’Ukraine débutera le 31 décembre à 0:01, selon Trump', 'fr'],
+      ]);
+      reject([
+        [CEASEFIRE, 'Dringend: Waffenruhe zwischen Russland und der Ukraine beginnt am 31. Dezember um 00:10 Uhr: Trump', 'de'],
+        [CEASEFIRE, 'Dringend: Waffenruhe zwischen Russland und der Ukraine beginnt am 31. Dezember um 01:01 Uhr: Trump', 'de'],
+        [CEASEFIRE.replace('a.m.', 'p.m.'), 'Dringend: Waffenruhe zwischen Russland und der Ukraine beginnt am 31. Dezember um 00:01 Uhr: Trump', 'de'],
+      ]);
+    });
+
     it('refuses a wrong count that another word, link, range or unit would hide', () => {
       const ar = (rows) => reject(rows.map(([source, out]) => [source, out, 'ar']));
       const de = (rows) => reject(rows.map(([source, out]) => [source, out, 'de']));

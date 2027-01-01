@@ -378,7 +378,7 @@
       "unavailable": "Kumbukumbu la habari za mitaala zilizopita haipatikani kwa sasa.",
       "retry": "Jaribu tena",
       "empty": "Hakuna matukio ya habari za mitaala yaliyohifadhiwa yanayolingana na nchi hii na kikoa katika dirisha la siku 180.",
-      "partial": "Kغطية ya hifadhidata haijafuzu kabisa kwa utaftaji huu; rekodi inayopatikana inabaki kuonekana.",
+      "partial": "Utafutaji huu unashughulikia sehemu tu ya kumbukumbu; rekodi zinazopatikana bado zinaonekana.",
       "domainFilterLabel": "Chuja habari za mitaala zilizopita kwa kikoa",
       "domains": {
         "all": "Zote",
@@ -4858,7 +4858,7 @@
   },
   "telegramReconnect": {
     "label": "Arifa za Telegram",
-    "message": "Utumaji wa mihtasari kwenye Telegram umesitishwa kwa muda. Thibitisha gumzo lako kwenye mipangilio ya arifa.",
+    "message": "Arifa za Telegram zimesimamishwa. Thibitisha mazungumzo yako katika mipangilio ya arifa.",
     "action": "Unganisha Telegram tena"
   },
   "connectivity": {
@@ -4939,8 +4939,8 @@
     "features": {
       "orefSirens1": "Arifa za wakati halisi za kombora na roketi za Israeli",
       "orefSirens2": "Ramani ya eneo la king'ora na uainishaji wa vitisho",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Akaunti teule za habari kwenye X",
+      "xIntel2": "Machapisho mapya na viungo vya kudumu kupitia API",
       "ukraineSirens1": "Onyo za shambulio la hewa za kila oblast za Ukraine wakati halisi",
       "ukraineSirens2": "Mtiririko wa Kyiv wenye kutambua DST na wanafu wa kuzeeka na juu iliyoganda"
     }
@@ -6311,5 +6311,10 @@
       "loadFailed": "Imeshindwa kupakia",
       "saveFailed": "Haiwezi kufanya hivyo. Jaribu tena."
     }
+  },
+  "emailReconnect": {
+    "label": "Arifa za barua pepe",
+    "message": "Arifa za barua pepe zimesimamishwa. Unganisha barua pepe ya akaunti yako katika mipangilio ya arifa.",
+    "action": "Unganisha tena barua pepe"
   }
 }

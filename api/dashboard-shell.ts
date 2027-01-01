@@ -1,5 +1,6 @@
 /**
- * GET www.worldmonitor.app/dashboard (middleware.ts rewrites it here)
+ * GET www.worldmonitor.app/dashboard and the covered variant hosts' /dashboard
+ * (middleware.ts rewrites them here)
  *
  * Serves the built dashboard page with the current World Brief in its HTML.
  * The brief is the largest text on the first screen. Fetched by the app, it
@@ -12,7 +13,8 @@
  * out unchanged, and the app paints the brief itself.
  */
 import { isAcceptedInsightsSnapshot } from '../shared/insights-snapshot.js';
-import { DASHBOARD_SEARCH_HEADER, SHELL_BRIEF_MARKER, shellBriefScript, shellBriefText } from '../shared/shell-brief';
+import { DASHBOARD_SEARCH_HEADER, SHELL_BRIEF_MARKER, shellBriefPanelTitle, shellBriefScript, shellBriefText } from '../shared/shell-brief';
+import { variantDashboardFileName, variantForHost } from '../shared/site-variants';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from './_sentry-edge.js';
 import { readJsonFromUpstashWithStatus } from './_upstash-json.js';
@@ -49,8 +51,8 @@ const NO_STORE = {
   'Vercel-CDN-Cache-Control': 'no-store',
 };
 
-async function readBuiltPage(request: Request): Promise<string> {
-  const url = new URL(BUILT_PAGE_PATH, request.url);
+async function readBuiltPage(request: Request, pagePath: string): Promise<string> {
+  const url = new URL(pagePath, request.url);
   // Skew Protection: during a release the host can already answer from the
   // other deployment. Ask for this one's page.
   const deploymentId = process.env.VERCEL_SKEW_PROTECTION_ENABLED === '1' ? process.env.VERCEL_DEPLOYMENT_ID : undefined;
@@ -74,13 +76,14 @@ async function readBuiltPage(request: Request): Promise<string> {
   return response.text();
 }
 
-async function readShellBrief(): Promise<string | null> {
+async function readShellBrief(panelTitle: string | null): Promise<string | null> {
+  if (!panelTitle) return null;
   // raw: the seeder writes this key without a deployment prefix.
   const { value } = await readJsonFromUpstashWithStatus(INSIGHTS_KEY, BRIEF_TIMEOUT_MS, true);
   if (!isAcceptedInsightsSnapshot(value)) return null;
   const { worldBrief, generatedAt } = value as { worldBrief?: unknown; generatedAt: string };
   const text = typeof worldBrief === 'string' ? shellBriefText(worldBrief) : '';
-  return text ? shellBriefScript(text, Date.parse(generatedAt)) : null;
+  return text ? shellBriefScript(text, Date.parse(generatedAt), panelTitle) : null;
 }
 
 export default async function handler(
@@ -91,10 +94,13 @@ export default async function handler(
     return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD', ...NO_STORE } });
   }
 
+  const variant = variantForHost(new URL(request.url).hostname) ?? 'full';
+  const pagePath = variant === 'full' ? BUILT_PAGE_PATH : `/${variantDashboardFileName(variant)}`;
+  const panelTitle = shellBriefPanelTitle(variant);
   let page: string;
   let brief: string | null;
   try {
-    [page, brief] = await Promise.all([readBuiltPage(request), readShellBrief()]);
+    [page, brief] = await Promise.all([readBuiltPage(request, pagePath), readShellBrief(panelTitle)]);
   } catch (error) {
     captureSilentError(error, {
       tags: { route: 'api/dashboard-shell', step: 'built-page' },
@@ -102,7 +108,7 @@ export default async function handler(
       ctx,
     });
     const search = request.headers.get(DASHBOARD_SEARCH_HEADER) ?? '';
-    const location = search.startsWith('?') ? BUILT_PAGE_PATH + search : BUILT_PAGE_PATH;
+    const location = search.startsWith('?') ? pagePath + search : pagePath;
     return new Response(null, { status: 302, headers: { Location: location, ...NO_STORE } });
   }
 

@@ -16,7 +16,9 @@ const {
   FRED_RATES_ROLLOUT_DURATION_MS,
   CHINA_COVERAGE_SUMMARY_KEY,
   fredRatesRolloutCommands,
-  parseFredRatesRolloutUntil,
+  parseRolloutUntil,
+  HEALTH_ROLLOUT_DEADLINE_SCRIPT,
+  HEALTH_VERDICT_REFRESH_LOCK_KEY,
 } = __testing__;
 
 const NAME = 'fredRatesSeeder';
@@ -103,30 +105,13 @@ test('retained FRED data becomes STALE_SEED at each unchanged health budget', ()
 
 test('a delayed production deployment claims its own durable deadline', () => {
   assert.deepEqual(
-    fredRatesRolloutCommands(DEPLOYED_AT, 'production'),
-    [
-      ['SET', FRED_RATES_ROLLOUT_DEADLINE_KEY, String(UNTIL), 'NX'],
-      ['GET', FRED_RATES_ROLLOUT_DEADLINE_KEY],
-    ],
+    fredRatesRolloutCommands(DEPLOYED_AT, 'owner', 'production'),
+    [['EVAL', HEALTH_ROLLOUT_DEADLINE_SCRIPT, '2', HEALTH_VERDICT_REFRESH_LOCK_KEY,
+      FRED_RATES_ROLLOUT_DEADLINE_KEY, 'owner', String(UNTIL)]],
   );
-  assert.deepEqual(fredRatesRolloutCommands(DEPLOYED_AT, 'preview'), []);
-  assert.deepEqual(fredRatesRolloutCommands(DEPLOYED_AT, 'development'), []);
-  assert.equal(
-    parseFredRatesRolloutUntil([{ result: 'OK' }, { result: String(UNTIL) }]),
-    UNTIL,
-  );
-});
-
-test('an existing deadline wins on every later production deployment', () => {
-  const laterCandidate = DEPLOYED_AT + 30 * 24 * 60 * 60 * 1_000;
-  const commands = fredRatesRolloutCommands(laterCandidate, 'production');
-  assert.equal(commands[0].at(-1), 'NX', 'the rollout deadline can be claimed only once');
-  assert.ok(!commands[0].includes('EX'), 'the deadline state must not expire and reopen grace');
-  assert.equal(
-    parseFredRatesRolloutUntil([{ result: null }, { result: String(UNTIL) }]),
-    UNTIL,
-    'GET returns the durable first-deployment deadline after SET NX loses',
-  );
+  assert.deepEqual(fredRatesRolloutCommands(DEPLOYED_AT, 'owner', 'preview'), []);
+  assert.deepEqual(fredRatesRolloutCommands(DEPLOYED_AT, 'owner', 'development'), []);
+  assert.equal(parseRolloutUntil({ result: String(UNTIL) }), UNTIL);
 });
 
 test('before first FRED publication, an absent key is rollout-pending inside the deployed window', () => {
@@ -149,17 +134,27 @@ test('an unactivated FRED producer becomes strict at its deployment-relative dea
 });
 
 test('missing or malformed durable rollout state fails closed', () => {
-  assert.equal(parseFredRatesRolloutUntil(), null);
-  assert.equal(parseFredRatesRolloutUntil([{ result: 'OK' }, { result: 'not-a-time' }]), null);
-  assert.equal(parseFredRatesRolloutUntil([{ error: 'SET failed' }, { result: String(UNTIL) }]), null);
+  assert.equal(parseRolloutUntil(), null);
+  for (const result of [null, '', 'not-a-time', '0', '1e13', '8640000000000001', [String(UNTIL)], UNTIL]) {
+    assert.equal(parseRolloutUntil({ result }), null);
+  }
+  assert.equal(parseRolloutUntil({ error: 'lease read failed', result: String(UNTIL) }), null);
   assert.equal(classify({ now: DEPLOYED_AT, rolloutUntil: null }).status, 'EMPTY');
 });
 
 function installHealthPipelineMock(recordCount, {
   metaOverrides = {},
   chinaCoverageSummary,
+  rolloutResults = {},
 } = {}) {
   let sweepCommands;
+  let token;
+  const missingData = new Set(Object.keys(rolloutResults).map(name => STANDALONE_KEYS[name]));
+  const missingMeta = new Set(Object.keys(rolloutResults).map(name => SEED_META[name].key));
+  const inactive = new Set(Object.keys(rolloutResults).map(name => ACTIVATION_MARKERS[name]));
+  const deadlines = new Map(Object.entries(rolloutResults).map(([name, result]) => [
+    name === NAME ? FRED_RATES_ROLLOUT_DEADLINE_KEY : `health:rollout-deadline:${STANDALONE_KEYS[name]}`, result,
+  ]));
   let failureSignature = '';
   let failureLogPushes = 0;
   const educationCountries = Object.fromEntries(
@@ -246,10 +241,17 @@ function installHealthPipelineMock(recordCount, {
   };
   globalThis.fetch = async (_url, init) => {
     const { commands, encodeResults } = decodeHealthPipeline(init.body);
-    const isSweep = commands.some(([op, key]) => op === 'SET' && key === FRED_RATES_ROLLOUT_DEADLINE_KEY);
+    const isSweep = commands.some(([op]) => op === 'STRLEN');
     if (isSweep) sweepCommands = commands;
 
-    const results = commands.map(([op, key, value]) => {
+    const results = commands.map(([op, key, value, , deadlineKey, , candidate]) => {
+      if (op === 'SET' && key === HEALTH_VERDICT_REFRESH_LOCK_KEY) token = value;
+      if (op === 'EVAL' && key === HEALTH_ROLLOUT_DEADLINE_SCRIPT) {
+        return deadlines.get(deadlineKey) ?? { result: candidate };
+      }
+      if (op === 'STRLEN' && missingData.has(key)) return { result: 0 };
+      if (op === 'GET' && missingMeta.has(key)) return { result: null };
+      if (op === 'EXISTS' && inactive.has(key)) return { result: 0 };
       if (op === 'GET' && metaOverrides[key]) {
         return { result: JSON.stringify({ ...healthyMeta(key), ...metaOverrides[key] }) };
       }
@@ -257,7 +259,6 @@ function installHealthPipelineMock(recordCount, {
       if (op === 'LLEN') return { result: 1 };
       if (op === 'EXISTS') return { result: key === ACTIVATION_MARKERS[NAME] ? 0 : 1 };
       if (op === 'HEXISTS') return { result: 1 };
-      if (op === 'GET' && key === FRED_RATES_ROLLOUT_DEADLINE_KEY) return { result: String(UNTIL) };
       if (op === 'GET' && key === SEED_META[NAME].key) {
         return {
           result: recordCount == null
@@ -300,16 +301,17 @@ function installHealthPipelineMock(recordCount, {
   };
   return {
     getSweepCommands: () => sweepCommands,
+    getToken: () => token,
     getFailureLogPushes: () => failureLogPushes,
   };
 }
 
-async function readProductionHealth(recordCount) {
-  const mock = installHealthPipelineMock(recordCount);
+async function readProductionHealth(recordCount, options) {
+  const mock = installHealthPipelineMock(recordCount, options);
   const response = await handleHealth(new Request('https://api.worldmonitor.app/api/health', {
     headers: { 'x-worldmonitor-key': 'fred-health-test-key' },
   }), undefined, { now: DEPLOYED_AT });
-  return { body: await response.json(), getSweepCommands: mock.getSweepCommands };
+  return { body: await response.json(), commands: mock.getSweepCommands(), token: mock.getToken() };
 }
 
 test('production handleHealth parses FRED rollout slots without softening partial coverage', async () => {
@@ -327,13 +329,32 @@ test('production handleHealth parses FRED rollout slots without softening partia
 
   try {
     const absent = await readProductionHealth(null);
-    const absentCommands = absent.getSweepCommands();
-    assert.deepEqual(absentCommands.filter(command => command[1] === FRED_RATES_ROLLOUT_DEADLINE_KEY), [
-      ['SET', FRED_RATES_ROLLOUT_DEADLINE_KEY, String(UNTIL), 'NX'],
-      ['GET', FRED_RATES_ROLLOUT_DEADLINE_KEY],
+    assert.ok(absent.token);
+    const claims = absent.commands.filter(command => command.some(arg => String(arg).startsWith('health:rollout-deadline:')));
+    assert.deepEqual(claims, [
+      ...fredRatesRolloutCommands(DEPLOYED_AT, absent.token, 'production'),
+      ...__testing__.regionalEnergyRolloutCommands(DEPLOYED_AT, absent.token, 'production'),
+    ]);
+    assert.deepEqual(absent.commands.slice(-2), [
+      ['GET', STANDALONE_KEYS.ciiStructuralPrior], ['GET', STANDALONE_KEYS.ciiEconomicStress],
     ]);
     assert.equal(absent.body.checks[NAME].status, 'ROLLOUT_PENDING');
     assert.equal(absent.body.checks[NAME].rolloutPendingUntil, new Date(UNTIL).toISOString());
+
+    const { body: { checks } } = await readProductionHealth(null, { rolloutResults: {
+      fredRatesSeeder: { error: 'lease read failed' },
+      reservoirLevels: { result: String(DEPLOYED_AT + 60_000) },
+      regionalEnergyCammesa: { result: 'malformed' },
+      regionalEnergyEppo: { error: 'deadline read failed' },
+      regionalEnergyAnre: { result: String(DEPLOYED_AT + 120_000) },
+    } });
+    assert.equal(checks.fredRatesSeeder.status, 'EMPTY');
+    assert.equal(checks.reservoirLevels.rolloutPendingUntil, new Date(DEPLOYED_AT + 60_000).toISOString());
+    assert.equal(checks.regionalEnergyCammesa.status, 'EMPTY');
+    assert.equal(checks.regionalEnergyEppo.status, 'EMPTY');
+    assert.equal(checks.regionalEnergyAnre.rolloutPendingUntil, new Date(DEPLOYED_AT + 120_000).toISOString());
+    assert.equal(checks.ciiStructuralPrior.status, 'OK');
+    assert.equal(checks.ciiEconomicStress.status, 'OK');
 
     const partial = await readProductionHealth(18);
     assert.equal(partial.body.checks[NAME].status, 'COVERAGE_PARTIAL');

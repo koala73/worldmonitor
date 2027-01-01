@@ -12,6 +12,7 @@ import {
   composeSynthesizedBriefResult,
   BRIEF_REJECTIONS,
   synthesisRejectionFeedback,
+  briefRepairLogLine,
 } from '../scripts/_insights-brief.mjs';
 
 describe('pickBriefCluster', () => {
@@ -1616,6 +1617,7 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
       const result = compose(`Russia rejected a permanent ceasefire. ${connective} the US sought direct talks with Iran [2].`);
       assert.equal(result.brief.droppedLeadSentences, 1);
       assert.equal(result.brief.lead, 'The US sought direct talks with Iran [2].');
+      assert.equal(result.brief.leadOpener, 'connective-stripped');
     });
   }
 
@@ -1636,6 +1638,7 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     const result = compose('Russia rejected a permanent ceasefire in Ukraine [1]. Analysts expect escalation. Meanwhile, the US sought direct talks with Iran [2].');
     assert.equal(result.brief.droppedLeadSentences, 1);
     assert.equal(result.brief.lead, 'Russia rejected a permanent ceasefire in Ukraine [1]. Meanwhile, the US sought direct talks with Iran [2].');
+    assert.equal(result.brief.leadOpener, null);
   });
 
   it('leaves an intact lead byte-identical, even when it opens on a connective', () => {
@@ -1643,6 +1646,7 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     const result = compose(lead);
     assert.equal(result.brief.droppedLeadSentences, 0);
     assert.equal(result.brief.lead, lead);
+    assert.equal(result.brief.leadOpener, null);
   });
 
   it('keeps a comma-less "Meanwhile" that is the subject, not a connective', () => {
@@ -1658,6 +1662,7 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     );
     assert.equal(result.brief.droppedLeadSentences, 1);
     assert.equal(result.brief.lead, 'Meanwhile expands insurance sales in Canada [2].');
+    assert.equal(result.brief.leadOpener, 'clean');
   });
 
   it('keeps "Meanwhile," when the cited headline names a company Meanwhile', () => {
@@ -1672,6 +1677,7 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     );
     assert.equal(result.brief.droppedLeadSentences, 1);
     assert.equal(result.brief.lead, 'Meanwhile, an insurer, expands insurance sales in Canada [2].');
+    assert.equal(result.brief.leadOpener, 'connective-kept');
   });
 
   it('still strips a connective that a Title Case headline happens to contain', () => {
@@ -1691,6 +1697,20 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     const result = compose('Analysts expect escalation. Meanwhile, [2]. Russia rejected a permanent ceasefire in Ukraine [1].');
     assert.equal(result.brief.droppedLeadSentences, 1);
     assert.doesNotMatch(result.brief.lead, /^\[/);
+  });
+
+  it('names the opener outcome in the repair log line, never the lead text', () => {
+    const stripped = compose('Russia rejected a permanent ceasefire. Meanwhile, the US sought direct talks with Iran [2].');
+    assert.equal(
+      briefRepairLogLine(stripped.brief, 'enforce'),
+      '  [brief_repair ENFORCE] dropped 1 lead sentence(s) (first: lead-uncited, opener: connective-stripped) — published the surviving lead',
+    );
+    const later = compose('Russia rejected a permanent ceasefire in Ukraine [1]. Analysts expect escalation. Meanwhile, the US sought direct talks with Iran [2].');
+    assert.equal(
+      briefRepairLogLine(later.brief, 'enforce'),
+      '  [brief_repair ENFORCE] dropped 1 lead sentence(s) (first: lead-uncited, opener: original) — published the surviving lead',
+    );
+    assert.doesNotMatch(briefRepairLogLine(stripped.brief, 'enforce'), /US|Iran|talks/);
   });
 
   it('does not strip "However" when it opens a clause rather than linking back', () => {

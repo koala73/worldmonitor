@@ -4894,7 +4894,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram 通知",
-    "message": "已暂停发送 Telegram 摘要。请在通知设置中确认聊天。",
+    "message": "Telegram 通知已暂停。请在通知设置中确认你的聊天。",
     "action": "重新连接 Telegram"
   },
   "connectivity": {
@@ -4912,8 +4912,8 @@
     "features": {
       "orefSirens1": "实时以色列导弹和火箭警报",
       "orefSirens2": "警报区域地图及威胁分类",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "精选 X 新闻账号",
+      "xIntel2": "通过 API 获取的最新帖文与固定链接",
       "ukraineSirens1": "实时按州乌克兰防空警报",
       "ukraineSirens2": "支持 DST 的基辅源，具有过期和上游冻结防护"
     }
@@ -6264,5 +6264,10 @@
       "loadFailed": "加载失败",
       "saveFailed": "保存失败。请重试。"
     }
+  },
+  "emailReconnect": {
+    "label": "电子邮件通知",
+    "message": "电子邮件通知已暂停。请在通知设置中关联你的账户邮箱。",
+    "action": "重新连接邮箱"
   }
 }
