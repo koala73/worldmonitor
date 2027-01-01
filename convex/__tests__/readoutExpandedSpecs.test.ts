@@ -1814,6 +1814,16 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(zeroSessions.needsAction).toBe(true);
     expect(zeroSessions.guardrails.find((g) => g.id === "zero_sessions_with_starts")?.triggered).toBe(true);
 
+    for (const [starts, verdict] of [[10, "INCONCLUSIVE"], [20, "KILL"]] as const) {
+      const blocked = evaluateCheckoutAvailability(
+        makeUmamiResult({ "checkout-start": starts, "checkout-active-subscription": 7, "checkout-payment-pending": 3 }),
+        makeSessions({ sessions: 0, accounts: 0, signedInSessions: 0, signedInAccounts: 0 }),
+        { period: "2026-12-08", now },
+      );
+      expect(blocked.verdict).toBe(verdict);
+      expect(blocked.needsAction).toBe(true);
+    }
+
     // 5. Auth-unavailable amber (2) & red (>=5), entitlement-timeout amber (1) & red (>=3), and Dodo checkout-failed spike
     const authAmber = evaluateCheckoutAvailability(
       makeUmamiResult(

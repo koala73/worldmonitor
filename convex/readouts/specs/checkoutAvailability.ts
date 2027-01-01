@@ -239,8 +239,10 @@ export function evaluateCheckoutAvailability(
     (totalStarts >= CHECKOUT_UNAVAILABLE_MIN_STARTS_FOR_RATE &&
       unavailableRatePct !== null &&
       unavailableRatePct >= CHECKOUT_UNAVAILABLE_RED_RATE_PCT);
-  const zeroSessionsWithStarts =
-    totalStarts >= CHECKOUT_ZERO_SESSIONS_MIN_STARTS && sessions.sessions === 0;
+  // Aggregate blocks can explain starts, but cannot prove which ones they match.
+  const expectedBlocks = activeSubscriptionBlocks + pendingPaymentBlocks;
+  const noSessions = totalStarts >= CHECKOUT_ZERO_SESSIONS_MIN_STARTS && sessions.sessions === 0;
+  const zeroSessionsWithStarts = noSessions && totalStarts - expectedBlocks >= CHECKOUT_ZERO_SESSIONS_MIN_STARTS;
   const anyAuthUnavailable = actionableAuthUnavailable > 0;
   const elevatedAuthUnavailable = actionableAuthUnavailable >= AUTH_UNAVAILABLE_RED_COUNT;
   const anyEntitlementTimeout = entitlementTimeoutTotal > 0;
@@ -286,7 +288,7 @@ export function evaluateCheckoutAvailability(
       label: "Checkout starts without server Dodo sessions",
       severity: "red",
       triggered: zeroSessionsWithStarts,
-      summary: `${sessions.sessions} Dodo sessions (${sessions.accounts} accounts) vs ${totalStarts} checkout-start events`,
+      summary: `${sessions.sessions} Dodo sessions (${sessions.accounts} accounts) vs ${totalStarts} checkout-start events (${expectedBlocks} expected blocks)`,
     },
     {
       id: "auth_unavailable_elevated",
@@ -406,6 +408,11 @@ export function evaluateCheckoutAvailability(
     cause = `${checkoutDeclinedTotal} Dodo payment declines/failures in 24h (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`;
     nextAction =
       "Inspect Dodo payment decline codes (3DS, issuer, fraud filter) in Dodo dashboard";
+  } else if (noSessions) {
+    verdict = "INCONCLUSIVE";
+    needsAction = true;
+    cause = `${totalStarts} checkout starts, ${expectedBlocks} expected blocks and no Dodo sessions. The counts cannot be matched per attempt.`;
+    nextAction = "Check checkout responses for starts without a subscription or pending payment block.";
   } else {
     verdict = "PASS";
     needsAction = false;

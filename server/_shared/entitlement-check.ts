@@ -47,6 +47,7 @@ export type BillingVerificationStatus =
 
 export interface CachedEntitlements {
   planKey: string;
+  monthlySubscriptionUntil?: number;
   features: {
     tier: number;
     historyDays?: number;

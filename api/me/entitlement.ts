@@ -77,11 +77,12 @@ export default async function handler(req: Request): Promise<Response> {
   // Bearer is valid — delegate to the canonical two-signal check for the
   // actual entitlement verdict (covers Clerk role AND Convex tier).
   const isPro = await isCallerPremium(req);
-  const ent = isPro && session.userId ? await getEntitlements(session.userId) : null;
+  const bypassCache = new URL(req.url).searchParams.get('verify') === 'annual';
+  const ent = isPro && session.userId ? await getEntitlements(session.userId, { bypassCache }) : null;
   const planKey = hasCurrentEntitlementCoverage(ent)
     && !ent.account
     && ent.features?.tier >= 1
-    && (ent.planKey === 'pro_monthly' || ent.planKey === 'pro_annual')
+    && (ent.planKey === 'pro_annual' || (ent.planKey === 'pro_monthly' && (ent.monthlySubscriptionUntil ?? 0) > Date.now()))
     ? ent.planKey : undefined;
   return new Response(JSON.stringify({ isPro, planKey }), {
     status: 200, headers: commonJsonHeaders,

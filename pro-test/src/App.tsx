@@ -27,6 +27,7 @@ import { ensureProUserRecord } from './services/ensure-user';
 import { hasLiveClientSession } from './services/clerk-session';
 import { createTimeoutSignal, isTimeoutOrAbortError } from './services/timeout-signal';
 import { PricingSection } from './components/PricingSection';
+import { annualSwitchState, recordProPlan } from './services/annual-switch-state';
 import copyStats from './generated/copy-stats.json';
 import depthProofStats from './generated/depth-stats.json';
 import { WhatsNew } from './components/WhatsNew';
@@ -262,8 +263,8 @@ function useClerkUser(): ClerkUserState {
 type ProEntitlementState = { isPro: boolean; isChecked: boolean };
 const ProEntitlementContext = createContext<ProEntitlementState>({ isPro: false, isChecked: false });
 
-function ProEntitlementProvider({ children }: { children: ReactNode }): ReactElement {
-  const { user, signedIn } = useClerkUser();
+function ProEntitlementProvider({ children, auth }: { children: ReactNode; auth: ClerkUserState }): ReactElement {
+  const { user, signedIn } = auth;
   const userId = user?.id ?? null;
   const [state, setState] = useState<ProEntitlementState>({ isPro: false, isChecked: false });
 
@@ -285,6 +286,7 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
       return;
     }
     let cancelled = false;
+    const initialPlan = annualSwitchState(userId);
     (async () => {
       try {
         const clerk = await ensureClerk();
@@ -310,6 +312,7 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
           if (!cancelled) setState({ isPro: false, isChecked: true });
           return;
         }
+        if (cancelled || clerk.user?.id !== userId) return;
         const apiBase = resolveProApiBase();
         const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/me/entitlement');
         const fetchEntitlement = (url: string): Promise<Response> => fetch(url, {
@@ -325,8 +328,11 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
           if (!cancelled) setState({ isPro: false, isChecked: true });
           return;
         }
-        const data = await resp.json() as { isPro?: boolean };
-        if (!cancelled) setState({ isPro: data.isPro === true, isChecked: true });
+        const data = await resp.json() as { isPro?: boolean; planKey?: unknown };
+        if (cancelled || clerk.user?.id !== userId) return;
+        // A late page-load response must not undo a confirmed switch.
+        if (annualSwitchState(userId) === initialPlan) recordProPlan(userId, data);
+        setState({ isPro: data.isPro === true, isChecked: true });
       } catch (err) {
         console.error('[auth] Failed to check pro entitlement:', err);
         // WORLDMONITOR-10F: 8s createTimeoutSignal / page teardown aborts are
@@ -1273,8 +1279,9 @@ export default function App() {
   // The sign-in return consumes its URL before a buyer can retry checkout.
   const [checkoutAttribution] = useState(() =>
     parseMissionPreviewAttributionFromSearch(window.location.search) ?? undefined);
-  function beginCheckout(productId: string, review?: string) {
+  function beginCheckout(productId: string, review?: string, switchUserId?: string) {
     void startCheckout(productId, {
+      switchUserId,
       review,
       referralCode: getRefCode(),
       attributionSource: getMcpAttributionSource(),
@@ -1294,7 +1301,8 @@ export default function App() {
   return <MarketingPage onCheckout={beginCheckout} />;
 }
 
-function MarketingPage({ onCheckout }: { onCheckout: (productId: string, review?: string) => void }) {
+function MarketingPage({ onCheckout }: { onCheckout: (productId: string, review?: string, switchUserId?: string) => void }) {
+  const auth = useClerkUser();
   const [page, setPage] = useState(() => window.location.hash.startsWith('#enterprise') ? 'enterprise' : 'home');
   // Section to scroll to once the home view has rendered after leaving the
   // Enterprise view; its sections do not exist until then.
@@ -1375,7 +1383,7 @@ function MarketingPage({ onCheckout }: { onCheckout: (productId: string, review?
   if (page === 'enterprise') return <EnterprisePage />;
 
   return (
-    <ProEntitlementProvider>
+    <ProEntitlementProvider auth={auth}>
       <ProHomeShell footer={<Footer />}>
         <SourceMarquee />
         <Pillars />
@@ -1386,7 +1394,7 @@ function MarketingPage({ onCheckout }: { onCheckout: (productId: string, review?
         <AudiencePersonas />
         <LivePreview />
         <WhatsNew />
-        <PricingSection onCheckout={onCheckout} />
+        <PricingSection onCheckout={onCheckout} userId={auth.signedIn ? auth.user?.id : undefined} />
         <LazySectionBoundary><Suspense fallback={null}><PlanComparisonTable /></Suspense></LazySectionBoundary>
         <ApiSection />
         <EnterpriseShowcase />

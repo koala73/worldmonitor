@@ -144,8 +144,26 @@ describe('api/me/entitlement plan hint', () => {
   const route = ROUTES.find((r) => r.file === 'me/entitlement')!;
   const monthly = { planKey: 'pro_monthly', features: { tier: 1 }, validUntil: Date.now() + 60_000 };
 
+  it('reads Convex directly for annual confirmation even when Clerk already reports Pro', async () => {
+    const fetchRoute = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) === `https://api.clerk.com/v1/users/${userId}`) {
+        return Response.json({ public_metadata: { plan: 'pro' } });
+      }
+      if (String(input) === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) {
+        return Response.json({ ...monthly, planKey: 'pro_annual' });
+      }
+      return fetchRoute(input, init);
+    };
+    const response = await call({ ...route, query: '?verify=annual' });
+    assert.deepEqual(await response.json(), { isPro: true, planKey: 'pro_annual' });
+    assert.ok(!backend.some(url => url.includes('entitlements')));
+  });
+
   for (const [name, clerkPro, entitlement, expected] of [
-    ['monthly', false, monthly, { isPro: true, planKey: 'pro_monthly' }],
+    ['pass only', false, monthly, { isPro: true }],
+    ['ended subscription', false, { ...monthly, monthlySubscriptionUntil: 1 }, { isPro: true }],
+    ['monthly', false, { ...monthly, monthlySubscriptionUntil: monthly.validUntil }, { isPro: true, planKey: 'pro_monthly' }],
     ['annual', false, { ...monthly, planKey: 'pro_annual' }, { isPro: true, planKey: 'pro_annual' }],
     ['free', false, null, { isPro: false }],
     ['Clerk only', true, null, { isPro: true }],
