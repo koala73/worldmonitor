@@ -8,6 +8,7 @@ import {
   CELESTRAK_ACTIVE_URL,
   ORBITAL_CATALOG_ACTIVATION_KEY,
   ORBITAL_CATALOG_KEY,
+  parseGpCsv,
   RING_DAYS,
 } from './_orbital-catalog.mjs';
 import { loadEnvFile, markPreservableFetchFailure, readCanonicalValue, runSeed } from './_seed-utils.mjs';
@@ -26,8 +27,9 @@ export const MAX_STALE_MIN = 540;
 // CelesTrak answers 403 to a client that downloads unchanged data again too soon.
 const REFUSAL_STATUSES = new Set([403, 429]);
 
-function outage(message) {
-  const err = markPreservableFetchFailure(new Error(message));
+function outage(message, cause) {
+  // runSeed logs err.cause; fetch keeps the network error there, under a bare "fetch failed".
+  const err = markPreservableFetchFailure(new Error(message, cause && { cause }));
   err.nonRetryable = true;
   return err;
 }
@@ -47,11 +49,11 @@ export async function fetchOrbitalCatalog({
   let response;
   try {
     response = await fetchImpl(CELESTRAK_ACTIVE_URL, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/csv, text/plain' },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch (err) {
-    throw outage(`CelesTrak unreachable: ${err?.message || err}`);
+    throw outage(`CelesTrak unreachable: ${err?.message || err}`, err?.cause);
   }
   if (REFUSAL_STATUSES.has(response.status)) {
     await response.body?.cancel();
@@ -61,13 +63,14 @@ export async function fetchOrbitalCatalog({
     await response.body?.cancel();
     throw outage(`CelesTrak HTTP ${response.status}`);
   }
-  let records;
+  let body;
   try {
-    records = await response.json();
+    body = await response.text();
   } catch (err) {
-    throw outage(`CelesTrak returned unreadable JSON: ${err?.message || err}`);
+    throw outage(`CelesTrak download broke off: ${err?.message || err}`, err?.cause);
   }
-  if (!Array.isArray(records)) return blocked('CelesTrak returned no element list');
+  const records = parseGpCsv(body);
+  if (!records) return blocked('CelesTrak returned no element table');
   const catalog = buildCatalog({ records, previous, nowMs });
   if (catalog.satellites.length === 0) return blocked(`none of ${records.length} CelesTrak objects matches a sensor profile`);
   console.log(`  Profiled satellites: ${catalog.satellites.length} of ${records.length}; ring days: ${catalog.ring.map((d) => d.day).join(', ')}`);
