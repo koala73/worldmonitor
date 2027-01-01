@@ -2,11 +2,11 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalAction } from "../_generated/server";
 import { isReservedTestEmailDomain } from "../broadcast/_reservedTestEmail";
-import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
+import { isRetryableResendError, ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { ADMIN_EMAIL } from "../lifecycle/readout";
 import type { FetchLike } from "./adapters/index";
 import { createUmamiCoordinator } from "./adapters/umami";
-import { READOUT_RETRY_MAX_AGE_MS, isRetryableResendError } from "./ledger";
+import { READOUT_RETRY_MAX_AGE_MS } from "./ledger";
 import {
   buildDigestSubject,
   renderDailyDigestEmail,
