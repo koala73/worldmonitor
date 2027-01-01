@@ -23,6 +23,14 @@ type FakeClerk = {
 
 const win = window as unknown as { Clerk?: FakeClerk; __internal_ClerkUICtor?: unknown };
 
+function failClerkUiScript() {
+  const script = document.createElement('script');
+  script.src = 'https://clerk.example.test/npm/@clerk/ui@1.42.4/dist/ui-common.js';
+  document.head.append(script);
+  script.dispatchEvent(new Event('error'));
+  script.remove();
+}
+
 function mountForm() {
   const modal = document.createElement('div');
   modal.className = 'cl-modal';
@@ -200,11 +208,7 @@ describe('Sign In clicked before Clerk loads', () => {
           safe = true;
         }
         if (state === 'script' || state === 'guard expires' || state === 'hidden return') {
-          const script = document.createElement('script');
-          script.src = 'https://clerk.example.test/npm/@clerk/ui@1.42.4/dist/ui-common.js';
-          document.head.append(script);
-          script.dispatchEvent(new Event('error'));
-          script.remove();
+          failClerkUiScript();
           await vi.advanceTimersByTimeAsync(500);
           expect(document.querySelectorAll('.toast-notification')).toHaveLength(1);
         } else {
@@ -340,7 +344,7 @@ describe('Sign In clicked before Clerk loads', () => {
     },
   );
 
-  it('defers restoring hosted recovery toast when redirect rejects while hidden', async () => {
+  it.each(['early', 'final'])('restores one notice when the %s hosted redirect rejects while hidden', async phase => {
     const original = location.href;
     history.replaceState(null, '', '/dashboard');
     const fake = installFakeClerk(null);
@@ -356,12 +360,19 @@ describe('Sign In clicked before Clerk loads', () => {
     try {
       const unregister = clerk.registerDashboardReloadGuard(() => true);
       await clerk.openSignIn();
-      await vi.advanceTimersByTimeAsync(40_100);
+      if (phase === 'early') {
+        failClerkUiScript();
+        await vi.advanceTimersByTimeAsync(500);
+      } else {
+        await vi.advanceTimersByTimeAsync(40_100);
+      }
       const hosted = Array.from(document.querySelectorAll<HTMLButtonElement>('.toast-notification-action'))
         .find(b => b.textContent === 'Open sign-in page');
       expect(hosted).toBeDefined();
       hosted!.click();
       hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (phase === 'early') await vi.advanceTimersByTimeAsync(11_000);
       rejectRedirect!(new Error('offline'));
       await vi.advanceTimersByTimeAsync(40_000);
       expect(document.querySelector('.toast-notification')).toBeNull();
@@ -370,7 +381,7 @@ describe('Sign In clicked before Clerk loads', () => {
       const toasts = document.querySelectorAll('.toast-notification');
       expect(toasts).toHaveLength(1);
       expect(toasts[0]!.classList.contains('toast-notification--raised')).toBe(false);
-      expect(toasts[0]!.textContent).toContain('Try again');
+      expect(toasts[0]!.textContent).toContain(phase === 'early' ? 'still loading' : 'Try again');
       expect(toasts[0]!.textContent).toContain('Open sign-in page');
       await vi.advanceTimersByTimeAsync(20_000);
       expect(document.querySelector('.toast-notification')).not.toBeNull();

@@ -900,7 +900,8 @@ function openClerkSurface(
           onClick: async () => {
             if (stale() || document.hidden || readyOrDismissed() || !clerkInstance) return;
             const restore = () => {
-              if (early && !loading) return;
+              // A visibility change may already have replaced the clicked notice.
+              if (early && loading !== notice) return;
               if (!readyOrDismissed()) showRecovery(message, early);
             };
             if (!canLeave()) return restore();
