@@ -176,7 +176,7 @@ describe('Sign In clicked before Clerk loads', () => {
     expect(document.body.getAttribute('translate')).toBeNull();
   });
 
-  it.each(['delay', 'script', 'guard expires', 'late form', 'blocked', 'rejected'])(
+  it.each(['delay', 'script', 'hidden return', 'guard expires', 'late form', 'blocked', 'rejected'])(
     'offers early hosted recovery without ending the form check (%s)', async state => {
       const original = location.href;
       history.replaceState(null, '', '/dashboard?private=1');
@@ -185,6 +185,7 @@ describe('Sign In clicked before Clerk loads', () => {
       const clerk = await import('@/services/clerk');
       await clerk.initClerk();
       let safe = state !== 'guard expires';
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
       const unregister = clerk.registerDashboardReloadGuard(() => safe);
       const failure = vi.fn();
       window.addEventListener('wm:auth-unavailable', failure);
@@ -198,7 +199,7 @@ describe('Sign In clicked before Clerk loads', () => {
           expect(button()).toBeNull();
           safe = true;
         }
-        if (state === 'script' || state === 'guard expires') {
+        if (state === 'script' || state === 'guard expires' || state === 'hidden return') {
           const script = document.createElement('script');
           script.src = 'https://clerk.example.test/npm/@clerk/ui@1.42.4/dist/ui-common.js';
           document.head.append(script);
@@ -212,6 +213,17 @@ describe('Sign In clicked before Clerk loads', () => {
           await vi.advanceTimersByTimeAsync(1);
         }
         expect(button()?.textContent).toBe('Open sign-in page');
+        if (state === 'hidden return') {
+          hidden.mockReturnValue(true);
+          document.dispatchEvent(new Event('visibilitychange'));
+          await vi.advanceTimersByTimeAsync(41_000);
+          expect(button()).toBeNull();
+          hidden.mockReturnValue(false);
+          document.dispatchEvent(new Event('visibilitychange'));
+          expect(button()?.textContent).toBe('Open sign-in page');
+          await vi.advanceTimersByTimeAsync(29_000);
+          expect(document.querySelectorAll('.toast-notification-action')).toHaveLength(1);
+        }
         if (state === 'script') {
           await vi.advanceTimersByTimeAsync(35_000);
           expect(document.querySelectorAll('.toast-notification-action')).toHaveLength(1);
@@ -229,6 +241,7 @@ describe('Sign In clicked before Clerk loads', () => {
         expect(failure).toHaveBeenCalledTimes(['blocked', 'rejected'].includes(state) ? 1 : 0);
         if (state === 'late form') expect(button()).toBeNull();
       } finally {
+        hidden.mockRestore();
         unregister();
         window.removeEventListener('wm:auth-unavailable', failure);
         history.replaceState(null, '', original);

@@ -945,7 +945,7 @@ function openClerkSurface(
     const showLoading = () => {
       if (failure || readyOrDismissed()) return;
       // A reload guard can expire between the loading notice and a script error.
-      if (loading && (loading.querySelector('button') || !hostedAvailable || !canLeave())) return;
+      if (loading?.isConnected && (loading.querySelector('button') || !hostedAvailable || !canLeave())) return;
       loading?.remove();
       showRecovery(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`, true);
     };
@@ -955,8 +955,9 @@ function openClerkSurface(
       isOpen: readyOrDismissed,
       onOpenError: error => { failure = { error }; },
     }).catch(() => false);
-    if (signal.aborted || visible || failure) {
-      stopObserving();
+    if (signal.aborted || visible || failure) stopObserving();
+    // The late wait pauses until visible, but the early toast's timer does not.
+    if (signal.aborted || visible || failure || document.hidden) {
       loading?.remove();
       loading = undefined;
     }
