@@ -913,6 +913,30 @@ describe("repriceAnnualRenewals", () => {
     expect(posted(fetchMock, 1).to).toEqual(["corrected@example.com"]);
   });
 
+  test.each([
+    ["cancels", { cancel_at_next_billing_date: true }],
+    ["moves to another product", { product_id: "pdt_other" }],
+  ])("sends nothing more to a customer who %s during a rate-limit wait, until the renewal is back", async (_what, change) => {
+    const fetchMock = mockResend(ok);
+    fetchMock.mockImplementationOnce(async () => new Response("slow down", { status: 429 }));
+    const renewing = movedSub("sub_wait_change", "buyer@example.com");
+    add(renewing);
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_wait_change", "buyer@example.com");
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      add({ ...renewing, ...change });
+    });
+    try {
+      expect(await t.action(send, notice("sub_wait_change"))).toEqual({ sent: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      add(renewing);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      restoreSleep();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   test("a customer billed in pounds sees pounds", async () => {
     const fetchMock = mockResend(ok);
     add(sub("sub_gbp", {

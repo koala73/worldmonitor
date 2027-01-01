@@ -175,8 +175,10 @@ export const sendAnnualRenewalPriceDropEmail = internalAction({
       }
       const client = getDodoClient({ timeout: DODO_TIMEOUT_MS, maxRetries: 0 });
       const readDodo = async () => toRenewalSubscription(await client.subscriptions.retrieve(id));
+      const renewsAsQuoted = (sub: RenewalSubscription) =>
+        matchesQuote(sub, args) && sub.cancel_at_next_billing_date !== true;
       const live = await readDodo();
-      if (!matchesQuote(live, args) || live.cancel_at_next_billing_date === true) {
+      if (!renewsAsQuoted(live)) {
         console.log(`${label}: not sent, Dodo does not show a renewal at the quoted price`);
         return { sent: false };
       }
@@ -200,13 +202,18 @@ export const sendAnnualRenewalPriceDropEmail = internalAction({
         ...buildAnnualRenewalPriceDropEmail(args),
         purpose: "transactional",
         idempotencyKey: `annual-renewal-reprice-${id}-${args.nextBillingDateIso.slice(0, 10)}`,
-        stillWanted: async () => (await resolveRecipient(await readDodo())).email === to,
+        stillWanted: async () => {
+          const now = await readDodo();
+          return renewsAsQuoted(now) && (await resolveRecipient(now)).email === to;
+        },
       });
       if (!result.sent) {
         console.log(`${label}: not sent, ${result.reason}`);
-        // A customer who corrected the address meanwhile still gets the notice.
-        const latest = await resolveRecipient(await readDodo());
-        if (latest.email === null || latest.email === to) await finish();
+        // The next attempt stays queued for a customer who corrected the address
+        // meanwhile, or whose renewal may come back (a withdrawn cancellation).
+        const now = await readDodo();
+        const latest = await resolveRecipient(now);
+        if (latest.email === null || (latest.email === to && renewsAsQuoted(now))) await finish();
         return { sent: false };
       }
       await finish();
