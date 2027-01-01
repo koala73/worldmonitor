@@ -1713,9 +1713,9 @@ to use rules alone. USGS never goes to models.
 The scheduled worker has 199 local media candidates across 50 states and DC,
 plus California emergency management and Delaware State Police. The list in
 `scripts/shared/us-local-feeds.js` is separate from the general news catalog.
-Listing a host neither permits redistribution nor adds it to active provider
-counts. Remove the candidate-only attribution exclusion for approved providers
-when rolling them out and regenerate the inventory.
+Listing a host does not itself grant redistribution rights; active rollout is
+still gated by `US_INCIDENT_LOCAL_RIGHTS`, and rolled-out providers are counted
+in active source attribution via `npm run generate`.
 
 With the US pilot on, set `US_INCIDENT_LOCAL_RIGHTS` to the same comma-separated
 exact hostnames on ingestion, producer, API and participating dispatchers.
