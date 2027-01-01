@@ -937,6 +937,26 @@ describe("repriceAnnualRenewals", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  test("keeps the retry when a cancellation is withdrawn right after the recheck saw it", async () => {
+    const fetchMock = mockResend(ok);
+    fetchMock.mockImplementationOnce(async () => new Response("slow down", { status: 429 }));
+    const renewing = movedSub("sub_flip", "buyer@example.com");
+    add(renewing);
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_flip", "buyer@example.com");
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      dodo.retrieve.mockImplementationOnce(async () => ({ ...renewing, cancel_at_next_billing_date: true }));
+    });
+    try {
+      expect(await t.action(send, notice("sub_flip"))).toEqual({ sent: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      restoreSleep();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   test("a customer billed in pounds sees pounds", async () => {
     const fetchMock = mockResend(ok);
     add(sub("sub_gbp", {

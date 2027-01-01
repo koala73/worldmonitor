@@ -209,11 +209,13 @@ export const sendAnnualRenewalPriceDropEmail = internalAction({
       });
       if (!result.sent) {
         console.log(`${label}: not sent, ${result.reason}`);
-        // The next attempt stays queued for a customer who corrected the address
-        // meanwhile, or whose renewal may come back (a withdrawn cancellation).
-        const now = await readDodo();
-        const latest = await resolveRecipient(now);
-        if (latest.email === null || (latest.email === to && renewsAsQuoted(now))) await finish();
+        // "withdrawn" leaves the next attempt queued: it checks everything again,
+        // so a corrected address or a withdrawn cancellation still gets the
+        // notice. A suppressed address is final unless it was corrected meanwhile.
+        if (result.reason === "suppressed") {
+          const latest = await resolveRecipient(await readDodo());
+          if (latest.email === null || latest.email === to) await finish();
+        }
         return { sent: false };
       }
       await finish();
