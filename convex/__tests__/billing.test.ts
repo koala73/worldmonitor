@@ -4875,6 +4875,25 @@ describe("payments billing missed renewal reconciliation", () => {
       expect((await readSub(t, "client_contract"))?.currentPeriodEnd).toBe(renewedEnd);
     });
 
+    test("renewal fallback offers Annual only for an active Monthly subscription", async () => {
+      const t = convexTest(schema, modules);
+      await seedStaleActiveForReconcile(t, { suffix: "stale_business", planKey: "pro_business_monthly" });
+      const end = NOW + DAY_MS;
+      const monthly = await seedStaleActiveForReconcile(t, {
+        suffix: "current_monthly", currentPeriodEnd: end, seedEntitlement: false,
+      });
+      const fallback = () => t.query(internal.payments.billing.getOnDemandRenewalFallbackState, {
+        userId: TEST_USER_ID, now: NOW,
+      });
+      expect((await fallback()).currentEntitlement).toMatchObject({
+        planKey: "pro_monthly", monthlySubscriptionUntil: end,
+      });
+      await t.run(ctx => ctx.db.patch(monthly, { status: "cancelled" }));
+      expect((await fallback()).currentEntitlement).toMatchObject({
+        planKey: "pro_monthly", monthlySubscriptionUntil: 0,
+      });
+    });
+
     test("restores premium access immediately when Dodo reports a future active period", async () => {
       const t = convexTest(schema, modules);
       const renewedEnd = NOW + 30 * DAY_MS;
