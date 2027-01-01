@@ -160,6 +160,9 @@ export { detectConvergence, detectTriangulation };
 // cap; the server producer keeps the full 7 days (TOPIC_HISTORY_MAX_POINTS).
 export const CLIENT_TOPIC_HISTORY_MAX_POINTS = 1000;
 
+// Signals below this confidence are never returned.
+const MIN_SIGNAL_CONFIDENCE = 0.6;
+
 /**
  * Analyze correlations between news, predictions, and markets.
  * Pure function - state management (snapshots, deduplication) handled by caller.
@@ -176,9 +179,24 @@ export function analyzeCorrelationsCore(
   const signals: CorrelationSignalCore[] = [];
   const now = Date.now();
 
+  // Mark a dedupe key only once its signal is returned. Candidates dropped by
+  // the cold-start return or the confidence/type filters below must stay
+  // eligible, not be suppressed for their whole TTL. Each detector marks a key
+  // right before pushing its signal, so the k-th key belongs to the k-th signal.
+  const dedupeKeys = new Map<CorrelationSignalCore, string>();
+  const deferMarks = (detect: (mark: (key: string) => void) => CorrelationSignalCore[]) => {
+    const keys: string[] = [];
+    const found = detect(key => { keys.push(key); });
+    if (keys.length === found.length) found.forEach((signal, i) => dedupeKeys.set(signal, keys[i]!));
+    else keys.forEach(markSignalSeen);
+    return found;
+  };
+
   const newsTopics = extractTopics(events);
-  const pipelineFlowSignals = detectPipelineFlowDrops(events, isRecentDuplicate, markSignalSeen);
-  const pipelineFlowMentions = pipelineFlowSignals.length;
+  const pipelineFlowSignals = deferMarks(mark => detectPipelineFlowDrops(events, isRecentDuplicate, mark));
+  // Only a flow drop that will be returned counts as flow news; a weak one
+  // stays unmarked and would otherwise block flow/price divergence every pass.
+  const pipelineFlowMentions = pipelineFlowSignals.filter(s => s.confidence >= MIN_SIGNAL_CONFIDENCE).length;
 
   const newsEntityContexts = extractEntitiesFromClusters(events);
 
@@ -197,9 +215,9 @@ export function analyzeCorrelationsCore(
     return { signals: [], snapshot: currentSnapshot };
   }
 
-  signals.push(...detectVelocitySpikes(newsTopics, previousHistory, isRecentDuplicate, markSignalSeen, now));
+  signals.push(...deferMarks(mark => detectVelocitySpikes(newsTopics, previousHistory, isRecentDuplicate, mark, now)));
 
-  signals.push(...detectMarketAlerts({
+  signals.push(...deferMarks(mark => detectMarketAlerts({
     markets,
     predictions,
     previousPredictionChanges: previousSnapshot.predictionChanges,
@@ -207,22 +225,26 @@ export function analyzeCorrelationsCore(
     newsEntityContexts,
     pipelineFlowMentions,
     isRecentDuplicate,
-    markSignalSeen,
-  }));
+    markSignalSeen: mark,
+  })));
 
   // Add convergence and triangulation signals
-  signals.push(...detectConvergence(events, getSourceType, isRecentDuplicate, markSignalSeen));
-  signals.push(...detectTriangulation(events, getSourceType, isRecentDuplicate, markSignalSeen));
+  signals.push(...deferMarks(mark => detectConvergence(events, getSourceType, isRecentDuplicate, mark)));
+  signals.push(...deferMarks(mark => detectTriangulation(events, getSourceType, isRecentDuplicate, mark)));
   signals.push(...pipelineFlowSignals);
 
-  // Dedupe by type to avoid spam
-  const uniqueSignals = signals.filter((sig, idx) =>
-    signals.findIndex(s => s.type === sig.type) === idx
+  // Only return high-confidence signals, one per type to avoid spam. Filter by
+  // confidence first so a weak candidate cannot take its type's only slot.
+  const confident = signals.filter(s => s.confidence >= MIN_SIGNAL_CONFIDENCE);
+  const returned = confident.filter((sig, idx) =>
+    confident.findIndex(s => s.type === sig.type) === idx
   );
-
-  // Only return high-confidence signals
+  for (const signal of returned) {
+    const key = dedupeKeys.get(signal);
+    if (key !== undefined) markSignalSeen(key);
+  }
   return {
-    signals: uniqueSignals.filter(s => s.confidence >= 0.6),
+    signals: returned,
     snapshot: currentSnapshot,
   };
 }
