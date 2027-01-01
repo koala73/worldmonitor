@@ -36,6 +36,7 @@ function sub(id: string, overrides: Partial<RenewalSubscription> = {}): RenewalS
     currency: "USD",
     recurring_pre_tax_amount: 39999,
     tax_inclusive: false,
+    created_at: "2026-04-27T06:00:00Z",
     previous_billing_date: "2026-04-27T06:00:00Z",
     next_billing_date: new Date(NOW + 20 * DAY_MS).toISOString(),
     cancel_at_next_billing_date: false,
@@ -65,8 +66,10 @@ describe("which subscriptions are due", () => {
     ["renews inside 30 days", {}, null],
     ["renews later", { next_billing_date: new Date(NOW + 31 * DAY_MS).toISOString() }, "not_due"],
     ["is set to cancel", { cancel_at_next_billing_date: true }, "cancelling"],
-    ["was sold after the price change", { previous_billing_date: "2027-01-01T10:39:21Z" }, "sold_at_current_price"],
-    ["was sold minutes before the price change", { previous_billing_date: "2027-01-01T10:10:04Z" }, null],
+    ["was sold after the price change", { created_at: "2027-01-01T10:39:21Z" }, "sold_at_current_price"],
+    ["was sold minutes before the price change", { created_at: "2027-01-01T10:10:04Z" }, null],
+    // Left alone once for a cheaper discount; the old list price returns when that ends.
+    ["already renewed once since the price change", { previous_billing_date: "2028-04-27T06:00:00Z" }, null],
     ["is another product", { product_id: "pdt_other" }, "other_product"],
     ["is on hold", { status: "on_hold" }, "not_active"],
     ["has add-ons", { addons: [{}] }, "has_addons"],
@@ -92,6 +95,12 @@ describe("whether to move one", () => {
   test("keeps a tax-inclusive price that is already lower than the new price plus tax", () => {
     const eur = sub("sub_eur", { currency: "EUR", recurring_pre_tax_amount: 23755, tax_inclusive: true });
     expect(decideRenewalMove(eur, quote(eur, { price: 22670, next: { amount: 26978, tax: 4307 } }))).toEqual({ action: "keep" });
+  });
+
+  // Live: a listed cycle is one not used yet, so the stored price is the next bill.
+  test("keeps a discounted renewal that is cheaper than the new price", () => {
+    const discounted = sub("sub_1", { recurring_pre_tax_amount: 20000 });
+    expect(decideRenewalMove(discounted, quote(discounted))).toEqual({ action: "keep" });
   });
 
   test("moves a tax-inclusive price that falls even with tax added", () => {
@@ -215,13 +224,20 @@ describe("repriceAnnualRenewals", () => {
     expect(await claims(t)).toHaveLength(1);
   });
 
+  test("a run that only reports sees add-ons the listing leaves out", async () => {
+    add(sub("sub_1", { addons: [{}] }));
+    dodo.list.mockImplementation(async function* () { yield { ...store.get("sub_1")!, addons: undefined }; });
+    expect(await convexTest(schema, modules).action(reprice, {})).toMatchObject({ applied: false, wouldMove: [] });
+  });
+
   test("naming a subscription only reports, even with the switch on", async () => {
     vi.stubEnv("ANNUAL_RENEWAL_REPRICING_ENABLED", "true");
-    add(sub("sub_1"));
+    add(sub("sub_1", { next_billing_date: new Date(NOW + 5 * DAY_MS).toISOString() }));
     expect(await convexTest(schema, modules).action(reprice, { subscriptionId: "sub_1" })).toMatchObject({
       applied: false, wouldMove: ["sub_1"], moved: [],
     });
     expect(dodo.changePlan).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled(); // the switch is on
   });
 
   test("a move that restarts the running period is a failure", async () => {

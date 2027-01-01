@@ -26,8 +26,10 @@
  * be undone, because Dodo no longer sells the old price. So a customer who would
  * not clearly pay less is left alone.
  *
- * The job has nothing left to do once every period that began before the price
- * change has renewed (January 2028). Delete it then.
+ * A customer left alone for a cheaper discount is checked again at each renewal,
+ * because the old full price returns when the discount ends. The last such
+ * discount known on 2027-01-01 covers the May 2028 renewal, so the job has
+ * nothing left to do after May 2029. Delete it then.
  */
 import { DodoPayments } from "dodopayments";
 import { ConvexError, v } from "convex/values";
@@ -36,7 +38,7 @@ import { internalAction } from "../_generated/server";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 
 const DAY_MS = 86_400_000;
-/** When the product's price changed at Dodo. Periods that began later were sold at the new price. */
+/** When the product's price changed at Dodo. Subscriptions made later were sold at the new price. */
 export const PRO_ANNUAL_PRICE_CHANGED_AT = Date.parse("2027-01-01T10:39:20Z");
 export const REPRICE_WINDOW_MS = 30 * DAY_MS;
 /** With the job off or failing, a renewal this close is reported as an error. */
@@ -59,6 +61,7 @@ export interface RenewalSubscription {
   currency: string;
   recurring_pre_tax_amount: number;
   tax_inclusive?: boolean | null;
+  created_at: string;
   previous_billing_date: string;
   next_billing_date: string;
   cancel_at_next_billing_date?: boolean | null;
@@ -78,7 +81,7 @@ export function skipReason(sub: RenewalSubscription, now: number, anyRenewalDate
   if (sub.product_id !== PRODUCT_CATALOG.pro_annual!.dodoProductId) return "other_product";
   if (sub.status !== "active") return "not_active";
   if (sub.cancel_at_next_billing_date === true) return "cancelling";
-  if (!(Date.parse(sub.previous_billing_date) < PRO_ANNUAL_PRICE_CHANGED_AT)) return "sold_at_current_price";
+  if (!(Date.parse(sub.created_at) < PRO_ANNUAL_PRICE_CHANGED_AT)) return "sold_at_current_price";
   if (!(renewsAt > now)) return "renewing_now";
   if (!anyRenewalDate && renewsAt > now + REPRICE_WINDOW_MS) return "not_due";
   // A change that omits add-ons removes them, and one change at a time.
@@ -108,7 +111,8 @@ export function decideRenewalMove(sub: RenewalSubscription, preview: RenewalPrev
   if (plan.currency === "USD" && plan.recurring_pre_tax_amount !== listCents) {
     return { action: "refuse", reason: "Dodo's price is not the catalog price" };
   }
-  // The current price is before tax, and some older subscriptions include it,
+  // The stored price is the next bill: a discount lowers it only while a cycle
+  // is unused. The current price is before tax, and some older subscriptions include it,
   // so compare what the customer pays. The next payment can be quoted in
   // another currency than the plan, so only its tax rate is used.
   const next = preview.future_payments?.[0];
@@ -193,10 +197,9 @@ export const repriceAnnualRenewals = internalAction({
       // Sent, and not known to have been refused or applied.
       let unsettled = false;
       try {
-        // Under the claim, so a cancellation or change since the listing is seen.
-        const sub = apply
-          ? (await client.subscriptions.retrieve(id)) as unknown as RenewalSubscription
-          : listed;
+        // Re-read under the claim: it shows add-ons, which the listing leaves
+        // out, and any cancellation or change made since.
+        const sub = (await client.subscriptions.retrieve(id)) as unknown as RenewalSubscription;
         if (skipReason(sub, Date.now(), args.subscriptionId !== undefined) !== null) continue;
         const preview = (await client.subscriptions.previewChangePlan(id, params(sub))) as unknown as RenewalPreview;
         const decision = decideRenewalMove(sub, preview);
@@ -253,7 +256,7 @@ export const repriceAnnualRenewals = internalAction({
       .filter((sub) => Date.parse(sub.next_billing_date) < startedAt + REPRICE_ALERT_WINDOW_MS)
       .map((sub) => sub.subscription_id));
     const waiting = summary.wouldMove.filter((id) => close.has(id));
-    if (args.apply === undefined && waiting.length > 0) {
+    if (args.apply === undefined && args.subscriptionId === undefined && waiting.length > 0) {
       console.error(
         `[billing] ANNUAL_RENEWAL_REPRICING_ENABLED is off and ${waiting.length} subscription(s) renew at the old price within 14 days: ${waiting.join(", ")}`,
       );
