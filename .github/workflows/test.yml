@@ -215,7 +215,8 @@ jobs:
             /^src-tauri\/.*\.test\.(mjs|mts|cjs|js|ts|tsx)$/ { count++; next }
             /^src-tauri\// && $0 !~ /^src-tauri\/sidecar\// && $0 !~ /^src-tauri\/.*\.json$/ { next }
             /^CHANGELOG\.md$/ { next }
-            /^LICENSE$/ { next }
+            # Unit tests pin the copyright line in LICENSE (#13266 broke them unseen).
+            /^LICENSE$/ { count++; next }
             /^\.github\/workflows\/docker-publish\.yml$/ { next }
             { count++ }
             END { print count + 0 }
