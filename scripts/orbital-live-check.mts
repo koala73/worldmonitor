@@ -175,7 +175,7 @@ async function orbitElements(): Promise<Array<{ NORAD_CAT_ID: number; EPOCH: str
   const gp = await fetch(CELESTRAK_ACTIVE_URL, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(120_000) });
   if (!gp.ok) throw new Error(`CelesTrak ${gp.status}: ${(await gp.text()).slice(0, 200)}`);
   const records = parseGpCsv(await gp.text());
-  if (!records) throw new Error('CelesTrak returned no element table');
+  if (!records?.length) throw new Error('CelesTrak returned no usable element records');
   return records;
 }
 
