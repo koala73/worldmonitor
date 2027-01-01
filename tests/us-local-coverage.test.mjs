@@ -409,12 +409,33 @@ test('US local media corroborates same-city multi-outlet reports without merging
   ]);
   assert.equal(fireCrews.length, 2);
 
-  // Conflicting named sites within one city must not merge, while matching named sites corroborate.
+  // Conflicting named sites within one city must not merge (including shared venue type
+  // nouns like "Central Mall" vs "Desert Mall" or through an intervening generic report).
   const conflictingSites = await produceFor([
     makeRow('cs1', 'abc15.com', 'www.abc15.com', 'Shooting at Central Mall in Phoenix', now - 60 * min),
     makeRow('cs2', '12news.com', 'www.12news.com', 'Shooting at Riverside Park in Phoenix', now - 30 * min),
   ]);
   assert.equal(conflictingSites.length, 2);
+
+  const sharedVenueType = await produceFor([
+    makeRow('svt1', 'abc15.com', 'www.abc15.com', 'Shooting at Central Mall in Phoenix', now - 60 * min),
+    makeRow('svt2', '12news.com', 'www.12news.com', 'Shooting at Desert Mall in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(sharedVenueType.length, 2);
+
+  const interveningGeneric = await produceFor([
+    makeRow('ig1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Central Mall in Phoenix', now - 90 * min),
+    makeRow('ig2', '12news.com', 'www.12news.com', 'Man killed after shooting in Phoenix', now - 60 * min),
+    makeRow('ig3', 'fox10phoenix.com', 'www.fox10phoenix.com', 'Man dies after shooting at Riverside Park in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(interveningGeneric.length, 2);
+
+  // Explicit new-event wording ("Second fatal shooting") must not merge into an earlier fatal shooting.
+  const explicitSecond = await produceFor([
+    makeRow('es1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting in Phoenix', now - 60 * min),
+    makeRow('es2', '12news.com', 'www.12news.com', 'Second fatal shooting reported in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(explicitSecond.length, 2);
 
   const sameSite = await produceFor([
     makeRow('sm1', 'abc15.com', 'www.abc15.com', 'Shooting at Central Mall leaves 2 injured in Phoenix', now - 60 * min),

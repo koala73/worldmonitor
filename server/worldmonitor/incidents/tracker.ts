@@ -399,6 +399,11 @@ const GENERIC_US_WORDS = new Set(usTokens(`
   arrested arrest charged custody sought search scene road street avenue highway county city town local news update
   with from into onto over under about that this their there where when while been were have being
   the and for his her our its one two three four five car vehicle
+  mall park plaza center school church store hotel motel bar club restaurant market bank shop station bridge tower complex neighborhood district
+`));
+
+const US_VENUE_TYPE_WORDS = new Set(usTokens(`
+  mall park plaza center school church store hotel motel bar club restaurant market bank shop station bridge tower complex neighborhood district
 `));
 
 const US_NON_SITE_WORDS = new Set(usTokens(`
@@ -407,6 +412,17 @@ const US_NON_SITE_WORDS = new Set(usTokens(`
   boulevard drive lane way northbound southbound eastbound westbound north south east west block area side part
   respond responds responded responding
 `));
+
+const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b/;
+
+function usSeparateEventMarker(text: string): string {
+  const m = text.match(US_SEPARATE_EVENT_RE)?.[1];
+  if (!m) return '';
+  if (m === 'second' || m === '2nd') return '2';
+  if (m === 'third' || m === '3rd') return '3';
+  if (m === 'fourth' || m === '4th') return '4';
+  return 'other';
+}
 
 const US_CORRIDOR_RE = /\b(?:(?:interstate|i)[- ]?(\d+)|loop\s+(\d+)|(?:highway|hwy)\s+(\d+)|(?:state\s+route|sr)[- ]?(\d+)|us[- ]?(\d+)|route\s+(\d+))\b/g;
 const US_SITE_PHRASE_RE = /\b(?:at|near|outside|inside|along|on)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9'-]+(?:\s+[a-z0-9'-]+){0,4})/g;
@@ -432,13 +448,18 @@ function usNamedSites(text: string, location: IncidentLocation): Set<string> {
   const withoutCorridors = text.replace(US_CORRIDOR_RE, ' ');
   for (const match of withoutCorridors.matchAll(US_SITE_PHRASE_RE)) {
     const words = (match[1] ?? '').split(/\s+/);
+    const phraseTokens: string[] = [];
     for (const raw of words) {
       if (US_SITE_STOP_RE.test(raw)) break;
       for (const word of usTokens(raw)) {
-        if (!/^\d+$/.test(word) && !GENERIC_US_WORDS.has(word) && !US_NON_SITE_WORDS.has(word) && !place.has(word)) {
-          sites.add(word);
-        }
+        if (/^\d+$/.test(word) || US_NON_SITE_WORDS.has(word) || place.has(word)) continue;
+        if (GENERIC_US_WORDS.has(word) && !US_VENUE_TYPE_WORDS.has(word)) continue;
+        phraseTokens.push(word);
       }
+    }
+    // Keep complete venue identities (e.g. "central mall" vs "desert mall"), ignoring a bare venue noun alone.
+    if (phraseTokens.some(token => !US_VENUE_TYPE_WORDS.has(token))) {
+      sites.add(phraseTokens.join(' '));
     }
   }
   return sites;
@@ -455,6 +476,10 @@ function matchesUsLocalEvidence(
   location: IncidentLocation,
 ): boolean {
   if (priorTitle === incomingTitle) return true;
+  const incomingMarker = usSeparateEventMarker(incomingTitle);
+  const priorMarker = usSeparateEventMarker(priorTitle);
+  if (incomingMarker !== priorMarker || incomingMarker === 'other') return false;
+
   const incomingSites = usNamedSites(incomingTitle, location);
   const priorSites = usNamedSites(priorTitle, location);
   const sharesSite = [...incomingSites].some(site => priorSites.has(site));
@@ -969,6 +994,19 @@ export class IncidentTracker {
             if (classified.lifecycleSignal === 'active' &&
                 inc.sources.some(source => source.source === report.source)) continue;
             const title = normalizeIncidentText(report.title);
+            const incomingSites = usNamedSites(title, location);
+            if (incomingSites.size > 0) {
+              const existingSites = new Set<string>();
+              for (const source of inc.sources) {
+                if (source.isLowConfidenceSignal || source.reportKind === 'denial') continue;
+                const prior = this.reportSnapshots.get(source.reportId);
+                if (!prior) continue;
+                for (const site of usNamedSites(normalizeIncidentText(prior.title), location)) {
+                  existingSites.add(site);
+                }
+              }
+              if (existingSites.size > 0 && ![...incomingSites].some(site => existingSites.has(site))) continue;
+            }
             if (!inc.sources.some(source => {
               if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
               const prior = this.reportSnapshots.get(source.reportId);
