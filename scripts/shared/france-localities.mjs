@@ -45,7 +45,10 @@ const PLACE = new RegExp(
   String.raw`(?:(?:^|[.:!?]\s+|\s)(?:(?:[àÀ]|[Aa]ux?)\s+)?\b${SITE_CUE.source}|\b${SITE_CUE.source}|(?:^|[.:!?]\s+|\s)(?:[àÀ]|[Aa]ux?) |^|[.:!?]\s+)((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`,
   'gu',
 );
-const ORIGIN_PREFIX = /\b(?:originaires?|nee?s?)\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
+const PERSON_NOUN = String.raw`(?:homme|femme|victime|jeune|enfant|adolescent|ado|garcon|fille|retraite|habitant|individu|personne|suspect|auteur|conducteur|automobiliste|passager|pieton|cycliste|motard|pere|mere|frere|soeur|fils|eleve|etudiant|ouvrier|salarie|policier|gendarme|pompier|militaire|touriste|senior|octogenaire|septuagenaire|sexagenaire|quinquagenaire|quadragenaire|trentenaire|vingtenaire)e?s?`;
+const ORIGIN_PREFIX = new RegExp(
+  String.raw`\b(?:originaires?|${PERSON_NOUN}\s+nee?s?)\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$`,
+);
 const RESIDENCE_PREFIX = /\b(?:residant|domiciliee?s?|demeurant|habitant|qui\s+(?:reside(?:nt)?|habite(?:nt)?|vit|vivent))\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
 const INCIDENT_AT_RESIDENCE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison))\b/;
 const OTHER_PERSON_HOME_PREFIX = /\b(?:(?:le|la|les|un|une)\s+(?:suspect|auteur|agresseur|tireur)|interpelle|arrete|place en garde|garde a vue)\b/;
@@ -102,10 +105,13 @@ export function frenchLocality(text, fullEvidence = text) {
     const normBefore = normalize(beforePlace);
     if (ORIGIN_PREFIX.test(normBefore)) continue;
     const sentenceBefore = normBefore.split(/[.!?;]/).at(-1);
-    const clauseAfter = normalize(after).replace(/^,\s*/, '').split(/[,;.:!?]/)[0];
-    if (RESIDENCE_PREFIX.test(normBefore) &&
-        !mentionsIncidentAtOwnHome(clauseAfter) &&
-        !mentionsIncidentAtOwnHome(sentenceBefore)) continue;
+    const clausesAfter = normalize(after).replace(/^,\s*/, '').split(/[,;.:!?]/);
+    const hasOwnHomeIncident =
+      mentionsIncidentAtOwnHome(sentenceBefore) ||
+      (text === fullEvidence
+        ? clausesAfter.some(mentionsIncidentAtOwnHome)
+        : mentionsIncidentAtOwnHome(clausesAfter[0]));
+    if (RESIDENCE_PREFIX.test(normBefore) && !hasOwnHomeIncident) continue;
     while (namePrefixes.has(normalize(name))) {
       const next = after.match(/^\s+([\p{L}’'-]+)/u);
       if (!next) break;

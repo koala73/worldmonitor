@@ -1111,13 +1111,16 @@ test('French contracted articles resolve Le/Les communes without summary destina
   assert.equal(residentVsSite.store.incidents[0].location.label, 'Paris');
 
   // Explicit incident at the victim's residence still preserves the headline commune,
-  // including when a suspect is mentioned afterward or "À son domicile" leads the sentence.
-  for (const [id, title, expectedLabel, expectedInsee] of [
-    ['at-residence', 'Un homme domicilié au Mans poignardé à son domicile', 'Le Mans', '72181'],
-    ['at-residence-suspect', 'Un homme résidant à Granville poignardé à son domicile par un suspect', 'Granville', '50218'],
-    ['at-residence-leading', 'À son domicile, un homme résidant à Granville poignardé', 'Granville', '50218'],
+  // including when a suspect is mentioned afterward, "À son domicile" leads the sentence,
+  // or the summary states the attack occurred at the resident's home.
+  for (const [id, title, summary, expectedLabel, expectedInsee] of [
+    ['at-residence', 'Un homme domicilié au Mans poignardé à son domicile', '', 'Le Mans', '72181'],
+    ['at-residence-suspect', 'Un homme résidant à Granville poignardé à son domicile par un suspect', '', 'Granville', '50218'],
+    ['at-residence-leading', 'À son domicile, un homme résidant à Granville poignardé', '', 'Granville', '50218'],
+    ['at-residence-summary', 'Un homme domicilié à Granville poignardé', 'Il a été attaqué à son domicile.', 'Granville', '50218'],
+    ['fire-origin-granville', 'Un incendie né à Granville ravage un immeuble', '', 'Granville', '50218'],
   ]) {
-    const { store } = await produceIncidents(reader([withSnippet(id, title)]), now);
+    const { store } = await produceIncidents(reader([withSnippet(id, title, summary)]), now);
     assert.equal(store.incidents.length, 1, title);
     assert.equal(store.incidents[0].location.label, expectedLabel, title);
     assert.equal(store.incidents[0].location.adminCodes.inseeCode, expectedInsee, title);
