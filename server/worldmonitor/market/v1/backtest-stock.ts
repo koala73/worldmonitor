@@ -139,10 +139,17 @@ export function simulateEvaluation(
   let exitPrice = windowClose;
   let outcome = 'window_close';
 
+  // A bar that opens past a level fills at the open, not at the skipped level.
+  // The open comes first, so a target gap is checked before the bar's stop.
   for (const bar of forwardBars) {
     if (direction === 'long') {
+      if (bar.open >= takeProfit) {
+        exitPrice = bar.open;
+        outcome = 'take_profit';
+        break;
+      }
       if (bar.low <= stopLoss) {
-        exitPrice = stopLoss;
+        exitPrice = Math.min(bar.open, stopLoss);
         outcome = 'stop_loss';
         break;
       }
@@ -154,8 +161,13 @@ export function simulateEvaluation(
       continue;
     }
 
+    if (bar.open <= takeProfit) {
+      exitPrice = bar.open;
+      outcome = 'take_profit';
+      break;
+    }
     if (bar.high >= stopLoss) {
-      exitPrice = stopLoss;
+      exitPrice = Math.max(bar.open, stopLoss);
       outcome = 'stop_loss';
       break;
     }

@@ -872,6 +872,39 @@ describe('simulateEvaluation', () => {
     assert.equal(evaluation?.outcome, 'window_close');
     assert.equal(evaluation?.directionCorrect, false);
   });
+
+  const sellAnalysis = {
+    ...analysis, signal: 'Sell', stopLoss: 105, takeProfit: 90,
+  } as Parameters<typeof simulateEvaluation>[0];
+  const gapBar = (open: number, low: number, high: number) => ({ timestamp: 0, open, high, low, close: open, volume: 1 });
+
+  for (const { name, record, bars, outcome, exitPrice, returnPct } of [
+    { name: 'long stop gapped through', record: analysis, bars: [gapBar(85, 84, 88)], outcome: 'stop_loss', exitPrice: 85, returnPct: -15 },
+    { name: 'long target gapped through', record: analysis, bars: [gapBar(115, 112, 116)], outcome: 'take_profit', exitPrice: 115, returnPct: 15 },
+    { name: 'short stop gapped through', record: sellAnalysis, bars: [gapBar(112, 111, 114)], outcome: 'stop_loss', exitPrice: 112, returnPct: -12 },
+    { name: 'short target gapped through', record: sellAnalysis, bars: [gapBar(84, 82, 86)], outcome: 'take_profit', exitPrice: 84, returnPct: 16 },
+  ]) {
+    it(`fills at the open when a bar opens past the level: ${name}`, () => {
+      const evaluation = simulateEvaluation(record, bars);
+      assert.equal(evaluation?.outcome, outcome);
+      assert.equal(evaluation?.exitPrice, exitPrice);
+      assert.equal(evaluation?.simulatedReturnPct, returnPct);
+    });
+  }
+
+  it('takes the profit at the open when the same bar later trades down through the stop', () => {
+    const evaluation = simulateEvaluation(analysis, [gapBar(112, 94, 113)]);
+    assert.equal(evaluation?.outcome, 'take_profit');
+    assert.equal(evaluation?.exitPrice, 112);
+  });
+
+  it('still fills at the level when the bar opens between the stop and the target', () => {
+    const stopped = simulateEvaluation(analysis, [gapBar(98, 94, 99)]);
+    assert.equal(stopped?.exitPrice, 95);
+    const both = simulateEvaluation(analysis, [gapBar(100, 94, 111)]);
+    assert.equal(both?.outcome, 'stop_loss');
+    assert.equal(both?.exitPrice, 95);
+  });
 });
 
 describe('technical-only backtest disclosure', () => {

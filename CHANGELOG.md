@@ -6,6 +6,7 @@ All notable changes to World Monitor are documented here.
 
 ### Fixed
 
+- **Stock backtests no longer fill a stop-loss at a price the market skipped**: when a stock opened past a signal's stop-loss or take-profit level, the simulated trade still exited at that level, so an overnight drop from $100 to $85 with a $95 stop counted as a 5% loss. The trade now exits at the opening price.
 - **Net insider selling reads `-$1.2M`, not `$-1.2M`**: the Insider Activity section of a stock report put the minus sign after the dollar sign whenever sales exceeded purchases.
 - **Dates without a time no longer read a day early in the Americas**: a defense patent, the EU CISS reading in the Financial Stress panel and a tech event in search each carry a plain calendar day. The dashboard read it as midnight UTC and formatted it in the viewer's time zone, so west of UTC November 25 read "Nov 24". They now show the day the source states.
 - **Live Event Pulse now prioritizes named locations in news headlines** (#13207). Reports of drone and missile strikes on Kyiv now light up Kyiv on the map. Military terms and publisher credits alone no longer trigger a flash.
