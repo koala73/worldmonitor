@@ -252,6 +252,20 @@ describe("credit for the unused period", () => {
     expect(dodo.changePlan.mock.calls[0]![1]).toMatchObject({ discount_code: quotedCode });
     expect(Date.parse(dodo.createDiscount.mock.calls[0]![0].expires_at)).toBeGreaterThan(Date.parse("2027-01-02T01:00:00Z"));
   });
+
+  test("a quote and confirm both taken just after midnight never credit less than shown", async () => {
+    serve({ paid: [percent(6000)] });
+    const user = await setup();
+    vi.setSystemTime(Date.parse("2027-01-02T00:10:00Z"));
+    await user.action(api.payments.billing.upgradeToProBusiness, { confirm: false });
+    const [quotedCode] = [...codes.keys()];
+    vi.setSystemTime(Date.parse("2027-01-02T00:20:00Z"));
+    await user.action(api.payments.billing.upgradeToProBusiness, { confirm: true });
+    const sent = dodo.changePlan.mock.calls[0]![1] as { discount_code: string };
+    const extra = codes.get(sent.discount_code)!.amount - codes.get(quotedCode!)!.amount;
+    expect(extra).toBeGreaterThan(0);
+    expect(extra).toBeLessThan(20); // one day of credit
+  });
 });
 
 describe("planChangeCredit helpers", () => {
