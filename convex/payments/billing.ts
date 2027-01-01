@@ -52,6 +52,7 @@ import { isLikelyBillingEmailTypo } from "../lib/billingEmailTypo";
 import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
 import { activePromoFor, promoPriceCents } from "../../shared/promo-campaign";
 import {
+  CREDIT_CONFIRM_GRACE_MS,
   creditCodeExpiry,
   findPeriodPaymentId,
   periodPriceShare,
@@ -4790,7 +4791,8 @@ async function resolvePlanChangeCreditCode(
   if (share === null) throw new Error(`discounts on the running period cannot be read: ${paymentId}`);
   if (share >= 1) return null;
 
-  const now = Date.now();
+  // Just after midnight a confirm keeps the day its quote was shown on.
+  const now = listPreview ? Date.now() : Date.now() - CREDIT_CONFIRM_GRACE_MS;
   const { new_plan: newPlan } = listPreview ?? await client.subscriptions.previewChangePlan(
     dodoSubscriptionId,
     planChangeParams(toProductId, null),

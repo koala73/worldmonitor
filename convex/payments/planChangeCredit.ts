@@ -112,9 +112,15 @@ export function startOfUtcDay(now: number): number {
   return Math.floor(now / DAY_MS) * DAY_MS;
 }
 
-/** When a day's code stops working: an hour into the next day, for a confirm sent at midnight. */
+/**
+ * How far back a confirm looks for its quote's day. Without it, a quote shown
+ * before midnight UTC and confirmed after would charge a day more than shown.
+ */
+export const CREDIT_CONFIRM_GRACE_MS = 3_600_000;
+
+/** When a day's code stops working: past the last confirm that may still use it. */
 export function creditCodeExpiry(now: number): string {
-  return new Date(startOfUtcDay(now) + DAY_MS + 3_600_000).toISOString();
+  return new Date(startOfUtcDay(now) + DAY_MS + 2 * CREDIT_CONFIRM_GRACE_MS).toISOString();
 }
 
 /**

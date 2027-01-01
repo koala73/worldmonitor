@@ -169,7 +169,7 @@ describe("credit for the unused period", () => {
       restricted_to: [BUSINESS.dodoProductId],
       subscription_cycles: 1,
       usage_limit: 3,
-      expires_at: "2027-01-02T01:00:00.000Z",
+      expires_at: "2027-01-02T02:00:00.000Z",
     });
   });
 
@@ -236,6 +236,21 @@ describe("credit for the unused period", () => {
     const user = await setup();
     await expect(user.action(api.payments.billing.upgradeToProBusiness, { confirm: true })).rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
     expect(dodo.changePlan).not.toHaveBeenCalled();
+    serve({ paid: [percent(6000)] });
+    await user.action(api.payments.billing.upgradeToProBusiness, { confirm: true });
+    expect(dodo.changePlan).toHaveBeenCalledTimes(1);
+  });
+
+  test("a quote confirmed just after midnight keeps the credit it showed", async () => {
+    serve({ paid: [percent(6000)] });
+    const user = await setup();
+    vi.setSystemTime(Date.parse("2027-01-01T23:59:30Z"));
+    await user.action(api.payments.billing.upgradeToProBusiness, { confirm: false });
+    const [quotedCode] = [...codes.keys()];
+    vi.setSystemTime(Date.parse("2027-01-02T00:45:00Z"));
+    await user.action(api.payments.billing.upgradeToProBusiness, { confirm: true });
+    expect(dodo.changePlan.mock.calls[0]![1]).toMatchObject({ discount_code: quotedCode });
+    expect(Date.parse(dodo.createDiscount.mock.calls[0]![0].expires_at)).toBeGreaterThan(Date.parse("2027-01-02T01:00:00Z"));
   });
 });
 
