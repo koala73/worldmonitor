@@ -59,7 +59,8 @@ export function discoverStatkz(html, links) {
 }
 
 export function parseStatkz(sheets, expectedDate) {
-  const rows = sheets.find(rows => /^5\. Average prices for socially important food products as of/i.test(text(rows[0]?.[0])));
+  // The sheet number moves when the publisher renumbers the index sheets, so match the title only.
+  const rows = sheets.find(rows => /^\d+\. Average prices for socially important food products as of/i.test(text(rows[0]?.[0])));
   if (!rows) throw new Error('statkz average price sheet missing (format changed)');
   const date = longDate(text(rows[0][0]));
   if (!date || date !== expectedDate) throw new Error(`statkz sheet date ${date || 'missing'} does not match report ${expectedDate}`);

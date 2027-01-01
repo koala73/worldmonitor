@@ -31,6 +31,7 @@ import {
   TREASURY_CANONICAL_KEY as SEEDED_TREASURY_KEY,
   TREASURY_LATEST_KEY as SEEDED_TREASURY_LATEST,
   TREASURY_START_YEAR as SEEDED_TREASURY_START,
+  fetchTreasuryCurve,
   parseTreasuryYieldXml,
   treasuryYearShard,
 } from '../scripts/seed-us-treasury-par-yield.mjs';
@@ -185,6 +186,56 @@ describe('Treasury par yield XML', () => {
       Date.parse('2026-09-21T00:00:00Z'),
     ]);
     assert.equal(curves[2]?.tenYear, 4.96);
+  });
+});
+
+describe('Treasury year documents', () => {
+  const yearXml = (year: number) => `<feed><entry><m:properties>
+<d:NEW_DATE m:type="Edm.DateTime">${year}-12-31T00:00:00</d:NEW_DATE>
+<d:BC_10YEAR m:type="Edm.Double">4.10</d:BC_10YEAR>
+</m:properties></entry></feed>`;
+  const serve = (overrides: Record<number, () => Response>) => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const year = Number(new URL(String(input)).searchParams.get('field_tdr_date_value'));
+      return overrides[year]?.() ?? new Response(yearXml(year));
+    }) as typeof fetch;
+  };
+  const empty = () => new Response('<feed></feed>');
+  const notFound = () => new Response('Page not found', { status: 404 });
+
+  it('keeps the curve through the new year while Treasury has no document for it', async () => {
+    // 2027-01-01: Treasury answered 404 for 2027 until its first business day was published.
+    for (const response of [notFound, empty]) {
+      for (const day of ['01', '04']) {
+        serve({ 2027: response });
+        const { curves } = await fetchTreasuryCurve(new Date(`2027-01-${day}T08:09:00Z`));
+        assert.equal(curves.length, 2026 - SEEDED_TREASURY_START + 1);
+        assert.equal(curves.at(-1)?.date, '2026-12-31');
+      }
+    }
+  });
+
+  it('still fails on a missing past year, another error, or a current year missing after its first business day', async () => {
+    serve({ 2026: notFound, 2027: notFound });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-01T08:00:00Z')), /2026 HTTP 404/);
+    serve({ 2027: () => new Response('', { status: 503 }) });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-01T08:00:00Z')), /2027 HTTP 503/);
+    // January 4 is published that evening (about 20:30 UTC or later), so the year stops being optional before then.
+    serve({ 2027: notFound });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-04T20:00:00Z')), /2027 HTTP 404/);
+    // Monday January 4 was published, so its curve is already stored: a missing document must not replace it.
+    serve({ 2027: notFound });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-05T08:00:00Z')), /2027 HTTP 404/);
+    serve({ 2027: empty });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-05T08:00:00Z')), /2027 parsed no business days/);
+    // January 2, 2026 was a Friday.
+    serve({ 2026: notFound });
+    assert.equal((await fetchTreasuryCurve(new Date('2026-01-02T08:00:00Z'))).curves.at(-1)?.date, '2025-12-31');
+    await assert.rejects(fetchTreasuryCurve(new Date('2026-01-03T08:00:00Z')), /2026 HTTP 404/);
+    // January 1, 2034 is a Sunday, so Monday the 2nd is the holiday and the 3rd is the first business day.
+    serve({ 2034: notFound });
+    assert.equal((await fetchTreasuryCurve(new Date('2034-01-03T08:00:00Z'))).curves.at(-1)?.date, '2033-12-31');
+    await assert.rejects(fetchTreasuryCurve(new Date('2034-01-04T08:00:00Z')), /2034 HTTP 404/);
   });
 });
 
