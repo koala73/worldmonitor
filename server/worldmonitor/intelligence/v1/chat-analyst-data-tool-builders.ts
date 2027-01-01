@@ -5,78 +5,41 @@
  * (`sanitizeForPromptLine`): each payload carries third-party text.
  */
 import {
-  MAX_DATASET_BLOCK_CHARS,
-  clean,
   countBy,
-  countryName,
   enumWord,
+  scopeCodes,
+  scopeLabel,
+  type DatasetBuildInput,
+  type Row,
+} from './chat-analyst-datasets';
+import {
+  MAX_DATASET_BLOCK_CHARS,
+  andList,
+  clean,
+  countryName,
+  fitRows,
   int,
   isRow,
   num,
   rows,
-  scopeCodes,
-  scopeLabel,
+  shownOf,
+  signed,
   snapshotLine,
+  tally,
   utcDay,
   utcMinute,
-  type DatasetBuildInput,
-  type Row,
-} from './chat-analyst-datasets';
+} from './chat-analyst-format';
 import { haversineKm } from '../../../../shared/geo-distance.js';
 import { normalizeCityKey, resolveGeoCities, type GeoCity } from './chat-analyst-geo-scope';
 import { normalizePhrase } from './chat-analyst-vocabulary';
 
 // ── Shared row helpers ───────────────────────────────────────────────────────
 
-/** `+2.1`, `-0.4`, `0.0`. */
-export function signed(n: number, digits = 1): string {
-  return `${n > 0 ? '+' : ''}${n.toFixed(digits)}`;
-}
+// The sibling builder modules import the shared helpers from here.
+export { fitRows, signed, tally, shownOf } from './chat-analyst-format';
 
 export function iso2(v: unknown): string {
   return clean(v, 2).toUpperCase();
-}
-
-/** `a 12, b 3`, largest first, capped. */
-export function tally(pairs: ReadonlyArray<[string, number]>, cap: number): string {
-  return pairs.slice(0, cap).map(([k, n]) => `${k} ${int(n)}`).join(', ');
-}
-
-/** The line that keeps a capped list from reading as the whole set. */
-export function shownOf(shown: number, total: number, what: string): string[] {
-  return shown < total ? [`Shows ${int(shown)} of ${int(total)} ${what}.`] : [];
-}
-
-/**
- * `head`, then as many of `rowLines` as the block's size cap and `max` allow,
- * then the line that says how many were left out. The loader cuts a block at
- * the cap, and a list cut there loses that line: this one never reaches it.
- */
-export function fitRows(
-  head: readonly string[],
-  rowLines: readonly string[],
-  what: string,
-  max = rowLines.length,
-  total = rowLines.length,
-  reserveExtraChars = 0,
-): string[] {
-  const budget = Math.max(0, MAX_DATASET_BLOCK_CHARS - reserveExtraChars);
-  const candidates = rowLines.slice(0, max);
-  if (candidates.length === total && [...head, ...candidates].join('\n').length <= budget) {
-    return [...head, ...candidates];
-  }
-  const out = [...head];
-  // Room is kept for the closing line at its longest, so it is never the part that gets cut.
-  const closing = shownOf(0, total, what)[0]?.length ?? 0;
-  let used = head.reduce((sum, line) => sum + line.length + 1, 0) + closing + int(total).length;
-  let shown = 0;
-  for (const line of candidates) {
-    if (used + line.length + 1 > budget) break;
-    out.push(line);
-    used += line.length + 1;
-    shown += 1;
-  }
-  return [...out, ...shownOf(shown, total, what)];
 }
 
 /** The question's own words, minus the ones every question carries. */
@@ -150,7 +113,7 @@ export function buildWeatherAlerts(data: unknown, input: DatasetBuildInput): str
     `Weather alerts in force from the US National Weather Service, Environment Canada and the WMO severe-weather hub: ${all.length} active${all.length ? ` (${tally(countBy(all, severity), 4)})` : ''}.${expired ? ` ${expired} more had expired by the time of this answer and ${expired === 1 ? 'is' : 'are'} left out.` : ''} The feed keeps the strongest alerts up to a cap of 50 across all countries, so it is not every alert in force. ${snapshotLine(input.fetchedAt)}`.trim(),
   ];
   if (failed.length) {
-    const names = failed.length > 1 ? `${failed.slice(0, -1).join(', ')} and ${failed[failed.length - 1]}` : failed[0]!;
+    const names = andList(failed);
     lines.push(`${names.charAt(0).toUpperCase()}${names.slice(1)} could not be reached for this refresh. ${failed.length > 1 ? 'Their' : 'Its'} alerts are carried over from the previous refresh, and newer ones are missing.`);
   }
   if (all.length) lines.push(`By country: ${tally(countBy(all, (a) => countryName(a.countryCode)), 8)}.`);
