@@ -79,10 +79,9 @@ export default async function handler(req: Request): Promise<Response> {
   const premium = await isCallerPremium(req);
   const bypassCache = new URL(req.url).searchParams.get('verify') === 'annual';
   const ent = (premium || bypassCache) && session.userId ? await getEntitlements(session.userId, { bypassCache, requireMonthlySubscriptionShape: true }) : null;
-  const isPro = premium || (hasCurrentEntitlementCoverage(ent) && ent.features?.tier >= 1);
-  const planKey = hasCurrentEntitlementCoverage(ent)
-    && !ent.account
-    && ent.features?.tier >= 1
+  const covered = hasCurrentEntitlementCoverage(ent) && ent.features?.tier >= 1;
+  const isPro = premium || covered;
+  const planKey = covered && !ent.account
     && (ent.planKey === 'pro_annual' || (ent.planKey === 'pro_monthly' && (ent.monthlySubscriptionUntil ?? 0) > Date.now()))
     ? ent.planKey : undefined;
   return new Response(JSON.stringify({ isPro, planKey }), {
