@@ -109,6 +109,7 @@ test('macro retries persist their turn and acknowledge completed failures throug
   assert.deepEqual(commands[1].slice(3, 5), commands[0].slice(3, 5));
   assert.match(source, /getUTCHours\(\) === 10/);
   assert.match(source, /prefetchFreshness: true/);
+  assert.match(source, /pauseRepeatedFailures: true/);
   assert.match(source, /maxBundleMs: 550_000/);
   assert.ok(5_000 + 550_000 + 5_000 < 600_000, 'lease, complete runner budget and acknowledgement fit the container deadline');
   assert.match(source, /onTerminalComplete:[\s\S]+acknowledgeBundleTurn\('macro', claim\)/);
