@@ -347,4 +347,28 @@ describe("repriceAnnualRenewals", () => {
     expect(dodo.list).not.toHaveBeenCalled();
     expect(dodo.changePlan).not.toHaveBeenCalled();
   });
+
+  test("final claim release does not delete a newer customer claim taken after the repricing webhook cleared the job's claim", async () => {
+    add(sub("sub_race"));
+    const t = convexTest(schema, modules);
+    const customerClaimedAt = NOW + 500;
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: LIST });
+      // Simulate the repricing webhook clearing the job's claim, followed by a
+      // customer confirm acquiring a newer claim before read-back finishes.
+      await t.run(async (ctx) => {
+        const existing = await ctx.db
+          .query("proBusinessUpgradeClaims")
+          .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", id))
+          .first();
+        if (existing) await ctx.db.delete(existing._id);
+        await ctx.db.insert("proBusinessUpgradeClaims", {
+          dodoSubscriptionId: id,
+          claimedAt: customerClaimedAt,
+        });
+      });
+    });
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: ["sub_race"], failed: [] });
+    expect(await claims(t)).toMatchObject([{ dodoSubscriptionId: "sub_race", claimedAt: customerClaimedAt }]);
+  });
 });

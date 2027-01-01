@@ -265,8 +265,9 @@ export const repriceAnnualRenewals = internalAction({
         continue;
       }
       // The same claim a customer's own plan change takes, so the two never overlap.
+      const claimedAt = Date.now();
       if (apply && !(await ctx.runMutation(internal.payments.billing.claimProBusinessUpgrade, {
-        dodoSubscriptionId: id, now: Date.now(),
+        dodoSubscriptionId: id, now: claimedAt,
       }))) {
         summary.busy.push(id);
         continue;
@@ -319,7 +320,10 @@ export const repriceAnnualRenewals = internalAction({
         // Guard the release so a transient mutation error does not abort later subscriptions.
         if (apply && !unsettled) {
           try {
-            await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, { dodoSubscriptionId: id });
+            await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, {
+              dodoSubscriptionId: id,
+              expectedClaimedAt: claimedAt,
+            });
           } catch (releaseErr) {
             console.error(
               `[billing] annual renewal reprice failed to release claim for ${id}:`,
