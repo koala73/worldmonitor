@@ -167,6 +167,69 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
+  it('protects only the Clerk modal from automatic translation', async () => {
+    installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    await clerk.openSignIn();
+    await vi.waitFor(() => expect(document.querySelector('.cl-modal')?.getAttribute('translate')).toBe('no'));
+    expect(document.body.getAttribute('translate')).toBeNull();
+  });
+
+  it.each(['delay', 'script', 'late form', 'blocked', 'rejected'])(
+    'offers early hosted recovery without ending the form check (%s)', async state => {
+      const original = location.href;
+      history.replaceState(null, '', '/dashboard?private=1');
+      const fake = installFakeClerk(null);
+      fake.openSignIn.mockImplementation(() => {});
+      const clerk = await import('@/services/clerk');
+      await clerk.initClerk();
+      let safe = true;
+      const unregister = clerk.registerDashboardReloadGuard(() => safe);
+      const failure = vi.fn();
+      window.addEventListener('wm:auth-unavailable', failure);
+      vi.useFakeTimers();
+      try {
+        await clerk.openSignIn();
+        const button = () => document.querySelector<HTMLButtonElement>('.toast-notification-action');
+        if (state === 'script') {
+          const script = document.createElement('script');
+          script.src = 'https://clerk.example.test/npm/@clerk/ui@1.42.4/dist/ui-common.js';
+          document.head.append(script);
+          script.dispatchEvent(new Event('error'));
+          script.remove();
+          await vi.advanceTimersByTimeAsync(500);
+        } else {
+          await vi.advanceTimersByTimeAsync(9_999);
+          expect(button()).toBeNull();
+          await vi.advanceTimersByTimeAsync(1);
+        }
+        expect(button()?.textContent).toBe('Open sign-in page');
+        if (state === 'script') {
+          await vi.advanceTimersByTimeAsync(35_000);
+          expect(document.querySelectorAll('.toast-notification-action')).toHaveLength(1);
+        }
+        expect(fake.redirectToSignIn).not.toHaveBeenCalled();
+        expect(failure).not.toHaveBeenCalled();
+        if (state === 'late form') mountForm();
+        if (state === 'blocked') safe = false;
+        if (state === 'rejected') fake.redirectToSignIn.mockRejectedValueOnce(new Error('offline'));
+        button()!.click();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(fake.redirectToSignIn).toHaveBeenCalledTimes(['late form', 'blocked'].includes(state) ? 0 : 1);
+        if (state === 'rejected') expect(button()?.textContent).toBe('Open sign-in page');
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(failure).toHaveBeenCalledTimes(['blocked', 'rejected'].includes(state) ? 1 : 0);
+        if (state === 'late form') expect(button()).toBeNull();
+      } finally {
+        unregister();
+        window.removeEventListener('wm:auth-unavailable', failure);
+        history.replaceState(null, '', original);
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw', 'destroyed', 'email intent', 'stored', 'blocked', 'replaced'])(
     'offers hosted recovery only for a stalled web dashboard (%s)', async state => {
       const original = location.href;
