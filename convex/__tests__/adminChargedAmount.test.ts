@@ -196,6 +196,8 @@ test.each([
   [18854, "gbp", "£188.54 GBP"],
   [35000, "JPY", "¥35000 JPY"],
   [330000, "KRW", "330000 KRW"],
+  [6123000, "VND", "6123000 VND"],
+  [215000, "clp", "215000 CLP"],
 ])("formatMoney(%i, %s) is %s", (amount, currency, expected) => {
   expect(formatMoney(amount, currency)).toBe(expected);
 });

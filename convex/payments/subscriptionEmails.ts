@@ -377,12 +377,17 @@ function userWelcomeHtml(planName: string, planKey: string, signInEmail?: string
 const CURRENCY_SYMBOL: Record<string, string> = {
   USD: "$", EUR: "€", GBP: "£", CAD: "$", AUD: "$", JPY: "¥", INR: "₹",
 };
+/**
+ * Currencies Dodo sends in whole units, because they have no minor unit.
+ * List: https://docs.dodopayments.com/integrations/datafast
+ */
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
+]);
 export function formatMoney(amountMinor: number, currency: string): string {
   const cur = currency.toUpperCase();
   const symbol = CURRENCY_SYMBOL[cur] ?? "";
-  // JPY and KRW have no minor unit — Dodo still passes integers in the
-  // smallest unit, but there the "smallest unit" is the yen or won itself.
-  const divisor = cur === "JPY" || cur === "KRW" ? 1 : 100;
+  const divisor = ZERO_DECIMAL_CURRENCIES.has(cur) ? 1 : 100;
   const major = (amountMinor / divisor).toFixed(divisor === 1 ? 0 : 2);
   return symbol ? `${symbol}${major} ${cur}` : `${major} ${cur}`;
 }

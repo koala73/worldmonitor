@@ -887,6 +887,32 @@ describe("repriceAnnualRenewals", () => {
     expect(posted(fetchMock, 1).to).toEqual(["working@example.com"]);
   });
 
+  // The correction reaches Dodo first, and a webhook after it makes the row newer
+  // than the correction, so only a fresh read shows the working address.
+  test("reads the address from Dodo again after a rate-limit wait", async () => {
+    const fetchMock = mockResend(ok);
+    fetchMock.mockImplementationOnce(async () => new Response("slow down", { status: 429 }));
+    add(movedSub("sub_wait_fix", "old@example.com"));
+    const t = convexTest(schema, modules);
+    const rowId = await insertRow(t, "sub_wait_fix", "old@example.com");
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      add(movedSub("sub_wait_fix", "corrected@example.com"));
+      await t.run((ctx) => ctx.db.patch(rowId, {
+        billingEmailOverride: { email: "corrected@example.com", observedAt: NOW + 1000 },
+        rawPayload: { customer: { email: "corrected@example.com" } },
+        updatedAt: NOW + 2000,
+      }));
+    });
+    try {
+      expect(await t.action(send, notice("sub_wait_fix"))).toEqual({ sent: false });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      restoreSleep();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(posted(fetchMock, 1).to).toEqual(["corrected@example.com"]);
+  });
+
   test("a customer billed in pounds sees pounds", async () => {
     const fetchMock = mockResend(ok);
     add(sub("sub_gbp", {

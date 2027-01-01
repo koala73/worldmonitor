@@ -174,17 +174,18 @@ export const sendAnnualRenewalPriceDropEmail = internalAction({
         return { sent: false };
       }
       const client = getDodoClient({ timeout: DODO_TIMEOUT_MS, maxRetries: 0 });
-      const live = toRenewalSubscription(await client.subscriptions.retrieve(id));
+      const readDodo = async () => toRenewalSubscription(await client.subscriptions.retrieve(id));
+      const live = await readDodo();
       if (!matchesQuote(live, args) || live.cancel_at_next_billing_date === true) {
         console.log(`${label}: not sent, Dodo does not show a renewal at the quoted price`);
         return { sent: false };
       }
-      const resolveRecipient = () =>
+      const resolveRecipient = (sub: RenewalSubscription) =>
         ctx.runQuery(internal.payments.annualRenewalPrice.resolveRenewalEmailRecipient, {
           dodoSubscriptionId: id,
-          dodoEmail: live.customer?.email ?? undefined,
+          dodoEmail: sub.customer?.email ?? undefined,
         });
-      const recipient = await resolveRecipient();
+      const recipient = await resolveRecipient(live);
       if (recipient.email === null) {
         const report = recipient.reason === "account_deleting" ? console.log : console.error;
         report(`${label}: not sent, ${recipient.reason}`);
@@ -199,12 +200,12 @@ export const sendAnnualRenewalPriceDropEmail = internalAction({
         ...buildAnnualRenewalPriceDropEmail(args),
         purpose: "transactional",
         idempotencyKey: `annual-renewal-reprice-${id}-${args.nextBillingDateIso.slice(0, 10)}`,
-        stillWanted: async () => (await resolveRecipient()).email === to,
+        stillWanted: async () => (await resolveRecipient(await readDodo())).email === to,
       });
       if (!result.sent) {
         console.log(`${label}: not sent, ${result.reason}`);
         // A customer who corrected the address meanwhile still gets the notice.
-        const latest = await resolveRecipient();
+        const latest = await resolveRecipient(await readDodo());
         if (latest.email === null || latest.email === to) await finish();
         return { sent: false };
       }
