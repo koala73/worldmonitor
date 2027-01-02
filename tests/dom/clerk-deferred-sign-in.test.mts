@@ -909,6 +909,93 @@ describe('Sign In clicked before Clerk loads', () => {
     expect(fake.openSignIn).not.toHaveBeenCalled();
     expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open.');
   });
+
+  describe('when the Clerk scripts never arrive', () => {
+    let scripts: HTMLScriptElement[] = [];
+    const notice = () => document.querySelector('.toast-notification');
+    const retryButton = () => document.querySelector<HTMLButtonElement>('.toast-notification-action');
+
+    /** chunk-reload.ts keeps the fetch it finds at import, so stub before importing. */
+    async function loadClerkWithServer(reachable: boolean) {
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        if (!reachable) throw new TypeError('Failed to fetch');
+        return new Response(null, { status: 200 });
+      }));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      // happy-dom fails a script inside appendChild. Browsers report it later,
+      // so hold the tags and let each test decide what happens to them.
+      scripts = [];
+      vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+        scripts.push(node as unknown as HTMLScriptElement);
+        return node;
+      });
+      vi.useFakeTimers();
+      return import('@/services/clerk');
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      ['openSignUp', 'Create account could not open.'],
+      ['openSignIn', 'Sign in could not open.'],
+    ] as const)('blames the connection, not an ad blocker, when our server is unreachable too (%s)', async (action, title) => {
+      const clerk = await loadClerkWithServer(false);
+      const opened = clerk[action]();
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(scripts).toHaveLength(2);
+      expect(notice()).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      await opened;
+      expect(notice()?.textContent).toContain(title);
+      expect(notice()?.textContent).toContain('Check your connection');
+      expect(notice()?.textContent).not.toContain('ad blocker');
+      expect(retryButton()?.textContent).toBe('Try again');
+    });
+
+    it('still names a likely blocker when only the Clerk host fails', async () => {
+      const clerk = await loadClerkWithServer(true);
+      const opened = clerk.openSignUp();
+      await vi.advanceTimersByTimeAsync(0);
+      scripts.find(script => script.src.includes('/@clerk/ui@'))!.dispatchEvent(new Event('error'));
+      await opened;
+      expect(notice()?.textContent).toContain('ad blocker');
+      expect(notice()?.textContent).toContain('clerk.worldmonitor.app');
+      expect(retryButton()?.textContent).toBe('Try again');
+    });
+
+    it('opens the form the visitor asked for when Try again finds Clerk', async () => {
+      const clerk = await loadClerkWithServer(false);
+      const opened = clerk.openSignUp('workspace-save');
+      await vi.advanceTimersByTimeAsync(15_000);
+      await opened;
+      const fake = installFakeClerk(null);
+      retryButton()!.click();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(fake.openSignUp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        unsafeMetadata: { wmSignupIntent: 'workspace-save' },
+      }));
+      expect(fake.openSignIn).not.toHaveBeenCalled();
+      expect(notice()).toBeNull();
+    });
+
+    it('drops an old failure notice when the visitor starts again elsewhere', async () => {
+      const clerk = await loadClerkWithServer(false);
+      const first = clerk.openSignUp();
+      await vi.advanceTimersByTimeAsync(15_000);
+      await first;
+      expect(retryButton()).not.toBeNull();
+      const second = clerk.openSignIn();
+      expect(notice()).toBeNull();
+      await vi.advanceTimersByTimeAsync(15_000);
+      await second;
+      expect(document.querySelectorAll('.toast-notification')).toHaveLength(1);
+      expect(notice()?.textContent).toContain('Sign in could not open.');
+    });
+  });
 });
 
 describe('dashboard Clerk translator isolation and modal switch safety', () => {

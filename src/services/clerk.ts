@@ -22,6 +22,7 @@
  */
 
 import type { Clerk } from '@clerk/clerk-js';
+import { serverAnswers } from '@/bootstrap/chunk-reload';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import type { SignupIntent } from '../../shared/signup-intent';
 import { signupIntentProps } from '../../shared/clerk-signup-intent';
@@ -556,7 +557,7 @@ export function toDashboardAuthUnavailableReason(
 // Report a Clerk UI-open failure as a single handled Sentry event. The deferred
 // Sentry queue keeps @sentry/browser behind the shared scheduler, and telemetry
 // stays strictly best-effort — it must never throw into a click handler.
-function captureClerkSurfaceFailure(action: string, err: unknown, reason: string): void {
+function captureClerkSurfaceFailure(action: string, err: unknown, reason: string, serverReached?: boolean): void {
   const failure = toDashboardAuthUnavailableReason(reason, err);
   // These WebViews often cannot reach Clerk's CDN (WORLDMONITOR-T7).
   if ((failure === 'clerk_load_failed' || failure === 'clerk_load_timeout') && isChineseInAppBrowserUserAgent()) return;
@@ -584,6 +585,7 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
       tags: {
         surface: 'clerk', action, reason, kind: 'auth_surface_failed',
         ...(form && { form_state: form.formState, page_translated: form.translated ? 'yes' : 'no' }),
+        ...(serverReached !== undefined && { server_reached: serverReached ? 'yes' : 'no' }),
       },
       ...(form && { contexts: { clerk_form: { ...form } } }),
       fingerprint: ['dashboard-clerk', action, reason, errorName],
@@ -608,7 +610,7 @@ function captureLateAuthForm(action: string, waitedMs: number, form: AuthFormDia
 
 export interface ClerkSurfaceFailureEffects {
   notify: (message: string) => void;
-  capture: (action: string, err: unknown, reason: string) => void;
+  capture: (action: string, err: unknown, reason: string, serverReached?: boolean) => void;
   log: (message: string, err: unknown) => void;
 }
 
@@ -620,21 +622,27 @@ const defaultSurfaceFailureEffects: ClerkSurfaceFailureEffects = {
   log: (message, err) => console.error(message, err),
 };
 
+const SERVER_UNREACHABLE_HINT = 'World Monitor is not responding either. Check your connection, then try again.';
+
 /**
  * A Sign in / Create account click that cannot open Clerk must say so. Before
  * #9396 the failure only reached the console and Sentry, so the button looked
- * dead. Exported for testing.
+ * dead. `serverReached` is set when our own server was asked too: if it does
+ * not answer, the connection failed, not a blocker. Exported for testing.
  */
 export function reportClerkSurfaceFailure(
   action: 'open-sign-in' | 'open-sign-up',
   reason: string,
   err: unknown,
   effects: ClerkSurfaceFailureEffects = defaultSurfaceFailureEffects,
+  serverReached?: boolean,
 ): void {
   effects.log(`[clerk] ${action} failed (${reason}):`, err);
-  effects.capture(action, err, reason);
+  effects.capture(action, err, reason, serverReached);
   const what = action === 'open-sign-in' ? 'Sign in' : 'Create account';
-  const hint = err instanceof SiteDataBlockedError ? SITE_DATA_BLOCKED_MESSAGE : AUTH_BLOCKED_HINT;
+  const hint = err instanceof SiteDataBlockedError ? SITE_DATA_BLOCKED_MESSAGE
+    : serverReached === false ? SERVER_UNREACHABLE_HINT
+      : AUTH_BLOCKED_HINT;
   effects.notify(`${what} could not open. ${hint}`);
 }
 
@@ -844,6 +852,24 @@ function openClerkSurface(
     endRetry();
     if (signal.aborted) return;
     reportClerkSurfaceFailure(action, reason, err);
+  };
+  // Clerk never loaded, so its hosted page cannot be offered. Say whether the
+  // connection or a blocker is the likely cause, and let the visitor retry.
+  const onLoadFail = async (err: unknown): Promise<void> => {
+    const serverReached = err instanceof SiteDataBlockedError ? undefined : await serverAnswers();
+    endRetry();
+    if (signal.aborted) return;
+    reportClerkSurfaceFailure(action, 'clerk-load-failed', err, {
+      ...defaultSurfaceFailureEffects,
+      notify: (message) => {
+        if (typeof document === 'undefined') return;
+        const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, {
+          label: 'Try again',
+          onClick: () => { if (!clerkInstance?.user) void openClerkSurface(action, source); },
+        }, /* preserveAction */ true);
+        signal.addEventListener('abort', () => notice.remove(), { once: true });
+      },
+    }, serverReached);
   };
   const openAndCheckForm = async (): Promise<void> => {
     if (signal.aborted) return;
@@ -1093,7 +1119,7 @@ function openClerkSurface(
       if (clerkInstance?.user) return;
       return openForRuntime();
     })
-    .catch(onFail('clerk-load-failed'));
+    .catch(onLoadFail);
 }
 
 let desktopBrowserSignIn: ((deps: import('@/services/desktop-browser-sign-in').BrowserSignInDeps) => Promise<unknown>) | null = null;
