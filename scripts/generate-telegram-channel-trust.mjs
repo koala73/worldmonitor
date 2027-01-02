@@ -2,7 +2,7 @@
 // Generates two files from data/telegram-channels.json, the one file a Telegram
 // channel is added to:
 //   shared/telegram-channel-trust.json            public trust fields, for the browser, server and relay
-//   scripts/shared/telegram-outlet-profile.json   outlet profiles, for the server only
+//   scripts/shared/telegram-outlet-profile.json   outlet profiles, for the server and the media framing seeder
 // They are separate so the browser does not ship outlet profiles and api/mcp.ts
 // does not ship the poll settings.
 //

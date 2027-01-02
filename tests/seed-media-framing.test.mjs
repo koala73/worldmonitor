@@ -273,6 +273,12 @@ describe('seed-media-framing', () => {
     assert.equal(candidates.IR[0].language, 'fa', 'the outlet profile language, as the handler reports it');
   });
 
+  it('labels a syndicated headline from a publisher profiled on its Telegram channel', () => {
+    const rows = [row('Google News', 'Ukraine holds talks', { originPublisher: 'NEXTA', originPublisherTrusted: true })];
+    const candidates = selectFramingCandidates({ feedRows: [{ source: 'Google News', rows }], subjects: ['UA'], now: NOW });
+    assert.deepEqual(candidates.UA?.map(item => item.language), ['ru']);
+  });
+
   it('keeps only valid labels for ids in the batch', () => {
     const reply = '```json\n{"labels":[{"id":1,"framing":"critical"},{"id":2,"framing":"positive"},{"id":3,"framing":"hostile"},{"id":3,"framing":"neutral"},{"id":9,"framing":"neutral"},{"id":4,"framing":"favorable"}]}\n```';
     assert.deepEqual([...parseFramingReply(reply, 4)], [[0, 'critical'], [3, 'favorable']]);
