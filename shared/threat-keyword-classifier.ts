@@ -312,14 +312,16 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
   /\b(?:population|data|flavor|flavour|taste|color|colour|cambrian|cost|price|debt|growth|startup|content)\s+explosions\b/g,
   /\bstrikes\s+(?:(?:an?|the|new|major|landmark|historic|trade|nuclear|peace|ceasefire|arms|energy|diesel|oil|gas|defense|defence|security|tariff|minerals?|preliminary|tentative)\s+){0,3}(?:deals?|agreements?|partnerships?)\b(?!\s+(?:(?:an?|the|another|heavy|major|severe|fresh|new|serious|devastating|crushing|decisive|fatal|lethal)\s+){0,2}(?:blows?|damage|setbacks?|losses?)\b)/g,
+  /\b(?:labor|labour|union|workers?|rail|railway|transit|subway|metro|bus|airline|pilots?|flight\s+attendants?|port|dock|dockworkers?|postal|mail|teachers?|nurses?|doctors?|hospital|auto|factory|writers?|actors?|hollywood|miners?|farmers?|civil\s+service|public\s+sector|general|hunger)\s+strikes\b/g,
 ];
 
 // Natural hazards and cyber incidents using the verb "strikes" (e.g. "Typhoon
-// strikes Taiwan", "Ransomware strikes hospitals in China") should keep their
-// disaster/cyber noun and never match the generic armed-conflict "strikes"
-// keyword or compound geopolitical escalation.
+// strikes Taiwan", "Cyclone strikes China", "Ransomware strikes hospitals in
+// China", "Cyberattack strikes Russia") should keep their hazard/cyber noun
+// and never match the generic armed-conflict "strikes" keyword or compound
+// geopolitical escalation.
 const NON_CONFLICT_HAZARD_STRIKES_RE =
-  /\b(earthquake|tsunami|hurricane|typhoon|flood|flooding|wildfire|ransomware|cyber attack)\s+strikes\b/g;
+  /\b(earthquake|quake|tsunami|hurricane|typhoon|cyclone|tornado|storm|blizzard|lightning|flood|flooding|wildfire|ransomware|cyber\s*attack|cyberattack|malware)\s+strikes\b/g;
 
 /**
  * Lowercased title with metaphorical coups and the non-threat idioms above
@@ -413,7 +415,7 @@ function shouldEscalateToCritical(lower: string, matchCat: EventCategory): boole
  * To 2008 Crisis") stay untouched.
  */
 const HISTORICAL_ANCHORED_PREFIX_RE =
-  /^(?:science history|throwback|flashback)\s*:?/i;
+  /^(?:science history|throwback|flashback|in memoriam|remembering|commemorat(?:ing|ion)|(?:the\s+)?(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|tenth|twentieth)\s+anniversary\s+of)\b\s*:?/i;
 // No `i` flag — Title-Case enforcement on the brand prefix is load-bearing.
 const HISTORICAL_BRAND_PREFIX_RE =
   /^(?:[A-Z][\w'&-]*\s+){1,4}(?:[Tt]hrowback|[Ff]lashback)(?:\s+[A-Za-z]+)?\s*:/;
@@ -425,6 +427,10 @@ const FULL_DATE_RE =
   /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+((?:19|20)\d{2})\b/i;
 const ISO_DATE_RE = /\b((?:19|20)\d{2})-\d{1,2}-\d{1,2}\b/;
 
+// Determiner + gerund ("the killing of civilians") is a retrospective noun
+// phrase, not an active breaking-news verb.
+const RETROSPECTIVE_GERUND_NOUN_RE =
+  /\b(?:the|an?|this|that|these|those|his|her|its|their)\s+(?:killing|wounding|injuring|firing|launching|hitting|seizing|closing|shelling|bombarding|pounding|destroying|storming|invading)\b/gi;
 // Present-tense / active-participle breaking verbs only (mirrors
 // shared/non-event-alert.js LIVE_EVENT_CONTEXT_RE, omitting nouns like "coup"
 // or "attacks" that appear in pure retrospectives such as "Remembering 9/11
@@ -432,10 +438,12 @@ const ISO_DATE_RE = /\b((?:19|20)\d{2})-\d{1,2}-\d{1,2}\b/;
 // London bombings") describe the historical event itself and stay suppressed.
 const LIVE_EVENT_VERB_RE =
   /\b(?:kills?|killing|wounds?|wounding|injures?|injuring|fires?|firing|launch(?:es|ing)?|hits?|hitting|seizes?|seizing|closes?|closing|shells?|shelling|bombards?|bombarding|pounds?|pounding|destroys?|destroying|storms?|storming|invades?|invading)\b/i;
-// Case-sensitive: active verb "strikes <Proper-Noun Place>" (e.g. "Russian
-// missile strikes Kyiv on invasion anniversary", "Israel strikes Gaza, 3 years
-// after truce") without matching plural noun "strikes" in retrospectives.
-const LIVE_STRIKES_TARGET_RE = /\bstrikes\s+[A-Z][\w'’-]*\b/;
+// Case-sensitive active attack phrasing followed by a capitalized target
+// (e.g. "Russian missile strikes Kyiv on invasion anniversary", "Russia bombs
+// Kyiv on invasion anniversary", "Russia attacks Kyiv on war anniversary",
+// "Russian airstrike on Kyiv on invasion anniversary").
+const LIVE_ATTACK_TARGET_RE =
+  /\b(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+[A-Z][\w'’-]*\b/;
 
 function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
   const currentYear = new Date(nowMs).getUTCFullYear();
@@ -449,11 +457,11 @@ function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
  * classification as a defense-in-depth guard.
  *
  * Explicit editorial-slot prefixes ("Science history:", "Flashback:", "On this
- * day in 1986") and past full dates (>= 2 years old) always suppress. Loose
- * contextual phrases ("anniversary", "3 years after") yield to present-tense
- * breaking verbs so live attacks wrapped in anniversary framing ("Russian
- * missile strikes Kyiv on invasion anniversary") are never hidden from digests
- * or timelines.
+ * day in 1986", "Remembering...") and past full dates (>= 2 years old) always
+ * suppress. Loose contextual phrases ("anniversary", "3 years after") yield to
+ * present-tense breaking verbs and active target attacks ("Russian missile
+ * strikes Kyiv on invasion anniversary") so live attacks wrapped in anniversary
+ * framing are never hidden from digests or timelines.
  */
 export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): boolean {
   if (HISTORICAL_ANCHORED_PREFIX_RE.test(title)) return true;
@@ -471,7 +479,10 @@ export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): 
     return true;
   }
 
-  if (LIVE_EVENT_VERB_RE.test(title) || LIVE_STRIKES_TARGET_RE.test(title)) return false;
+  const liveCheckTitle = title.replace(RETROSPECTIVE_GERUND_NOUN_RE, ' ');
+  if (LIVE_EVENT_VERB_RE.test(liveCheckTitle) || LIVE_ATTACK_TARGET_RE.test(liveCheckTitle)) {
+    return false;
+  }
 
   if (HISTORICAL_PHRASE_RE.test(title)) return true;
 

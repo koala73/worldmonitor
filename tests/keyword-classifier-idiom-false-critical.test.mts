@@ -161,13 +161,18 @@ describe('keyword classifier: unified digest and browser parity', () => {
       assert.ok(['high', 'critical'].includes(dealMixed.level), dealMixed.level);
     });
 
-    it(`${name}: hazard and cyber "strikes" headlines keep disaster/cyber classification`, () => {
-      const hazardCases: Array<[string, 'high' | 'medium', 'disaster' | 'cyber']> = [
+    it(`${name}: hazard, cyber, and labor "strikes" headlines do not become armed conflict`, () => {
+      const hazardCases: Array<[string, 'high' | 'medium' | 'info', 'disaster' | 'cyber' | 'general']> = [
         ['Magnitude 6.1 earthquake strikes China', 'high', 'disaster'],
         ['Typhoon strikes Taiwan', 'high', 'disaster'],
         ['Hurricane strikes Florida', 'high', 'disaster'],
         ['Flood strikes China', 'medium', 'disaster'],
         ['Ransomware strikes hospitals in China', 'high', 'cyber'],
+        ['Teachers strikes in China', 'info', 'general'],
+        ['Rail strikes hit Russia travel', 'info', 'general'],
+        ['Cyberattack strikes Russia', 'info', 'general'],
+        ['Cyclone strikes China', 'info', 'general'],
+        ['Lightning strikes China', 'info', 'general'],
       ];
       for (const [title, expectedLevel, expectedCategory] of hazardCases) {
         const result = classify(title);

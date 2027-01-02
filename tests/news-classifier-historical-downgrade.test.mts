@@ -422,6 +422,18 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       assert.equal(kyivStrikes.level, 'critical');
       assert.equal(kyivStrikes.source, 'keyword');
 
+      const russiaBombs = classifyByKeyword('Russia bombs Kyiv on invasion anniversary');
+      assert.equal(russiaBombs.level, 'critical');
+      assert.equal(russiaBombs.source, 'keyword');
+
+      const russiaAttacks = classifyByKeyword('Russia attacks Kyiv on war anniversary');
+      assert.equal(russiaAttacks.level, 'critical');
+      assert.equal(russiaAttacks.source, 'keyword');
+
+      const russianAirstrike = classifyByKeyword('Russian airstrike on Kyiv on invasion anniversary');
+      assert.equal(russianAirstrike.level, 'critical');
+      assert.equal(russianAirstrike.source, 'keyword');
+
       const gaza = classifyByKeyword('Israel strikes Gaza, 3 years after truce');
       assert.equal(gaza.level, 'high');
       assert.equal(gaza.category, 'conflict');
@@ -442,10 +454,17 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       assert.equal(pastDate.source, 'keyword-historical-downgrade');
     });
 
-    it('past-tense retrospective ("Remembering victims killed...") stays suppressed', () => {
-      const r = classifyByKeyword('Remembering the victims killed in the 2005 London bombings');
-      assert.equal(r.level, 'info');
-      assert.equal(r.source, 'keyword-historical-downgrade');
+    it('past-tense and retrospective noun phrases stay suppressed', () => {
+      for (const title of [
+        'Remembering the victims killed in the 2005 London bombings',
+        'Remembering the killing of civilians during the Iraq invasion',
+        'Remembering the missile strikes Putin ordered in Ukraine',
+        'Anniversary of the killing of civilians in the Iraq invasion',
+      ]) {
+        const r = classifyByKeyword(title);
+        assert.equal(r.level, 'info', title);
+        assert.equal(r.source, 'keyword-historical-downgrade', title);
+      }
     });
   });
 
