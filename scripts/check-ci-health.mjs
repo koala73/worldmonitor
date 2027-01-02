@@ -75,6 +75,8 @@ export function spreadSample(runs, count) {
 // top-level directory (tests are spread over a dozen, src-tauri/ and
 // consumer-prices-core/ among them), no scheme, no `..`, no markup.
 const TEST_PATH = /^[a-z][\w-]*\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:test|spec)\.[cm]?[jt]sx?(?::\d+(?::\d+)?)?$/;
+// vitest: " FAIL  tests/dom/x.test.mts > suite > test"
+const VITEST_FAIL_PATTERN = /^FAIL\s+(\S+)(?:\s|$)/;
 const FAILING_TEST_PATTERNS = [
   // node:test, in its "failing tests:" summary
   /^test at (\S+)$/,
@@ -83,17 +85,41 @@ const FAILING_TEST_PATTERNS = [
   // Playwright list reporter: "  1) [chromium] › e2e/x.spec.ts:474:3 › title"
   /^\d+\) \[[\w-]+\] › (\S+) ›/,
   // vitest: " FAIL  tests/dom/x.test.mts > suite > test"
-  /^FAIL\s+(\S+)(?:\s|$)/,
+  VITEST_FAIL_PATTERN,
 ];
+// A nested package (`npm test --prefix consumer-prices-core`) runs vitest with
+// its package directory as cwd, so its FAIL lines name files relative to that
+// directory. The log prints both the checkout root and the vitest run's root;
+// resolving against them keeps `changeSince` looking at the real repo path.
+const CHECKOUT_ROOT = /^Working directory is '([^']+)'$/;
+const VITEST_ROOT = /^RUN\s+v\S+\s+(\S+)$/;
+const SAFE_DIR = /^[\w.-]+$/;
+
+function packagePrefix(root, checkout) {
+  if (!root || !checkout) return '';
+  const toPosix = (value) => value.replace(/\\/g, '/').replace(/\/+$/, '');
+  const relative = toPosix(root);
+  const base = toPosix(checkout);
+  if (relative === base || !relative.startsWith(`${base}/`)) return '';
+  const prefix = relative.slice(base.length + 1);
+  return prefix.split('/').every((part) => part !== '.' && part !== '..' && SAFE_DIR.test(part)) ? `${prefix}/` : '';
+}
 
 export function parseFailingTests(log) {
   const found = new Set();
+  let checkoutRoot = '';
+  let vitestPrefix = '';
   for (const raw of String(log).split('\n')) {
     // Strip the runner's timestamp prefix and colour codes.
     const line = raw.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '').replace(/\x1b\[[\d;]*m/g, '').trim();
+    checkoutRoot = CHECKOUT_ROOT.exec(line)?.[1] ?? checkoutRoot;
+    const vitestRoot = VITEST_ROOT.exec(line)?.[1];
+    if (vitestRoot) vitestPrefix = packagePrefix(vitestRoot, checkoutRoot);
     for (const pattern of FAILING_TEST_PATTERNS) {
-      const path = pattern.exec(line)?.[1]?.replace(/^\.\//, '');
-      if (path && path.length <= MAX_TEST_PATH && TEST_PATH.test(path)) found.add(path);
+      let path = pattern.exec(line)?.[1]?.replace(/^\.\//, '');
+      if (!path) continue;
+      if (pattern === VITEST_FAIL_PATTERN) path = `${vitestPrefix}${path}`;
+      if (path.length <= MAX_TEST_PATH && TEST_PATH.test(path)) found.add(path);
     }
   }
   // Prefer file:line entries; drop a bare file when a line entry names it.

@@ -385,6 +385,27 @@ describe('failing test names', () => {
     ]);
   });
 
+  it('resolves a nested vitest FAIL path against the package directory the log names', () => {
+    // Job log from run 51694716917: consumer-prices runs with --prefix, so its
+    // FAIL line names a file relative to consumer-prices-core/, not the repo.
+    const log = [
+      "2026-12-25T00:33:49.1612092Z Working directory is '/home/runner/work/worldmonitor/worldmonitor'",
+      '2026-12-25T00:33:59.6186174Z \u001b[36m RUN \u001b[39m \u001b[36mv5.0.3 \u001b[39m\u001b[90m/home/runner/work/worldmonitor/worldmonitor/consumer-prices-core\u001b[39m',
+      '2026-12-25T00:34:03.9392780Z \u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m src/jobs/aggregate.pg.test.ts \u001b[2m > \u001b[22mchained basket index',
+    ].join('\n');
+    assert.deepEqual(parseFailingTests(log), ['consumer-prices-core/src/jobs/aggregate.pg.test.ts']);
+  });
+
+  it('leaves a root vitest FAIL path unchanged, including one naming a path outside the checkout', () => {
+    const log = [
+      "2026-12-25T00:33:49.1612092Z Working directory is '/home/runner/work/worldmonitor/worldmonitor'",
+      '2026-12-25T00:33:55.5668008Z  RUN  v4.1.12 /home/runner/work/worldmonitor/worldmonitor',
+      '2026-12-25T00:34:03.9392780Z  FAIL  tests/dom/x.test.mts > suite',
+      '2026-12-25T00:34:03.9392780Z  FAIL  ../other/x.test.mts > suite',
+    ].join('\n');
+    assert.deepEqual(parseFailingTests(log), ['tests/dom/x.test.mts']);
+  });
+
   it('lets nothing but a plain repo test path out of a fork-controlled log', () => {
     const log = [
       'test at tests/../../etc/x.test.mjs:1:1',
