@@ -2098,7 +2098,9 @@
       "live": "ŽIVĚ",
       "viewSource": "Zobrazit zdroj",
       "filterGeopolitics": "Geopolitika",
-      "filterCyber": "Kyber"
+      "filterCyber": "Kyber",
+      "updatesPaused": "Aktualizace X jsou pozastaveny",
+      "updatesPausedWithTime": "Aktualizace X jsou pozastaveny · poslední aktualizace {{time}}"
     },
     "investments": {
       "infoTooltip": "Databáze přímých zahraničních investic Saúdské Arábie a SAE do globální kritické infrastruktury. Kliknutím na řádek přejdete k investici na mapě.",

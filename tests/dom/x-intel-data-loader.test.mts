@@ -147,4 +147,63 @@ describe('X feed DataLoader lifecycle', () => {
     expect(panel.setData).toHaveBeenCalledTimes(1);
     expect(panel.showError).not.toHaveBeenCalled();
   });
+
+  it('says updates are paused when refreshes keep failing past the freshness limit', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-01-02T08:00:00Z') });
+    try {
+      const { XIntelPanel } = await import('@/components/XIntelPanel');
+      const panel = new XIntelPanel();
+      const setContentNodes = vi.spyOn(panel as unknown as { setContentNodes: () => void }, 'setContentNodes');
+      const text = () => panel.getElement().textContent ?? '';
+      const ctx = { panels: { 'x-intel': panel }, isDestroyed: false } as unknown as AppContext;
+      mocks.getHydratedData.mockReset();
+      mocks.getHydratedData.mockReturnValue(undefined);
+      mocks.fetchXFeed.mockReset();
+      mocks.fetchXFeed.mockResolvedValueOnce({
+        ...feed(1),
+        items: [{
+          id: '1', source: 'x', account: 'a', accountTitle: 'A', url: 'https://x.com/a/status/1',
+          ts: new Date().toISOString(), text: 'kept post', topic: 'breaking', tags: [], earlySignal: true,
+        }],
+      });
+      const { DataLoaderManager } = await import('@/app/data-loader');
+      const loader = new DataLoaderManager(ctx, {
+        renderCriticalBanner: () => undefined,
+        refreshOpenCountryBrief: () => undefined,
+      });
+      await loader.loadXIntel();
+      const pausedText = 'components.xIntel.updatesPausedWithTime';
+      expect(text()).toContain('kept post');
+
+      mocks.fetchXFeed.mockRejectedValue(new Error('network down'));
+      const renders = setContentNodes.mock.calls.length;
+      vi.setSystemTime(Date.parse('2027-01-02T08:15:00Z'));
+      await loader.loadXIntel();
+      expect(text()).not.toContain(pausedText);
+      expect(setContentNodes.mock.calls.length, 'an unchanged notice must not rebuild the list').toBe(renders);
+
+      vi.setSystemTime(Date.parse('2027-01-02T08:46:00Z'));
+      await loader.loadXIntel();
+      expect(text()).toContain(pausedText);
+      expect(text()).toContain('kept post');
+      panel.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says updates are paused when a restarted relay has lost the last update time', async () => {
+    const { XIntelPanel } = await import('@/components/XIntelPanel');
+    const panel = new XIntelPanel();
+    const text = () => panel.getElement().textContent ?? '';
+    const openTab = (topic: string) => panel.getElement().querySelector<HTMLElement>(`[data-topic-id="${topic}"]`)?.click();
+
+    openTab('breaking');
+    expect(text(), 'nothing has loaded yet, so there is no outage to report').not.toContain('updatesPaused');
+
+    panel.setData({ ...feed(0), updatedAt: null, lastHealthyAt: null, degraded: true });
+    expect(text()).toContain('components.xIntel.updatesPaused');
+    expect(text()).not.toContain('degradedResults');
+    panel.destroy();
+  });
 });

@@ -2235,7 +2235,9 @@
       "live": "लाइव",
       "viewSource": "स्रोत देखें",
       "filterGeopolitics": "भू-राजनीति",
-      "filterCyber": "साइबर"
+      "filterCyber": "साइबर",
+      "updatesPaused": "X अपडेट रुके हुए हैं",
+      "updatesPausedWithTime": "X अपडेट रुके हुए हैं · अंतिम अपडेट {{time}}"
     },
     "investments": {
       "infoTooltip": "सऊदी अरब और UAE के वैश्विक महत्वपूर्ण इन्फ्रास्ट्रक्चर में विदेशी निवेशों का डेटाबेस। मानचित्र पर निवेश देखने के लिए पंक्ति पर क्लिक करें।",

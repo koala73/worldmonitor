@@ -2087,7 +2087,9 @@
       "live": "CANLI",
       "viewSource": "Kaynağı Görüntüle",
       "filterGeopolitics": "Jeopolitik",
-      "filterCyber": "Siber"
+      "filterCyber": "Siber",
+      "updatesPaused": "X güncellemeleri duraklatıldı",
+      "updatesPausedWithTime": "X güncellemeleri duraklatıldı · son güncelleme {{time}}"
     },
     "investments": {
       "infoTooltip": "Suudi Arabistan ve BAE'nin küresel kritik altyapılara doğrudan yabancı yatırımları veritabanı. Yatırımı haritada görmek için bir satıra tıklayın.",

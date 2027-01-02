@@ -15267,6 +15267,7 @@ async function handleRelayRequest(req, res) {
         enabled: X_ENABLED,
         count: filtered.length,
         updatedAt: xState.lastPollAt ? new Date(xState.lastPollAt).toISOString() : null,
+        lastHealthyAt: xState.lastHealthyAt ? new Date(xState.lastHealthyAt).toISOString() : null,
         coverage: xState.lastCoverage,
         items: filtered,
       }));
