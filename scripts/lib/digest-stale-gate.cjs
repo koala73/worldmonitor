@@ -186,8 +186,43 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
   return candidates;
 }
 
+// #13302: served headlines older than the relay's recency gate are still on
+// the dashboard for up to 96 h. Label them from the same cache so the badge is
+// the model's, not the keyword level, but display-only: they never alert and
+// stay out of the country threat summary.
+function buildDisplayLabelCandidateMap(digest, variant, now, recencyMs, resolveFamily) {
+  const candidates = new Map();
+  if (isStaleDigestReplay(digest) || !digest?.categories) return candidates;
+  const oldestAllowedAt = now - recencyMs;
+  const served = Object.values(digest.categories).flatMap(bucket => [...(bucket?.items ?? [])]);
+  for (const item of served) {
+    if (!item?.title) continue;
+    // enrichWithAiCache ignores a label on a headline the LLM already set or a
+    // keyword match at confidence 0.9+, so asking for one would be wasted.
+    if (item.threat?.source === 'llm' || (Number(item.threat?.confidence) >= 0.9)) continue;
+    const rawPublishedAt = Number(item.publishedAt);
+    const hasPublishedAt = Number.isFinite(rawPublishedAt) && rawPublishedAt > 0;
+    const firstSeen = item.storyMeta?.firstSeen > 0 ? Math.min(Number(item.storyMeta.firstSeen), now) : 0;
+    const recencyAt = effectiveCandidateRecencyAt(hasPublishedAt ? rawPublishedAt : 0, firstSeen, now);
+    if (!(recencyAt > 0 && recencyAt < oldestAllowedAt)) continue;
+    const prior = candidates.get(item.title);
+    if (prior && prior.publishedAt >= Math.min(item.publishedAt ?? now, now)) continue;
+    candidates.set(item.title, {
+      source: item.originPublisher || item.source || variant,
+      sourceLabel: (item.originPublisher && item.publisherName) || item.originPublisher || item.source || variant,
+      publishedAt: Math.min(item.publishedAt ?? now, now),
+      corroborationCount: item.corroborationCount ?? 1,
+      link: candidateLinkFor(item, resolveFamily),
+      ...(firstSeen > 0 ? { firstSeen } : {}),
+      displayOnly: true,
+    });
+  }
+  return candidates;
+}
+
 module.exports = {
   buildClassifyCandidateMap,
+  buildDisplayLabelCandidateMap,
   effectiveCandidateRecencyAt,
   FIRST_SEEN_RECENCY_MAX_PUBLISHED_AGE_MS,
   isStaleDigestReplay,
