@@ -1,19 +1,24 @@
 #!/usr/bin/env node
-// Generates shared/telegram-channel-trust.json from data/telegram-channels.json,
-// the one file a Telegram channel is added to. The browser, the server and the
-// relay read the generated file: it holds only the public trust fields, so the
-// outlet profiles stay out of the browser bundle.
+// Generates two files from data/telegram-channels.json, the one file a Telegram
+// channel is added to:
+//   shared/telegram-channel-trust.json            public trust fields, for the browser, server and relay
+//   scripts/shared/telegram-outlet-profile.json   outlet profiles, for the server only
+// They are separate so the browser does not ship outlet profiles and api/mcp.ts
+// does not ship the poll settings.
 //
-//   node scripts/generate-telegram-channel-trust.mjs            # rewrite the file
-//   node scripts/generate-telegram-channel-trust.mjs --check    # exit 1 when it is stale
+//   node scripts/generate-telegram-channel-trust.mjs            # rewrite the files
+//   node scripts/generate-telegram-channel-trust.mjs --check    # exit 1 when one is stale
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from './lib/main-module.mjs';
+import { outletProfileProblems } from './lib/outlet-catalog.mjs';
 
 const path = (relative) => fileURLToPath(new URL(`../${relative}`, import.meta.url));
 const SOURCE = 'data/telegram-channels.json';
-const OUTPUT = 'shared/telegram-channel-trust.json';
+const TRUST_OUTPUT = 'shared/telegram-channel-trust.json';
+const OUTLET_OUTPUT = 'scripts/shared/telegram-outlet-profile.json';
 const OUTLETS = 'scripts/shared/outlet-profile.json';
+const COUNTRIES = 'scripts/shared/iso2-to-region.json';
 
 const HANDLE = /^[a-zA-Z][a-zA-Z0-9_]{4,31}$/;
 const TYPES = new Set(['wire', 'gov', 'intel', 'mainstream', 'market', 'tech', 'other']);
@@ -24,13 +29,19 @@ const TRUST_FIELDS = new Set(['tier', 'type', 'risk', 'stateAffiliated', 'knownB
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const unknownFields = (value, allowed) => Object.keys(value).filter((key) => !allowed.has(key));
 
-function channelProblems(channel, sharedOutlets) {
+function channelProblems(channel, sharedOutlets, validCountries) {
   const problems = [];
   const trust = channel.trust ?? {};
   for (const field of unknownFields(channel, CHANNEL_FIELDS)) problems.push(`unknown field ${field}`);
   for (const field of unknownFields(trust, TRUST_FIELDS)) problems.push(`unknown field trust.${field}`);
-  if (!HANDLE.test(channel.handle)) problems.push('handle is not a Telegram username');
-  if (!isText(channel.label)) problems.push('label is required');
+  if (!isText(channel.handle) || !HANDLE.test(channel.handle)) problems.push('handle is not a Telegram username');
+  for (const field of ['label', 'topic', 'region']) {
+    if (!isText(channel[field])) problems.push(`${field} is required`);
+  }
+  if (![1, 2, 3].includes(channel.tier)) problems.push('tier (poll priority) must be 1 to 3');
+  if (!Number.isInteger(channel.maxMessages) || channel.maxMessages < 1 || channel.maxMessages > 50) {
+    problems.push('maxMessages must be a whole number from 1 to 50');
+  }
   if (typeof channel.enabled !== 'boolean') problems.push('enabled must be true or false');
   if (![1, 2, 3, 4].includes(trust.tier)) problems.push('trust.tier must be 1 to 4');
   if (!TYPES.has(trust.type)) problems.push(`trust.type must be one of ${[...TYPES].join(', ')}`);
@@ -42,46 +53,58 @@ function channelProblems(channel, sharedOutlets) {
   const shared = Object.hasOwn(sharedOutlets, channel.label);
   if (shared && channel.outlet) problems.push(`outlet is already in ${OUTLETS}, so remove it here`);
   if (!shared && !channel.outlet) problems.push('outlet is required (country, audience, language, ownershipClass)');
+  if (channel.outlet) {
+    for (const problem of outletProfileProblems(channel.outlet, validCountries)) problems.push(`outlet: ${problem}`);
+  }
   return problems;
 }
 
-/** The trust entry of every enabled channel. Throws with every problem found. */
-export function buildTelegramChannelTrust(config, sharedOutlets) {
+/**
+ * The trust entry of every enabled channel, and the outlet profile of every
+ * channel that carries one. Throws with every problem found.
+ */
+export function buildTelegramChannelFiles(config, sharedOutlets, validCountries) {
   const problems = [];
   const seen = new Map();
   const channels = Object.values(config.channels).flat();
   for (const channel of channels) {
     const where = channel.handle ?? channel.label ?? 'unnamed channel';
-    for (const problem of channelProblems(channel, sharedOutlets)) problems.push(`${where}: ${problem}`);
+    for (const problem of channelProblems(channel, sharedOutlets, validCountries)) problems.push(`${where}: ${problem}`);
     for (const key of [`handle ${String(channel.handle).toLowerCase()}`, `label ${channel.label}`]) {
       if (seen.has(key)) problems.push(`${where}: same ${key} as ${seen.get(key)}`);
       seen.set(key, where);
     }
   }
   if (problems.length) throw new Error(`${SOURCE} has problems:\n  ${problems.join('\n  ')}`);
-  return channels
-    .filter((channel) => channel.enabled)
-    .map(({ handle, label, trust, repeatsOtherOutlets }) => ({ handle, name: label, ...trust, repeatsOtherOutlets }));
+  return {
+    trust: channels
+      .filter((channel) => channel.enabled)
+      .map(({ handle, label, trust, repeatsOtherOutlets }) => ({ handle, name: label, ...trust, repeatsOtherOutlets })),
+    outlets: Object.fromEntries(channels.filter((channel) => channel.outlet).map(({ label, outlet }) => [label, outlet])),
+  };
 }
 
 export function main(argv = process.argv.slice(2)) {
   const readJson = (relative) => JSON.parse(readFileSync(path(relative), 'utf8'));
-  let next;
+  let files;
   try {
-    next = `${JSON.stringify(buildTelegramChannelTrust(readJson(SOURCE), readJson(OUTLETS)), null, 2)}\n`;
+    const validCountries = new Set([...Object.keys(readJson(COUNTRIES)), 'INTL', 'EU']);
+    const { trust, outlets } = buildTelegramChannelFiles(readJson(SOURCE), readJson(OUTLETS), validCountries);
+    files = [[TRUST_OUTPUT, trust], [OUTLET_OUTPUT, outlets]]
+      .map(([output, value]) => [output, `${JSON.stringify(value, null, 2)}\n`]);
   } catch (error) {
     console.error(error.message);
     return 1;
   }
   if (!argv.includes('--check')) {
-    writeFileSync(path(OUTPUT), next);
+    for (const [output, next] of files) writeFileSync(path(output), next);
     return 0;
   }
-  let current = '';
-  try { current = readFileSync(path(OUTPUT), 'utf8'); } catch { /* A missing file is stale. */ }
-  if (current === next) return 0;
-  console.error(`${OUTPUT} is stale. Run: npm run generate`);
-  return 1;
+  const stale = files.filter(([output, next]) => {
+    try { return readFileSync(path(output), 'utf8') !== next; } catch { return true; }
+  });
+  for (const [output] of stale) console.error(`${output} is stale. Run: npm run generate`);
+  return stale.length ? 1 : 0;
 }
 
 if (isMainModule(import.meta.url, process.argv[1])) process.exitCode = main();
