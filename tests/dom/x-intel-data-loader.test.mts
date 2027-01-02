@@ -191,4 +191,19 @@ describe('X feed DataLoader lifecycle', () => {
       vi.useRealTimers();
     }
   });
+
+  it('says updates are paused when a restarted relay has lost the last update time', async () => {
+    const { XIntelPanel } = await import('@/components/XIntelPanel');
+    const panel = new XIntelPanel();
+    const text = () => panel.getElement().textContent ?? '';
+    const openTab = (topic: string) => panel.getElement().querySelector<HTMLElement>(`[data-topic-id="${topic}"]`)?.click();
+
+    openTab('breaking');
+    expect(text(), 'nothing has loaded yet, so there is no outage to report').not.toContain('updatesPaused');
+
+    panel.setData({ ...feed(0), updatedAt: null, lastHealthyAt: null, degraded: true });
+    expect(text()).toContain('components.xIntel.updatesPaused');
+    expect(text()).not.toContain('degradedResults');
+    panel.destroy();
+  });
 });

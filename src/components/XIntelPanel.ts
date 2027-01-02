@@ -17,7 +17,7 @@ export class XIntelPanel extends Panel {
   private activeTopic = 'all';
   private tabsEl: HTMLElement | null = null;
   private relayEnabled = true;
-  private noticeInput: XFeedNoticeInput = {};
+  private noticeInput: XFeedNoticeInput | null = null;
   private shownNotice: ReturnType<typeof xFeedStatusNotice>['kind'] | null = null;
 
   constructor() {
@@ -87,7 +87,7 @@ export class XIntelPanel extends Panel {
 
   /** Posts stay on screen when a refresh fails, so the notice has to age by itself. */
   public refreshStatusNotice(): void {
-    if (this.shownNotice === null) return;
+    if (this.shownNotice === null || !this.noticeInput) return;
     if (xFeedStatusNotice(this.noticeInput).kind !== this.shownNotice) this.renderItems();
   }
 
@@ -114,6 +114,7 @@ export class XIntelPanel extends Panel {
   }
 
   private buildStatusNotice(): HTMLElement | null {
+    if (!this.noticeInput) return null;
     const { kind, lastUpdate } = xFeedStatusNotice(this.noticeInput);
     this.shownNotice = kind;
     if (kind === 'none') return null;

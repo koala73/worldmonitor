@@ -36,8 +36,13 @@ test('xFeedStatusNotice switches from incomplete to paused past the freshness li
   // Healthy fresh feed renders no notice; a stale one without degraded flag still pauses.
   assert.equal(xFeedStatusNotice({ updatedAt: fresh }, NOW).kind, 'none');
   assert.equal(xFeedStatusNotice({ updatedAt: stale }, NOW).kind, 'paused');
-  // No timestamp falls back to the generic paused copy rather than guessing.
-  assert.equal(xFeedStatusNotice({ degraded: true, updatedAt: null }, NOW).kind, 'incomplete');
+  // A relay that restarts during an outage can lose the last update time, and
+  // its coverage with it. That is still an outage, not a slightly short page.
+  for (const updatedAt of [null, undefined, '', 'not a date']) {
+    for (const degraded of [true, false]) {
+      assert.deepEqual(xFeedStatusNotice({ degraded, updatedAt, lastHealthyAt: null }, NOW), { kind: 'paused', lastUpdate: null });
+    }
+  }
 });
 
 test('exhausted X credits surface as an operator action, not only a warning', () => {

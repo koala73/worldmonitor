@@ -27,7 +27,8 @@ export interface XFeedNoticeInput {
 /**
  * Classify what the panel should say above the posts: `none` (healthy),
  * `incomplete` (some coverage missing, still fresh), or `paused` once the
- * feed has not accepted a page past its freshness limit.
+ * feed has not accepted a page past its freshness limit. A feed without a last
+ * update time is paused too: a relay that restarts during an outage loses it.
  */
 export function xFeedStatusNotice(
   response: XFeedNoticeInput,
@@ -41,7 +42,7 @@ export function xFeedStatusNotice(
   const lastUpdate = valid
     ? `${new Date(lastUpdateMs).toISOString().slice(0, 16).replace('T', ' ')} UTC`
     : null;
-  if (valid && now - lastUpdateMs > X_FEED_MAX_STALE_MS) return { kind: 'paused', lastUpdate };
+  if (!valid || now - lastUpdateMs > X_FEED_MAX_STALE_MS) return { kind: 'paused', lastUpdate };
   if (!degraded) return { kind: 'none', lastUpdate };
   return { kind: 'incomplete', lastUpdate };
 }
