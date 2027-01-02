@@ -2150,4 +2150,331 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       assert.equal(h.calls.judge.length, 0, 'Stage 2a exact match needs no LLM judge call');
     } finally { h.restore(); }
   });
+
+  // 2027-01-02 live MOAB + Jalili regressions: a compound headline matching two
+  // canonical anchors unanimously skipped ~86 subscribers and delivered to 1-65
+  // others, then spawned a new partial-recipient anchor in news:alert-anchors
+  // without recording primary-skipped users OR folding newly reached users back
+  // into the constituent anchors. Later single-story rewrites matched the
+  // poisoned compound anchor (re-paging 87 MOAB subscribers) or the stale
+  // constituent anchor (re-paging 65 Jalili subscribers 17 minutes later).
+  it('folds unanimous compound repeats into constituent anchors without spawning a partial-recipient compound anchor', async () => {
+    const STRIKES = 'U.S. and Israel launch major strikes against Iran';
+    const MOAB = 'U.S. drops "Mother of All Bombs" on Iran, official says';
+    const COMPOUND = 'Trump warns strikes on Iran not finished as US confirms ‘mother of all bombs’ dropped on island in Strait of Hormuz';
+    const LATER_MOAB = 'US confirms dropped giant ‘MOAB’ bomb on Iran’s Farsi island';
+    const moabVector = (text) => {
+      const v = new Array(512).fill(0);
+      const s = /strikes against iran|strikes on iran/i.test(text);
+      const m = /mother of all bombs|moab/i.test(text);
+      if (s && m) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
+      else if (s) v[0] = 1;
+      else if (m) v[1] = 1;
+      else v[2] = 1;
+      return v;
+    };
+    const h = installHarness({
+      users: ['user-both', 'user-strikes-only'],
+      verdict: '{"same": 0}',
+      vector: moabVector,
+      coverage: { [STRIKES]: ['reuters'], [MOAB]: ['axios'], [COMPOUND]: ['irish-independent'] },
+    });
+    try {
+      await relay.processEvent(alert(STRIKES, 'full'));
+      h.state.users = ['user-both'];
+      await relay.processEvent(alert(MOAB, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-both', 'chat-user-strikes-only', 'chat-user-both']);
+
+      // Compound headline arrives: user-both already has both anchors; user-strikes-only
+      // and user-fresh do not. Unanimous compound verdict names [STRIKES, MOAB].
+      h.calls.sends.length = 0;
+      h.state.users = ['user-both', 'user-strikes-only', 'user-fresh'];
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        const sSlot = slots.find(s => s.title === STRIKES).n;
+        const mSlot = slots.find(s => s.title === MOAB).n;
+        return JSON.stringify({ same: [sSlot, mSlot] });
+      };
+      await relay.processEvent(alert(COMPOUND, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-strikes-only', 'chat-user-fresh']);
+      assert.equal(h.record().anchored, false, 'unanimous compound repeat must not spawn a new anchor');
+      assert.equal(h.record().coverageMerged, false, 'compound repeat must not cross-merge story coverage');
+
+      // Anchors sorted set must contain ONLY STRIKES and MOAB (never COMPOUND).
+      const anchorTitles = [...(h.zsets.get('news:alert-anchors:v1:full') ?? new Map()).keys()].map(m => JSON.parse(m).title).sort();
+      assert.deepEqual(anchorTitles, [MOAB, STRIKES].sort());
+
+      const strikesId = `full:${newsPublisherCoverageKey(STRIKES).split(':').pop()}`;
+      const moabId = `full:${newsPublisherCoverageKey(MOAB).split(':').pop()}`;
+      const compoundId = `full:${newsPublisherCoverageKey(COMPOUND).split(':').pop()}`;
+      assert.deepEqual([...h.zsets.get(`news:alert-anchor-recipients:v1:${moabId}`).keys()].sort(), ['user-both', 'user-fresh', 'user-strikes-only']);
+      assert.deepEqual([...h.zsets.get(`news:alert-anchor-recipients:v1:${strikesId}`).keys()].sort(), ['user-both', 'user-fresh', 'user-strikes-only']);
+      assert.deepEqual([...h.zsets.get(`news:alert-anchor-recipients:v1:${compoundId}`).keys()].sort(), ['user-both', 'user-fresh', 'user-strikes-only']);
+      // Direct delivery is counted once (on the primary constituent anchor only), never doubled across both.
+      const freshDeliveries = [strikesId, moabId].filter(id => h.zsets.get(`news:alert-anchor-deliveries:v1:${id}`)?.has('user-fresh')).length;
+      assert.equal(freshDeliveries, 1, 'one delivered compound alert must increment deliveryRecipientsKey once');
+
+      // Later single-event MOAB rewrite arrives: judge sees only MOAB (not COMPOUND) and skips everyone.
+      h.calls.sends.length = 0;
+      h.calls.judge.length = 0;
+      h.state.verdict = '{"same": 1}';
+      await relay.processEvent(alert(LATER_MOAB, 'full'));
+      assert.deepEqual(h.sentTo(), [], 'later MOAB rewrite must skip both original MOAB recipients and users alerted via compound');
+      assert.doesNotMatch(h.calls.judge[0], /Trump warns strikes on Iran not finished/, 'compound headline must not appear in anchor shortlist');
+      assert.equal(h.record().skippedUsers, 3);
+    } finally { h.restore(); }
+  });
+
+  it('carries primary-skipped users into a spawned anchor on a non-unanimous compound split vote', async () => {
+    const RIYADH = 'Iran war live: Yemen\u2019s Houthis target Riyadh for third consecutive night';
+    const RIYADH2 = 'Houthi missiles strike Riyadh overnight, Saudi officials say';
+    const JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
+    const ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
+    const LATER_JET = 'US fighter jet downed near Strait of Hormuz after Iranian strike';
+    const topicVector = (text) => {
+      const v = new Array(512).fill(0);
+      const r = /riyadh/i.test(text);
+      const j = /fighter jet/i.test(text);
+      if (r && j) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
+      else if (r) v[0] = 1;
+      else if (j) v[1] = 1;
+      else v[2] = 1;
+      return v;
+    };
+    const h = installHarness({ users: ['user-all', 'user-a'], verdict: '{"same": 0}', vector: topicVector });
+    try {
+      await relay.processEvent(alert(RIYADH, 'full'));
+      h.state.users = ['user-all', 'user-b'];
+      await relay.processEvent(alert(RIYADH2, 'full'));
+      h.state.users = ['user-all', 'user-a', 'user-b'];
+      await relay.processEvent(alert(JET, 'full'));
+
+      // Non-unanimous compound split: vote 1 names [RIYADH, JET], vote 2 names [RIYADH2, JET].
+      // user-all has all 3 and is skipped; user-a receives ROUNDUP and spawns an anchor for ROUNDUP.
+      h.calls.sends.length = 0;
+      h.state.users = ['user-all', 'user-a'];
+      let call = 0;
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        const vote = (++call === 1 ? [RIYADH, JET] : [RIYADH2, JET]).map(t => slots.find(s => s.title === t).n);
+        return JSON.stringify({ same: vote });
+      };
+      await relay.processEvent(alert(ROUNDUP, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-a']);
+      assert.equal(h.record().anchored, true);
+      const roundupId = `full:${newsPublisherCoverageKey(ROUNDUP).split(':').pop()}`;
+      assert.deepEqual([...h.zsets.get(`news:alert-anchor-recipients:v1:${roundupId}`).keys()].sort(), ['user-a', 'user-all'], 'spawned split-compound anchor must include primary-skipped user-all');
+
+      // Even if a later single-event rewrite matches the spawned ROUNDUP anchor directly,
+      // user-all is STILL skipped (not re-paged).
+      h.calls.sends.length = 0;
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        const roundupSlot = slots.find(s => s.title === ROUNDUP).n;
+        return JSON.stringify({ same: roundupSlot });
+      };
+      await relay.processEvent(alert(LATER_JET, 'full'));
+      assert.deepEqual(h.sentTo(), [], 'user-all must stay skipped when a later rewrite matches the spawned split-compound anchor');
+      assert.equal(h.record().skippedUsers, 2);
+    } finally { h.restore(); }
+  });
+
+  it('records exact-title Stage 2a receipts for a 100%-suppressed unanimous compound repeat without spawning an anchor', async () => {
+    const STRIKES = 'U.S. and Israel launch major strikes against Iran';
+    const MOAB = 'U.S. drops "Mother of All Bombs" on Iran, official says';
+    const COMPOUND = 'Trump warns strikes on Iran not finished as US confirms ‘mother of all bombs’ dropped on island in Strait of Hormuz';
+    const rule = (userId, variant) => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant });
+    const moabVector = (text) => {
+      const v = new Array(512).fill(0);
+      const s = /strikes against iran|strikes on iran/i.test(text);
+      const m = /mother of all bombs|moab/i.test(text);
+      if (s && m) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
+      else if (s) v[0] = 1;
+      else if (m) v[1] = 1;
+      else v[2] = 1;
+      return v;
+    };
+    const h = installHarness({
+      dedup: true,
+      rules: [rule('user-multi', 'full'), rule('user-multi', 'finance'), rule('user-fin', 'finance')],
+      verdict: '{"same": 0}',
+      vector: moabVector,
+    });
+    try {
+      await relay.processEvent(alert(STRIKES, 'full'));
+      await relay.processEvent(alert(MOAB, 'full'));
+      // Age MOAB receipt back 10h to verify original timestamp is preserved (not reset to now).
+      const moabId = `full:${newsPublisherCoverageKey(MOAB).split(':').pop()}`;
+      const origTs = Date.now() - 10 * 3_600_000;
+      h.zsets.get(`news:alert-anchor-recipients:v1:${moabId}`).set('user-multi', origTs);
+
+      // 100%-suppressed compound repeat on full.
+      h.calls.sends.length = 0;
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        return JSON.stringify({ same: [slots.find(s => s.title === STRIKES).n, slots.find(s => s.title === MOAB).n] });
+      };
+      await relay.processEvent(alert(COMPOUND, 'full'));
+      assert.deepEqual(h.sentTo(), []);
+      assert.equal(h.record().anchored, false);
+      const compoundFullId = `full:${newsPublisherCoverageKey(COMPOUND).split(':').pop()}`;
+      assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${compoundFullId}`)?.get('user-multi'), origTs, 'exact-title receipt preserves earliest constituent timestamp');
+
+      // 30m dedup expires and judge goes down -> exact COMPOUND arrives on finance.
+      // Stage 2a exact-title check skips user-multi with zero LLM calls.
+      h.dedupKeys.clear();
+      h.state.judgeStatus = 500;
+      h.state.anthropicStatus = 500;
+      h.calls.sends.length = 0;
+      h.calls.judge.length = 0;
+      await relay.processEvent(alert(COMPOUND, 'finance'));
+      assert.deepEqual(h.sentTo(), ['chat-user-fin']);
+      assert.equal(h.calls.judge.length, 0);
+    } finally { h.restore(); }
+  });
+
+  it('does not fold compound recipients into an earlier multi-event roundup anchor so unseen clauses still alert', async () => {
+    const AB_ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
+    const C_MOAB = 'U.S. drops "Mother of All Bombs" on Iran, official says';
+    const AC_ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US drops "Mother of All Bombs" on Iran';
+    const B_JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
+    const multiVector = (text) => {
+      const v = new Array(512).fill(0);
+      const a = /riyadh/i.test(text);
+      const b = /fighter jet/i.test(text);
+      const c = /mother of all bombs/i.test(text);
+      const norm = Math.sqrt((a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0)) || 1;
+      if (a) v[0] = 1 / norm;
+      if (b) v[1] = 1 / norm;
+      if (c) v[2] = 1 / norm;
+      if (!a && !b && !c) v[3] = 1;
+      return v;
+    };
+    const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
+    try {
+      await relay.processEvent(alert(AB_ROUNDUP, 'full'));
+      await relay.processEvent(alert(C_MOAB, 'full'));
+
+      // AC_ROUNDUP matches [AB_ROUNDUP, C_MOAB] unanimously: user-ab-c is skipped,
+      // user-new receives AC_ROUNDUP (learns A and C, NEVER B!).
+      h.calls.sends.length = 0;
+      h.state.users = ['user-ab-c', 'user-new'];
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        return JSON.stringify({ same: [slots.find(s => s.title === AB_ROUNDUP).n, slots.find(s => s.title === C_MOAB).n] });
+      };
+      await relay.processEvent(alert(AC_ROUNDUP, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-new']);
+      assert.equal(h.record().anchored, true, 'must not fold into a multi-event roundup anchor');
+      const abId = `full:${newsPublisherCoverageKey(AB_ROUNDUP).split(':').pop()}`;
+      const acId = `full:${newsPublisherCoverageKey(AC_ROUNDUP).split(':').pop()}`;
+      assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${abId}`)?.has('user-new') ?? false, false, 'user-new must NOT receive an AB_ROUNDUP receipt for unseen story B');
+      assert.ok(h.zsets.get(`news:alert-anchor-recipients:v1:${acId}`)?.has('user-ab-c'), 'spawned AC_ROUNDUP anchor still carries primary-skipped user-ab-c');
+
+      // Later B-only headline matches AB_ROUNDUP: user-ab-c is skipped, user-new MUST receive B!
+      h.calls.sends.length = 0;
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        return JSON.stringify({ same: slots.find(s => s.title === AB_ROUNDUP).n });
+      };
+      await relay.processEvent(alert(B_JET, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-new'], 'user-new never saw B and must still be alerted');
+    } finally { h.restore(); }
+  });
+
+  it('rejects short as/while and and-joined multi-event roundup anchors as compound fold targets', async () => {
+    const C_QUAKE = 'Earthquake of magnitude 7.1 strikes central Turkey';
+    const AC_ROUNDUP = 'Missiles strike Riyadh overnight; Earthquake strikes central Turkey overnight';
+    const B_JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
+    const multiVector = (text) => {
+      const v = new Array(512).fill(0);
+      const a = /riyadh/i.test(text);
+      const b = /jet/i.test(text);
+      const c = /turkey|earthquake/i.test(text);
+      const norm = Math.sqrt((a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0)) || 1;
+      if (a) v[0] = 1 / norm;
+      if (b) v[1] = 1 / norm;
+      if (c) v[2] = 1 / norm;
+      if (!a && !b && !c) v[3] = 1;
+      return v;
+    };
+    for (const MULTI_AB of [
+      'Riyadh hit as US jet down',
+      'Houthi drone strikes Riyadh airport and US fighter jet crashes near Iran',
+      'Houthis strike Riyadh, US jet down',
+      'Riyadh struck | US jet crashes',
+      'Riyadh hit; US confirms losses as officials report jet down',
+      'Riyadh hit, US confirms losses as officials report jet down',
+    ]) {
+      const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
+      try {
+        await relay.processEvent(alert(MULTI_AB, 'full'));
+        await relay.processEvent(alert(C_QUAKE, 'full'));
+
+        h.calls.sends.length = 0;
+        h.state.users = ['user-ab-c', 'user-new'];
+        h.state.verdict = (body) => {
+          const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+          return JSON.stringify({ same: [slots.find(s => s.title === MULTI_AB).n, slots.find(s => s.title === C_QUAKE).n] });
+        };
+        await relay.processEvent(alert(AC_ROUNDUP, 'full'));
+        assert.deepEqual(h.sentTo(), ['chat-user-new'], MULTI_AB);
+        assert.equal(h.record().anchored, true, `multi-event anchor must not be folded into: ${MULTI_AB}`);
+        const multiAbId = `full:${newsPublisherCoverageKey(MULTI_AB).split(':').pop()}`;
+        assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${multiAbId}`)?.has('user-new') ?? false, false, MULTI_AB);
+
+        h.calls.sends.length = 0;
+        h.state.verdict = (body) => {
+          const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+          return JSON.stringify({ same: slots.find(s => s.title === MULTI_AB).n });
+        };
+        await relay.processEvent(alert(B_JET, 'full'));
+        assert.deepEqual(h.sentTo(), ['chat-user-new'], `user-new never saw the jet story and must still receive B_JET (${MULTI_AB})`);
+      } finally { h.restore(); }
+    }
+  });
+
+  it('preserves distinct cluster-pacing delivery count when a user with A receives an A+B compound roundup', async () => {
+    const A = 'Two oil tankers hit by explosions in Strait of Hormuz';
+    const B = 'Bulk carrier struck by projectile in Strait of Hormuz';
+    const AB = 'Two oil tankers hit by explosions in Strait of Hormuz as bulk carrier struck by projectile';
+    const C = 'Third vessel reports blast in Strait of Hormuz';
+    const h = installHarness({
+      users: ['user-a'],
+      verdict: '{"same": 0}',
+      vector: () => { const v = new Array(512).fill(0); v[0] = 1; return v; },
+    });
+    try {
+      // user-a receives A (delivery #1); user-b receives B (delivery #1).
+      await relay.processEvent(alert(A, 'full'));
+      h.state.users = ['user-b'];
+      await relay.processEvent(alert(B, 'full'));
+
+      // AB matches [A, B] unanimously: user-a receives AB (delivery #2), user-fresh receives AB (delivery #1).
+      h.calls.sends.length = 0;
+      h.state.users = ['user-a', 'user-fresh'];
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        return JSON.stringify({ same: [slots.find(s => s.title === A).n, slots.find(s => s.title === B).n] });
+      };
+      await relay.processEvent(alert(AB, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-a', 'chat-user-fresh']);
+
+      const aId = `full:${newsPublisherCoverageKey(A).split(':').pop()}`;
+      const bId = `full:${newsPublisherCoverageKey(B).split(':').pop()}`;
+      // user-a must have fresh delivery receipts on BOTH A and B (2 distinct deliveries);
+      // user-fresh must have a delivery receipt on only ONE of them (1 delivery).
+      assert.equal(h.zsets.get(`news:alert-anchor-deliveries:v1:${aId}`)?.has('user-a'), true);
+      assert.equal(h.zsets.get(`news:alert-anchor-deliveries:v1:${bId}`)?.has('user-a'), true);
+      const freshSlots = [aId, bId].filter(id => h.zsets.get(`news:alert-anchor-deliveries:v1:${id}`)?.has('user-fresh')).length;
+      assert.equal(freshSlots, 1);
+
+      // Weakly corroborated 3rd alert C in the same cluster: user-a (2 deliveries) is paced,
+      // while user-fresh (1 delivery) still receives it.
+      h.calls.sends.length = 0;
+      h.state.verdict = '{"same": 0}';
+      await relay.processEvent(alert(C, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-fresh'], 'user-a must be paced after 2 deliveries (A + AB) while user-fresh (1 delivery) still receives C');
+    } finally { h.restore(); }
+  });
 });

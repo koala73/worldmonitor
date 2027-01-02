@@ -192,6 +192,24 @@ export function matchedAnchorId(decision, variant) {
   return typeof variant === 'string' && decision.anchor.id.startsWith(`${variant}:`) ? decision.anchor.id : null;
 }
 
+/**
+ * The canonical same-edition anchors (`[{ id, title }]`) when a compound
+ * rewrite check unanimously matched two or more single-event anchors on
+ * `variant`, or null for a single-anchor match, split vote, cooldown,
+ * cross-edition match, or when any matched anchor is itself a multi-event
+ * roundup (where folding could grant a receipt for an unseen clause).
+ */
+export function matchedCompoundAnchors(decision, variant) {
+  if (!decision || decision.cooldown || !decision.compound || !decision.unanimousCompound) return null;
+  if (typeof variant !== 'string' || !variant || !Array.isArray(decision.anchors) || decision.anchors.length < 2) return null;
+  const prefix = `${variant}:`;
+  return decision.anchors.every(a =>
+    typeof a?.id === 'string' && a.id.startsWith(prefix)
+    && typeof a.title === 'string' && !isMultiEventAnchorTitle(a.title))
+    ? decision.anchors
+    : null;
+}
+
 /** Whether the event can be checked against earlier alerts at all. */
 export function rewriteCheckApplies(event) {
   const title = event?.payload?.title;
@@ -373,6 +391,44 @@ const THREAT_INFINITIVE = new RegExp(String.raw`^to\s+\p{Ll}+((?:\s+${INFINITIVE
 // An event or development named as the subject, or where a target belongs
 // ("warns 12 Killed in Jeddah Port Attack").
 const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?|sanctions?|blockades?|embargo|ceasefire|truce|collapses?|siege|offensive|coup|crisis|outbreak|shortages?|escalation|closures?|shutdown|flood(?:s|ing)?|storms?|quake|earthquake|eruption|cyclone|hurricane|typhoon|famine|drought|tariffs?|wildfires?|blaze|standoff|volcano|landslides?|tsunami|heatwave|epidemic|pandemic|virus|protests?|unrest|riots?|violence|fighting|clashes|dispute|outage|blackout|spill|leak|cyberattack|hack)\b/i;
+
+const MULTI_EVENT_PUNCTUATION_SEPARATOR = new RegExp(
+  `${CLAUSE_SEPARATOR.source}|,\\s+|\\s+(?:\\||[\\u2013\\u2014])\\s+`,
+  'i',
+);
+const MULTI_EVENT_ANCHOR_SEPARATOR = new RegExp(
+  `(${MULTI_EVENT_PUNCTUATION_SEPARATOR.source}|${CONJUNCTION_SEPARATOR.source}|\\s+and\\s+)`,
+  'i',
+);
+
+function isMultiEventAnchorTitle(title) {
+  if (compoundClauses(title).length >= 2) return true;
+  const text = cleanTitle(title).replace(TRAILING_PUBLISHER_SUFFIX, '').trim();
+  if (!text) return false;
+  // First check punctuation-delimited groups (`;`, `,`, `|`, `–`/`—`) before
+  // splitting on `as`/`while`, so an `as`-attribution tail inside a second
+  // clause cannot hide that clause's event word.
+  const punctParts = text.split(MULTI_EVENT_PUNCTUATION_SEPARATOR).map(s => s.trim()).filter(Boolean);
+  if (punctParts.length >= 2) {
+    let punctEvents = 0;
+    for (let i = 0; i < punctParts.length; i++) {
+      const core = i === 0 ? punctParts[i].replace(RUBRIC_PREFIX, '') : punctParts[i];
+      if (CLAUSE_EVENT_WORD.test(core) && ++punctEvents >= 2) return true;
+    }
+  }
+  const tokens = text.split(MULTI_EVENT_ANCHOR_SEPARATOR);
+  if (tokens.length < 3) return false;
+  let eventParts = 0;
+  for (let i = 0; i < tokens.length; i += 2) {
+    const part = tokens[i].trim();
+    if (!part) continue;
+    const sep = i > 0 ? tokens[i - 1] : '';
+    const core = i === 0 ? part.replace(RUBRIC_PREFIX, '') : part;
+    if (CONJUNCTION_SEPARATOR.test(sep) && CONJUNCTION_NON_EVENT_RIGHT.test(core)) continue;
+    if (CLAUSE_EVENT_WORD.test(core) && ++eventParts >= 2) return true;
+  }
+  return false;
+}
 
 function isThreatOnlyClause(clause) {
   const threat = THREAT_CLAUSE.exec(clause);
@@ -637,7 +693,7 @@ export async function findRewriteAnchor(event, {
   // The check fills its own copy; a late finish past the deadline cannot change
   // what was returned.
   const blank = () => ({
-    id: null, model: EMBED_MODEL, judgeModel: REWRITE_JUDGE_MODEL, candidates: 0, retrieval: null, embedError: null, best: null, judged: false, verdict: null, tieBroken: false, cooldown: false, compound: false, anchor: null, anchorIds: null, anchors: null, clauses: 0, threatClauses: 0, unrelatedClause: null, uncoveredClause: null, error: null, ms: 0,
+    id: null, model: EMBED_MODEL, judgeModel: REWRITE_JUDGE_MODEL, candidates: 0, retrieval: null, embedError: null, best: null, judged: false, verdict: null, tieBroken: false, cooldown: false, compound: false, unanimousCompound: false, anchor: null, anchorIds: null, anchors: null, clauses: 0, threatClauses: 0, unrelatedClause: null, uncoveredClause: null, error: null, ms: 0,
   });
   const work = blank();
   let timer;
@@ -771,6 +827,11 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
       decision.compound = Boolean(compound);
       decision.anchor = { id: primary.id, title: primary.title, score: primary.score };
       decision.anchorIds = [...new Set(winningPicks.flatMap(list => list.map(idx => shortlist[idx].id)))];
+      const voteSets = winningPicks.map(list => new Set(list.map(idx => shortlist[idx].id)));
+      decision.unanimousCompound = Boolean(
+        compound && decision.anchorIds.length > 1
+        && voteSets.every(set => set.size === decision.anchorIds.length && decision.anchorIds.every(id => set.has(id))),
+      );
       // Every named title, so a multi-anchor skip can be audited after the
       // anchors expire.
       if (decision.anchorIds.length > 1) {
@@ -797,6 +858,7 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
     decision.anchors = null;
     decision.cooldown = false;
     decision.compound = false;
+    decision.unanimousCompound = false;
     decision.error = err?.name === 'Error' ? err.message : (err?.name || 'error');
   }
 }
@@ -992,75 +1054,161 @@ export async function recordSuppressedAlias(event, targetAnchorId, { now = Date.
   }
 }
 
+function mergeReceiptTimestamps(target, source, cutoff, now) {
+  if (!source) return;
+  const entries = source instanceof Map
+    ? source.entries()
+    : Array.isArray(source) ? source : Object.entries(source);
+  for (const [uid, rawTs] of entries) {
+    if (!uid) continue;
+    const ts = Number(rawTs);
+    if (Number.isFinite(ts) && ts > cutoff) {
+      target.set(uid, Math.max(target.get(uid) ?? -Infinity, Math.min(ts, now)));
+    }
+  }
+}
+
 /**
  * Make a delivered (or held) headline an anchor for 48 hours and add the users
  * it reached. When `matchedAnchorId` names an existing canonical anchor on the
  * same edition, fold the new recipients directly into that canonical anchor
  * (without spawning a duplicate anchor entry) so shortlist slots stay clean
- * and recipients never drift across copies of the same story. `dedupedUserIds`
+ * and recipients never drift across copies of the same story. When
+ * `matchedAnchors` names two or more unanimously matched constituent anchors
+ * from a compound roundup on the same edition, fold the newly reached (and
+ * cross-edition/deduped) recipients into each constituent anchor without
+ * spawning a partial-recipient compound anchor that could later hijack single-
+ * story matches and re-page already-alerted subscribers. `dedupedUserIds`
  * (users already alerted via exact-title dedup or another edition) are written
  * to `recipientsKey` only, never `deliveryRecipientsKey`, so they are skipped
- * on later rewrites without inflating cluster pacing counts. Best effort.
+ * on later rewrites without inflating cluster pacing counts.
+ * `exactOnlyUserTimestamps` (e.g. primary-skipped users on a compound fold who
+ * already hold per-anchor receipts) are written only to the headline's own
+ * exact-title `recipientsKey` for Stage 2a cross-edition checks. Best effort.
  */
 export async function recordAlertAnchor(event, userIds, {
   now = Date.now(), pipeline = defaultRedisPipeline, matchedAnchorId = null, matchedAnchorTitle = null,
-  dedupedUserIds = [], dedupedUserTimestamps = null,
+  matchedAnchors = null, dedupedUserIds = [], dedupedUserTimestamps = null, exactOnlyUserTimestamps = null,
 } = {}) {
   if (!rewriteCheckApplies(event)) return false;
   const directUsers = [...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean))];
   const cutoff = now - REWRITE_WINDOW_MS;
   const receiptByUser = new Map();
-  if (dedupedUserTimestamps) {
-    const entries = dedupedUserTimestamps instanceof Map
-      ? dedupedUserTimestamps.entries()
-      : Array.isArray(dedupedUserTimestamps) ? dedupedUserTimestamps : Object.entries(dedupedUserTimestamps);
-    for (const [uid, rawTs] of entries) {
-      if (!uid) continue;
-      const ts = Number(rawTs);
-      if (Number.isFinite(ts) && ts > cutoff) {
-        receiptByUser.set(uid, Math.max(receiptByUser.get(uid) ?? -Infinity, Math.min(ts, now)));
-      }
-    }
-  }
+  mergeReceiptTimestamps(receiptByUser, dedupedUserTimestamps, cutoff, now);
   for (const uid of (Array.isArray(dedupedUserIds) ? dedupedUserIds : [])) {
     if (uid && !receiptByUser.has(uid)) receiptByUser.set(uid, now);
   }
   for (const uid of directUsers) receiptByUser.set(uid, now);
-  if (!receiptByUser.size) return false;
+  const exactReceiptByUser = new Map(receiptByUser);
+  mergeReceiptTimestamps(exactReceiptByUser, exactOnlyUserTimestamps, cutoff, now);
   const id = anchorIdFor(event.variant, event.payload.title);
   const matched = typeof matchedAnchorId === 'string' && matchedAnchorId.startsWith(`${event.variant}:`) && matchedAnchorId !== id
     ? matchedAnchorId : null;
-  const targetId = matched ?? id;
+  const compoundTargets = !matched && Array.isArray(matchedAnchors)
+    ? matchedAnchors.filter((a, i, arr) =>
+      typeof a?.id === 'string' && a.id.startsWith(`${event.variant}:`) && a.id !== id
+      && typeof a?.title === 'string' && !isMultiEventAnchorTitle(a.title)
+      && arr.findIndex(b => b?.id === a.id) === i)
+    : [];
+  const foldedCompound = compoundTargets.length >= 2;
+  if (!foldedCompound && !receiptByUser.size) return false;
+  if (foldedCompound && !receiptByUser.size && !exactReceiptByUser.size) return false;
   const allReceipts = [...receiptByUser.entries()].flatMap(([userId, ts]) => [ts, userId]);
+  const exactReceipts = [...exactReceiptByUser.entries()].flatMap(([userId, ts]) => [ts, userId]);
   const directReceipts = directUsers.flatMap(userId => [now, userId]);
-  const maxReceiptTs = Math.max(...receiptByUser.values());
-  const refreshCanonical = matched && typeof matchedAnchorTitle === 'string' && matchedAnchorTitle.length > 0;
-  const commands = [
-    ...(!matched ? [
-      ['ZREMRANGEBYSCORE', anchorsKey(event.variant), '-inf', cutoff],
-      ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id, title: String(event.payload.title).slice(0, 2000) })],
-      ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
-    ] : refreshCanonical ? [
-      ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: matched, title: matchedAnchorTitle.slice(0, 2000) })],
-      ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
-    ] : []),
-    ['ZREMRANGEBYSCORE', recipientsKey(targetId), '-inf', cutoff],
-    ['ZADD', recipientsKey(targetId), 'GT', ...allReceipts],
-    ['EXPIRE', recipientsKey(targetId), REWRITE_WINDOW_MS / 1000],
-    // When folding headline B into canonical anchor A, also record B's own
-    // recipientsKey (without creating an anchor or delivery receipt) so Stage 2a
-    // exact-title cross-edition checks still find B after the 30m dedup TTL expires.
-    ...(matched ? [
-      ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', cutoff],
-      ['ZADD', recipientsKey(id), 'GT', ...allReceipts],
-      ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
-    ] : []),
-    ...(directReceipts.length ? [
-      ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', now - STORY_COOLDOWN_WINDOW_MS],
-      ['ZADD', deliveryRecipientsKey(targetId), ...directReceipts],
-      ['EXPIRE', deliveryRecipientsKey(targetId), STORY_COOLDOWN_WINDOW_MS / 1000],
-    ] : []),
-  ];
+  const maxReceiptTs = receiptByUser.size ? Math.max(...receiptByUser.values()) : 0;
+  let commands;
+  if (foldedCompound) {
+    commands = [];
+    if (allReceipts.length) {
+      let refreshedAnchor = false;
+      for (const target of compoundTargets) {
+        if (typeof target.title === 'string' && target.title.length > 0) {
+          commands.push(['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: target.id, title: target.title.slice(0, 2000) })]);
+          refreshedAnchor = true;
+        }
+        commands.push(
+          ['ZREMRANGEBYSCORE', recipientsKey(target.id), '-inf', cutoff],
+          ['ZADD', recipientsKey(target.id), 'GT', ...allReceipts],
+          ['EXPIRE', recipientsKey(target.id), REWRITE_WINDOW_MS / 1000],
+        );
+      }
+      if (refreshedAnchor) {
+        commands.push(['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000]);
+      }
+      // Record each user's compound delivery in one constituent anchor's
+      // deliveryRecipientsKey — choosing the first constituent anchor where
+      // that user does not already hold a fresh delivery receipt — so a user
+      // who previously got A and now receives A+B counts as 2 deliveries for
+      // cluster pacing, while a user who had neither still counts as 1.
+      if (directUsers.length) {
+        const cooldownCutoff = now - STORY_COOLDOWN_WINDOW_MS;
+        const deliveryTargetIds = compoundTargets.map(t => t.id);
+        const existingDeliveries = await readUserAnchorScores(
+          deliveryRecipientsKey, deliveryTargetIds, directUsers, pipeline, 1, 1_000,
+        );
+        const deliveriesByTarget = new Map();
+        for (let u = 0; u < directUsers.length; u++) {
+          let chosenId = compoundTargets[0].id;
+          if (existingDeliveries) {
+            for (let t = 0; t < deliveryTargetIds.length; t++) {
+              const raw = existingDeliveries[t]?.result?.[u];
+              const score = raw != null ? Number(raw) : NaN;
+              if (!Number.isFinite(score) || score <= cooldownCutoff) {
+                chosenId = deliveryTargetIds[t];
+                break;
+              }
+            }
+          }
+          if (!deliveriesByTarget.has(chosenId)) deliveriesByTarget.set(chosenId, []);
+          deliveriesByTarget.get(chosenId).push(now, directUsers[u]);
+        }
+        for (const [targetId, pairs] of deliveriesByTarget) {
+          commands.push(
+            ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', cooldownCutoff],
+            ['ZADD', deliveryRecipientsKey(targetId), ...pairs],
+            ['EXPIRE', deliveryRecipientsKey(targetId), STORY_COOLDOWN_WINDOW_MS / 1000],
+          );
+        }
+      }
+    }
+    if (exactReceipts.length) {
+      commands.push(
+        ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', cutoff],
+        ['ZADD', recipientsKey(id), 'GT', ...exactReceipts],
+        ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
+      );
+    }
+  } else {
+    const targetId = matched ?? id;
+    const refreshCanonical = matched && typeof matchedAnchorTitle === 'string' && matchedAnchorTitle.length > 0;
+    commands = [
+      ...(!matched ? [
+        ['ZREMRANGEBYSCORE', anchorsKey(event.variant), '-inf', cutoff],
+        ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id, title: String(event.payload.title).slice(0, 2000) })],
+        ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
+      ] : refreshCanonical ? [
+        ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: matched, title: matchedAnchorTitle.slice(0, 2000) })],
+        ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
+      ] : []),
+      ['ZREMRANGEBYSCORE', recipientsKey(targetId), '-inf', cutoff],
+      ['ZADD', recipientsKey(targetId), 'GT', ...allReceipts],
+      ['EXPIRE', recipientsKey(targetId), REWRITE_WINDOW_MS / 1000],
+      // When folding headline B into canonical anchor A, also record B's own
+      // recipientsKey (without creating an anchor or delivery receipt) so Stage 2a
+      // exact-title cross-edition checks still find B after the 30m dedup TTL expires.
+      ...(matched ? [
+        ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', cutoff],
+        ['ZADD', recipientsKey(id), 'GT', ...allReceipts],
+        ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
+      ] : []),
+      ...(directReceipts.length ? [
+        ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', now - STORY_COOLDOWN_WINDOW_MS],
+        ['ZADD', deliveryRecipientsKey(targetId), ...directReceipts],
+        ['EXPIRE', deliveryRecipientsKey(targetId), STORY_COOLDOWN_WINDOW_MS / 1000],
+      ] : []),
+    ];
+  }
   try {
     const rows = await pipeline(commands, { timeoutMs: 1_000 });
     return Array.isArray(rows) && rows.every(row => row && !row.error);
