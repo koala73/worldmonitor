@@ -343,4 +343,22 @@ describe('news story tracking pipeline command budget', () => {
     assert.equal(fields[fields.indexOf('anchorEligible') + 1], '1');
     assert.ok(!commands.some(([verb, , field]) => verb === 'HSETNX' && field === 'anchorEligible'));
   }
+
+  it('keeps a slow-cadence feed track row alive for its feed window', async () => {
+    enableRedis();
+    const requests: Array<Array<Array<string | number>>> = [];
+    globalThis.fetch = async (_, init) => {
+      const commands = JSON.parse(String(init?.body)) as Array<Array<string | number>>;
+      requests.push(commands);
+      return okResponse(commands);
+    };
+    const sumlator = { ...item(0), source: 'Sumlator Web CVE' };
+    await __testing__.writeStoryTracking([sumlator], 'tech', 'en', ['slow']);
+    await __testing__.writeStoryTracking([item(1)], 'tech', 'en', ['fast']);
+
+    const expireFor = (hash: string) => requests.flat().find(([verb, key]) =>
+      verb === 'EXPIRE' && String(key).endsWith(`story:track:v1:${hash}`));
+    assert.equal(expireFor('slow')?.[2], 2160 * 60 * 60, 'slow feed track row must outlive its 90-day window');
+    assert.equal(expireFor('fast')?.[2], 604800, 'ordinary feed track rows keep STORY_TTL');
+  });
 });

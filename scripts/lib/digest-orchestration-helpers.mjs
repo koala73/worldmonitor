@@ -363,10 +363,12 @@ export function shouldDropTrackByAge(track, ageCutoffMs, nowMs = Date.now()) {
   const pubMs = Number.parseInt(track?.publishedAt ?? '', 10);
   if (!Number.isInteger(pubMs) || pubMs <= 0) return false;
   // A slow-cadence feed's row uses its own age window (same rule
-  // list-feed-digest.ts applies at ingest) for publication age, but repeats
-  // are still bounded by the digest-window cutoff: a row first seen in an
-  // earlier digest window must not recur for months. A newly observed,
-  // older-dated CVE (firstSeen at/after the cutoff) still appears once.
+  // list-feed-digest.ts applies at ingest) for publication age, while repeats
+  // stay bounded by the digest-window cutoff rather than the feed window: a
+  // row first seen before the previous digest's window is dropped. The 24h
+  // buffer in `ageCutoffMs` lets a row sighted just before the previous send
+  // repeat once, like any ordinary story published inside the buffer. A newly
+  // observed, older-dated CVE (firstSeen at/after the cutoff) still appears once.
   const maxAgeHours = Number.parseInt(track?.maxAgeHours ?? '', 10);
   if (Number.isInteger(maxAgeHours) && maxAgeHours > 0) {
     if (pubMs < nowMs - maxAgeHours * 60 * 60 * 1000) return true;

@@ -4739,7 +4739,11 @@ async function writeStoryTracking(
       const sourcesKey = STORY_SOURCES_KEY(hash);
       const peakKey = STORY_PEAK_KEY(hash);
       const score = item.importanceScore;
-      const ttl = STORY_TTL;
+      // Keep the track row alive at least as long as its feed's own age window,
+      // so a slow-cadence item that drops out of the served category and
+      // returns keeps its original firstSeen instead of masquerading as new.
+      const feedMaxAgeHours = maxAgeHoursForSource(item.source) ?? 0;
+      const ttl = Math.max(STORY_TTL, feedMaxAgeHours * 60 * 60);
 
       if (!writtenHashes.has(hash)) {
         writtenHashes.add(hash);

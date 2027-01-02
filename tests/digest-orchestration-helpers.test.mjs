@@ -613,6 +613,15 @@ describe('shouldDropTrackByAge — predicate matrix', () => {
       false,
       'a row first seen in the current digest window still appears',
     );
+    assert.equal(
+      shouldDropTrackByAge(
+        { publishedAt: String(thirtyDaysAgo), maxAgeHours: '2160', firstSeen: String(now - 36 * 3600_000) },
+        dailyCutoff,
+        now,
+      ),
+      false,
+      'a row first seen inside the 24h buffer may repeat once, like an ordinary story in the buffer',
+    );
   });
 });
 

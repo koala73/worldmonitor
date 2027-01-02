@@ -30,7 +30,7 @@ export const DIGEST_ACCUMULATOR_KEY_PREFIX = 'digest:accumulator:v1:';
  *   digest:accumulator:v1:${variant}:${lang} ZSet  member=titleHash, score=lastSeen_ms (updated every appearance)
  *
  * TTLs are split, not uniform:
- *   - story:track:v1 + story:sources:v1 + story:peak:v1 use STORY_TTL (7d) — sustained multi-day stories
+ *   - story:track:v1 + story:sources:v1 + story:peak:v1 use STORY_TTL (7d), extended to a feed's maxAgeHours window (e.g. Sumlator CVE 90d) so slow-cadence firstSeen survives its window
  *   - digest:accumulator:v1 uses DIGEST_ACCUMULATOR_TTL (48h) — lookback window for digest content
  * A previous comment here claimed "TTL for all: 48h" alongside a dead
  * `STORY_TRACKING_TTL_S = 172800` export; both were leftovers from before

@@ -219,9 +219,9 @@ LLM 降级会直接通过。当升级被限制时，系统会记录关键词级�
 
 | 键 | 类型 | 用途 | TTL |
 | --- | --- | --- | --- |
-| `story:track:v1:{titleHash}` | Hash | 当前报道元数据和分类器戳记。 | 7 天 |
-| `story:sources:v1:{titleHash}` | Set | 提及该报道的信息流名称。 | 7 天 |
-| `story:peak:v1:{titleHash}` | ZSet | 单个 `peak` 成员，保存所见的最高分数。 | 7 天 |
+| `story:track:v1:{titleHash}` | Hash | 当前报道元数据和分类器戳记。 | 7 天，或在信息流的 `maxAgeHours` 窗口更长时使用该窗口（Sumlator CVE 源使用 90 天，使 `firstSeen` 在条目仍在信息流窗口内时保留） |
+| `story:sources:v1:{titleHash}` | Set | 提及该报道的信息流名称。 | 与 story-track 行相同。 |
+| `story:peak:v1:{titleHash}` | ZSet | 单个 `peak` 成员，保存所见的最高分数。 | 与 story-track 行相同。 |
 | `digest:accumulator:v1:{variant}:{lang}` | ZSet | 按最后所见时间排列的报道哈希，用于摘要窗口。 | 键为 48 小时；每次发布会移除最后所见时间超过 8 天的成员。在生产环境中，只有启用 `FORECAST_EVIDENCE_CUTOVER_ENABLED` 后才会清理 `full:en` |
 
 今天写入的 story-track 哈希字段为：
