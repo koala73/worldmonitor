@@ -433,6 +433,12 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['Paris. Shein, loyers impayés, circulation… Comment en est-on arrivé à la fermeture du BHV ?', 'Aucune offre de reprise n’a été jugée suffisante par le tribunal.'],
     ['Travaux SNCF : le trafic ferroviaire entre Nice et Monaco sera interrompu entre octobre et novembre 2027', 'Pour permettre des travaux de modernisation de deux ponts-rails.'],
     ['Travaux SNCF : le trafic ferroviaire sera interrompu entre février et mars 2028', 'Travaux programmés sur la ligne.'],
+    ['Guerre en Ukraine. Le cessez-le-feu du Nouvel An tient difficilement, Kiev déplore six civils tués', 'Six civils tués dans des bombardements.'],
+    ['Guerre en Ukraine : un incendie ravage un immeuble à Kiev après des frappes russes', ''],
+    ['Guerre au Moyen-Orient : Les États-Unis et Israël frappent l’Iran, qui riposte… Le point sur la nuit', 'Plusieurs morts signalés après des frappes.'],
+    ['Bande de Gaza : au moins 13 morts dont deux enfants dans de nouvelles frappes israéliennes', ''],
+    ['En Colombie, au moins 29 morts dans un bombardement de l’armée contre des narcotrafiquants', ''],
+    ['Les violences s’intensifient dans le nord-ouest du Pakistan, 30 combattants ont été tués d’après l’armée', ''],
   ] as const) {
     assert.equal(classify(title, summary).inclusion.included, false, title);
   }
@@ -442,6 +448,8 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['Soupçonné d’être lié à une cyberattaque contre l\'hôpital de Perpignan, un hacker présumé de 22 ans bientôt jugé à Paris', ''],
     ['Après la chute d’un salarié sur un chantier, l\'ancien patron confronté à ses manquements au tribunal', ''],
     ['Tribunal : il sera jugé en mai pour la fusillade', ''],
+    ['Il sera jugé en mai pour une alerte à la bombe au palais de justice de Paris', ''],
+    ['Rachida Dati, Marine Le Pen, Cédric Jubillar, Nicolas Sarkozy… Les grands procès et les décisions de justice attendues en 2027', 'Procès de l’incendie mortel d’un gîte en Alsace.'],
     ['« On se sent plus en sécurité » : à Nice, le soulagement prudent des habitants des Moulins, six mois après la dernière fusillade meurtrière', ''],
     ['Six mois après la fusillade, les témoins parlent aujourd’hui', ''],
     ['Trois mois à la rue après un incendie dans leur immeuble : une mère enceinte et ses enfants ont enfin retrouvé un logement', ''],
@@ -490,6 +498,16 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['Travaux : le pont sera fermé à partir de lundi et jusqu’en juin 2027', ''],
     ['Travaux : la route sera coupée dès lundi jusqu’en mars 2027', ''],
     ['Travaux : la ligne sera coupée jusqu’en mars 2027', ''],
+    ['Manifestation pour un cessez-le-feu à Paris : heurts avec la police', ''],
+    ['Manifestations pour le cessez-le-feu à Paris : affrontements avec la police', ''],
+    ['Grève pour le cessez-le-feu à Paris : trafic ferroviaire interrompu', ''],
+    ['Alerte à la bombe à Lyon lors d’une conférence sur les frappes israéliennes', ''],
+    ['Les grands procès interrompus par une alerte à la bombe au palais de justice de Paris', ''],
+    ['Une évacuation pour une alerte à la bombe au tribunal de Paris interrompt le procès : un homme bientôt jugé', ''],
+    ['Guerre des gangs à Marseille : un homme blessé par balle', ''],
+    ['Guerre dans les quartiers nord de Marseille : un homme blessé par balle', ''],
+    ['Opération de police contre des narcotrafiquants à Marseille : des coups de feu échangés', ''],
+    ['Opération de police contre des djihadistes à Marseille : des coups de feu échangés', ''],
   ] as const) {
     assert.equal(classify(title, summary).inclusion.included, true, title);
   }
