@@ -103,7 +103,9 @@
           "seenAt": "2026-11-18T10:02:28.652Z",
           "corroboration": 1,
           "observedScore": 73,
-          "scoreNow": 79,
+          "loggedInputsScoreNow": 78,
+          "loggedInputsScoreNowBecause": "OilPrice.com now declares Tier 3 in scripts/shared/source-tiers.json (was unlisted Tier 4 when logged).",
+          "scoreNow": 84,
           "reaches": "none",
           "corroboratedBy": [
             "label:oilprice.com",
@@ -361,7 +363,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-20"
+        "on": "2027-01-02"
       },
       "wordings": [
         {
@@ -407,7 +409,9 @@
           "seenAt": "2026-11-18T04:08:34.669Z",
           "corroboration": 1,
           "observedScore": 73,
-          "scoreNow": 73,
+          "loggedInputsScoreNow": 83,
+          "loggedInputsScoreNowBecause": "The Hindu now declares Tier 2 in scripts/shared/source-tiers.json (was unlisted Tier 4 when logged).",
+          "scoreNow": 83,
           "reaches": "none"
         },
         {
@@ -421,12 +425,15 @@
           "seenAt": "2026-11-18T04:08:35.217Z",
           "corroboration": 1,
           "observedScore": 73,
-          "scoreNow": 76,
-          "reaches": "none",
+          "loggedInputsScoreNow": 83,
+          "loggedInputsScoreNowBecause": "NDTV now declares Tier 2 in scripts/shared/source-tiers.json (was unlisted Tier 4 when logged).",
+          "scoreNow": 86,
+          "reaches": "realtime",
           "corroboratedBy": [
             "label:hindu",
             "ndtv"
-          ]
+          ],
+          "repeatOf": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
         }
       ],
       "matches": [
@@ -468,6 +475,16 @@
       "rewrites": [
         {
           "candidate": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
+          "earlier": [
+            "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        },
+        {
+          "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
           "earlier": [
             "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
           ],

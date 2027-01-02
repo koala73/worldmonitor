@@ -170,7 +170,7 @@ it('orders pool slots by freshness band (<=15m first) then effective tier (Tier 
     item('fresh-local', 5, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
     item('fresh-wire', 10, { source: 'Reuters World' }),
     item('explicit-tier4', 20, { source: 'Crypto News' }),
-    item('unlisted', 25, { source: 'Arab News' }),
+    item('unlisted', 25, { source: 'Unlisted Regional Wire' }),
     item('local-opt-in', 30, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
     item('corroborated-opt-in', 40, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 2 }),
     item('global-tier2', 50, { source: 'BBC News' }),
@@ -303,17 +303,17 @@ it('feeds beyond-cap alertOverflowItems into alertPoolItems with family tier pri
   const sharedTitle = 'Major port strike reported after missile salvo';
   const corroboratedServable = item(sharedTitle, 10, { source: 'Al Jazeera', corroborationCount: 4 });
   const fresherOverflow = {
-    source: 'Reuters Asia',
+    source: 'Associated Press',
     title: sharedTitle,
-    link: 'https://www.reuters.com/world/asia/port-strike',
+    link: 'https://apnews.com/article/port-strike',
     linkVerified: true,
     publishedAt: now - 2 * 60_000,
     originPublisher: '',
     originPublisherTrusted: false,
     lang: 'en',
   };
-  const bbcAfricaOverflow = {
-    source: 'BBC Africa',
+  const bbcFamilyOverflow = {
+    source: 'BBC',
     title: 'Regional ceasefire talks collapse',
     link: 'https://www.bbc.co.uk/news/africa-talks',
     linkVerified: true,
@@ -322,25 +322,25 @@ it('feeds beyond-cap alertOverflowItems into alertPoolItems with family tier pri
     originPublisherTrusted: false,
     lang: 'en',
   };
-  const unlistedOlder = item('Unlisted outlet report', 30, { source: 'Arab News' });
+  const unlistedOlder = item('Unlisted outlet report', 30, { source: 'Unlisted Regional Wire' });
   const merged = alertPoolItems(
     [corroboratedServable, unlistedOlder],
     [],
     now,
     'en',
-    [fresherOverflow, bbcAfricaOverflow],
+    [fresherOverflow, bbcFamilyOverflow],
   );
   assert.deepEqual(
     merged.map(i => [i.title, i.source, i.originPublisher, i.publisherName, i.corroborationCount]),
     [
-      [sharedTitle, 'Reuters Asia', 'Reuters', 'Reuters Asia', 4],
-      // BBC Africa inherits BBC family Tier 2 ahead of unlisted Arab News (Tier 4),
+      [sharedTitle, 'Associated Press', 'AP News', 'Associated Press', 4],
+      // Unlisted BBC family alias inherits BBC family Tier 2 ahead of an unlisted outlet (Tier 4),
       // and passes its resolved tier key to the relay while preserving the feed label.
-      ['Regional ceasefire talks collapse', 'BBC Africa', 'BBC Middle East', 'BBC Africa', 1],
-      ['Unlisted outlet report', 'Arab News', undefined, undefined, 1],
+      ['Regional ceasefire talks collapse', 'BBC', 'BBC Middle East', 'BBC', 1],
+      ['Unlisted outlet report', 'Unlisted Regional Wire', undefined, undefined, 1],
     ],
   );
-  // Verify the relay candidate builder scores BBC Africa on the Tier-2 key and displays `BBC Africa`.
+  // Verify the relay candidate builder scores BBC on the Tier-2 key and displays `BBC`.
   const relayCandidates = buildClassifyCandidateMap(
     { categories: {} },
     [],
@@ -351,7 +351,7 @@ it('feeds beyond-cap alertOverflowItems into alertPoolItems with family tier pri
     merged,
   );
   assert.equal(relayCandidates.get('Regional ceasefire talks collapse')?.source, 'BBC Middle East');
-  assert.equal(relayCandidates.get('Regional ceasefire talks collapse')?.sourceLabel, 'BBC Africa');
-  assert.equal(relayCandidates.get(sharedTitle)?.source, 'Reuters');
-  assert.equal(relayCandidates.get(sharedTitle)?.sourceLabel, 'Reuters Asia');
+  assert.equal(relayCandidates.get('Regional ceasefire talks collapse')?.sourceLabel, 'BBC');
+  assert.equal(relayCandidates.get(sharedTitle)?.source, 'AP News');
+  assert.equal(relayCandidates.get(sharedTitle)?.sourceLabel, 'Associated Press');
 });
