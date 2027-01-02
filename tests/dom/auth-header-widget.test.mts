@@ -182,6 +182,8 @@ describe('AuthHeaderWidget before Clerk loads', () => {
     expect(root.querySelector('.auth-signin-btn')).toBeNull();
     expect(root.querySelector('.auth-free-reason')).toBeNull();
     expect(mountUserButton).toHaveBeenCalledTimes(1);
+    const mountedHost = mountUserButton.mock.calls[0]?.[0];
+    expect(mountedHost?.getAttribute('translate')).toBe('no');
     widget.destroy();
   });
 
