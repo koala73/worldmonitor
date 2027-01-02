@@ -232,6 +232,34 @@ describe('relay threat summary attribution', () => {
       relay.matchCountryNamesInText("US strikes on Iran and Yemen's Houthis overnight"),
       ['IR', 'YE'],
     );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US strikes on Iran and Iraq simultaneously'),
+      ['IR', 'IQ'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US strikes on Yemen, Iran strongly condemns'),
+      ['YE'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Israel confirms Iran strike in New York Times report'),
+      [],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Explosion in New York kills 5'),
+      ['US'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US launches strikes on Iran-backed militias'),
+      [],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Israel strikes Iran-backed Hezbollah, US says'),
+      ['LB'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US launches strikes on Iran missile sites'),
+      ['IR'],
+    );
   });
 
   it('credits cities and regions worldwide when no attack verb names a country', () => {
@@ -306,12 +334,17 @@ describe('primary news country for alert tiers (#10873)', () => {
     assert.equal(primary('Russian missiles strike Ukraine, Poland scrambles jets'), 'UA');
     assert.equal(primary('Israel strikes targets in Syria, Turkey condemns'), 'SY');
     assert.equal(primary('Israel launches strikes on Lebanon and Iran vows revenge'), 'LB');
+    assert.equal(primary('Israel strikes Iran-backed Hezbollah, US says'), 'LB');
+    assert.equal(primary('US launches strikes on Iran missile sites'), 'IR');
   });
 
   it('keeps multi-country non-targeted, dual-target, and roundup headlines unattributed (global bar)', () => {
     assert.equal(primary('Iran warns Israel — Saudi Arabia calls for restraint'), undefined);
     assert.equal(primary('US and UK agree to expand sanctions'), undefined);
     assert.equal(primary('Israel says 13 killed in Iran-backed missile attack'), undefined);
+    assert.equal(primary('US launches strikes on Iran-backed militias'), undefined);
+    assert.equal(primary('Israel confirms Iran strike in New York Times report'), undefined);
+    assert.equal(primary('US strikes on Iran and Iraq simultaneously'), undefined);
     assert.equal(primary('Blasts Reported In Tehran, Air Raid Sirens Blare In Tel Aviv'), undefined);
     assert.equal(primary('US launches strikes on Iran and Iraq'), undefined);
     assert.equal(primary('Iran launches strikes on Israel and the UK'), undefined);

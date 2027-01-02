@@ -5953,8 +5953,10 @@ function normalizeHeadlineCountryText(text) {
 // "Russia invades Ukraine" → ['UA']
 const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/gi;
 const COORDINATED_TARGET_SEP_RE = /^(?:(\s*,\s*)(?:(and)\s+)?|\s+(and|&)\s+)(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/i;
-const ATTACKER_NOUN_AFTER_IN_RE = /^(?:\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)|-(?:backed|led|linked|aligned|sponsored|funded|made|built|supplied|trained|armed|launched|fired|directed))\b/i;
-const COORDINATED_TARGET_END_RE = /^(?:$|\s*[:;|)\]"?.!]|\s+[-–—]|[—–]|['’]s\s+(?:(?:military|nuclear|oil|energy)\s+)?(?:targets?|sites?|bases?|cities|ports?|airports?|facilities|infrastructure|positions|territory|airspace|border|capital|oil|energy|nuclear|houthis?|hezbollah|hamas|irgc|depots?|refineries)(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|for|from|near|by|into|against|across|under|through|overnight|today|tonight|again|earlier|late|early|monday|tuesday|wednesday|thursday|friday|saturday|sunday|killing|injuring|wounding|leaving|sparking|triggering|causing|prompting|damaging|destroying|hitting|striking|targeting|targets?|sites?|bases?|cities|towns|villages|ports?|airports?|facilities|infrastructure|positions|forces|troops|soil|territory|airspace|border|capital|oil|energy|nuclear|military|missiles?|drones?|radars?|depots?|refineries|shipping|vessels?|tankers?|camps?|compounds?|kill|leave|wound|injure|damage|destroy|spark|trigger|prompt|rock|shake|draw|force|escalate|widen|deepen|raise|disrupt|halt|hit|strike|claim|cost)\b)/i;
+const HYPHENATED_ATTACKER_MODIFIER_RE = /^-(?:backed|led|linked|aligned|sponsored|funded|made|built|supplied|trained|armed|launched|fired|directed)\b/i;
+const ATTACKER_NOUN_AFTER_IN_RE = /^\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)\b/i;
+const PUBLISHER_MASTHEAD_AFTER_PLACE_RE = /^\s+(?:times|post(?!-)|journal|herald|tribune|globe|chronicle|inquirer|examiner|gazette|telegraph|guardian|observer|independent|news)\b/i;
+const COORDINATED_TARGET_END_RE = /^(?:$|\s*[:;|)\]"?.!]|\s+[-–—]|[—–]|['’]s\s+(?:(?:military|nuclear|oil|energy)\s+)?(?:targets?|sites?|bases?|cities|ports?|airports?|facilities|infrastructure|positions|territory|airspace|border|capital|oil|energy|nuclear|houthis?|hezbollah|hamas|irgc|depots?|refineries)(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+[a-z]+ly(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|for|from|near|by|into|against|across|under|through|overnight|today|tonight|again|earlier|late|early|monday|tuesday|wednesday|thursday|friday|saturday|sunday|killing|injuring|wounding|leaving|sparking|triggering|causing|prompting|damaging|destroying|hitting|striking|targeting|targets?|sites?|bases?|cities|towns|villages|ports?|airports?|facilities|infrastructure|positions|forces|troops|soil|territory|airspace|border|capital|oil|energy|nuclear|military|missiles?|drones?|radars?|depots?|refineries|shipping|vessels?|tankers?|camps?|compounds?|kill|leave|wound|injure|damage|destroy|spark|trigger|prompt|rock|shake|draw|force|escalate|widen|deepen|raise|disrupt|halt|hit|strike|claim|cost)\b)/i;
 function matchTargetAtStart(text) {
   // Check NEWS_PLACES (longest 1..NEWS_PLACE_MAX_WORDS phrase) first so multi-word
   // places like "new mexico" resolve to US rather than MX, matching countriesNamedInText().
@@ -5972,12 +5974,14 @@ function matchTargetAtStart(text) {
         end += words[k].length;
       }
       if (end === text.length || /\W/.test(text[end])) {
+        if (PUBLISHER_MASTHEAD_AFTER_PLACE_RE.test(text.slice(end))) continue;
         return { name: text.slice(0, end), iso2 };
       }
     }
   }
   for (const entry of THREAT_COUNTRY_NAME_ENTRIES) {
     if (text.startsWith(entry.name) && (text.length === entry.name.length || /\W/.test(text[entry.name.length]))) {
+      if (PUBLISHER_MASTHEAD_AFTER_PLACE_RE.test(text.slice(entry.name.length))) continue;
       return entry;
     }
   }
@@ -5993,7 +5997,16 @@ function matchCountryNamesInText(text) {
     let rest = lower.slice(match.index + match[0].length);
     let entry = matchTargetAtStart(rest);
     if (!entry) continue;
-    // "in Saudi airstrike on Yemen" and "in Iran-backed missile attack" name the attacker, not the target.
+    // Skip hyphenated sponsor/attacker modifiers ("on Iran-backed militias",
+    // "strikes Iran-backed Hezbollah", "in Iran-backed missile attack") after any
+    // preposition/verb, and check whether a real target immediately follows them.
+    const hyphenMod = HYPHENATED_ATTACKER_MODIFIER_RE.exec(rest.slice(entry.name.length));
+    if (hyphenMod) {
+      rest = rest.slice(entry.name.length + hyphenMod[0].length).replace(/^\s+/, '');
+      entry = matchTargetAtStart(rest);
+      if (!entry) continue;
+    }
+    // "in Saudi airstrike on Yemen" names the attacker as a modifier after "in", not the target.
     if (preposition === 'in' && ATTACKER_NOUN_AFTER_IN_RE.test(rest.slice(entry.name.length))) {
       continue;
     }
@@ -6018,6 +6031,12 @@ function matchCountryNamesInText(text) {
       rest = rest.slice(sep[0].length);
       entry = matchTargetAtStart(rest);
       if (!entry) break;
+      const coordHyphenMod = HYPHENATED_ATTACKER_MODIFIER_RE.exec(rest.slice(entry.name.length));
+      if (coordHyphenMod) {
+        rest = rest.slice(entry.name.length + coordHyphenMod[0].length).replace(/^\s+/, '');
+        entry = matchTargetAtStart(rest);
+        if (!entry) break;
+      }
       if (pending.length === 0) pendingStartedWithBareComma = !hasConjunction;
       pending.push(entry.iso2);
       rest = rest.slice(entry.name.length);
