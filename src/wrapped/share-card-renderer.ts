@@ -3972,7 +3972,7 @@ export function renderShareCardCanvas(opts: {
   const brandFont = isStory ? 17.5 : 12.5;
   ctx.fillStyle = '#e7f5ee';
   ctx.font = `600 ${brandFont}px ${FONT_MONO}`;
-  drawTrackedText(ctx, 'WORLDMONITOR · WORLD WRAPPED 2026', pad + dotR * 2 + (isStory ? 12 : 9), headY, brandFont * 0.1, 'left');
+  drawTrackedText(ctx, 'WORLDMONITOR RECAP 2026', pad + dotR * 2 + (isStory ? 12 : 9), headY, brandFont * 0.1, 'left');
 
   const rightHeader = kind === 'receipt'
     ? (windowData.code === 'GLOBAL' ? 'THE WORLD, ONE YEAR' : 'ONE COUNTRY, ONE YEAR')
@@ -4034,7 +4034,7 @@ export function renderShareCardCanvas(opts: {
     drawFittedSingleLine(ctx, footNote, pad, footRuleY + 28, w - pad * 2, 400, 14.5, 11.5, FONT_MONO);
     ctx.fillStyle = '#44ff88';
     ctx.font = `600 20px ${FONT_MONO}`;
-    drawTrackedText(ctx, 'www.worldmonitor.app/wrapped-2026', pad, h - 42, 1.0, 'left');
+    drawTrackedText(ctx, 'www.worldmonitor.app/recap-2026', pad, h - 42, 1.0, 'left');
     ctx.fillStyle = '#7e9189';
     ctx.font = `500 13.5px ${FONT_MONO}`;
     drawTrackedText(ctx, 'VERIFIED TELEMETRY', w - pad, h - 42, 1.4, 'right');
@@ -4043,7 +4043,7 @@ export function renderShareCardCanvas(opts: {
     drawFittedSingleLine(ctx, footNote, pad, h - 24, w - pad * 2 - 290, 400, 10.5, 8.5, FONT_MONO);
     ctx.fillStyle = '#44ff88';
     ctx.font = `600 12.5px ${FONT_MONO}`;
-    drawTrackedText(ctx, 'www.worldmonitor.app/wrapped-2026', w - pad, h - 24, 0.6, 'right');
+    drawTrackedText(ctx, 'www.worldmonitor.app/recap-2026', w - pad, h - 24, 0.6, 'right');
   }
 
   return canvas;
@@ -4084,8 +4084,8 @@ export async function exportShareCardPng(opts: {
   const slug = opts.windowData.code.toLowerCase();
   const suffix = opts.format === '9:16' ? 'story-9x16' : 'card-16x9';
   const filename = opts.kind === 'receipt'
-    ? `worldmonitor-world-wrapped-2026-receipt-${slug}-${suffix}.png`
-    : `worldmonitor-world-wrapped-2026-${opts.kind}-${suffix}.png`;
+    ? `worldmonitor-recap-2026-receipt-${slug}-${suffix}.png`
+    : `worldmonitor-recap-2026-${opts.kind}-${suffix}.png`;
 
   if (opts.preferNativeShare && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     const file = new File([blob], filename, { type: 'image/png' });
@@ -4093,11 +4093,11 @@ export async function exportShareCardPng(opts: {
       try {
         await navigator.share({
           title: opts.kind === 'receipt'
-            ? `WorldMonitor: World Wrapped 2026 — ${opts.windowData.name}`
-            : `WorldMonitor: World Wrapped 2026`,
+            ? `WorldMonitor Recap 2026 — ${opts.windowData.name}`
+            : `WorldMonitor Recap 2026`,
           text: opts.kind === 'receipt'
-            ? 'My 2026 Country Card from WorldMonitor: World Wrapped 2026'
-            : '2026 Telemetry Card from WorldMonitor: World Wrapped 2026',
+            ? 'My 2026 Country Card from WorldMonitor Recap 2026'
+            : '2026 Telemetry Card from WorldMonitor Recap 2026',
           files: [file],
         });
         return { method: 'share', filename };
@@ -4127,7 +4127,7 @@ export async function exportStoryPackPng(opts: {
     kinds.map(async (kind) => {
       const canvas = renderShareCardCanvas({ ...opts, format: '9:16', kind });
       const blob = await canvasToPngBlob(canvas);
-      const filename = `worldmonitor-world-wrapped-2026-${kind}-${slug}-story-9x16.png`;
+      const filename = `worldmonitor-recap-2026-${kind}-${slug}-story-9x16.png`;
       return { blob, filename };
     }),
   );
@@ -4137,8 +4137,8 @@ export async function exportStoryPackPng(opts: {
     if (typeof navigator.canShare === 'function' && navigator.canShare({ files })) {
       try {
         await navigator.share({
-          title: `WorldMonitor: World Wrapped 2026 — ${opts.windowData.name}`,
-          text: 'Four 2026 story cards from WorldMonitor: World Wrapped 2026',
+          title: `WorldMonitor Recap 2026 — ${opts.windowData.name}`,
+          text: 'Four 2026 story cards from WorldMonitor Recap 2026',
           files,
         });
         return { method: 'share', filenames: items.map((i) => i.filename) };

@@ -1,4 +1,4 @@
-/* WorldMonitor: World Wrapped 2026 — Visual Story Experience
+/* WorldMonitor Recap 2026 — Visual Story Experience
  * Native Mobile 9:16 Vertical Story (<900px) + Cinematic Desktop Theatre (>=900px)
  */
 
@@ -156,7 +156,6 @@ body {
   box-shadow: 0 0 10px rgba(68, 255, 136, 0.75);
 }
 
-.brand-sep,
 .brand-title {
   display: none;
 }
@@ -1840,7 +1839,15 @@ button.att-col:disabled {
 }
 
 @media (min-width: 1060px) {
-  .brand-sep, .brand-title { display: inline; font-family: var(--font-mono); font-size: 11px; color: var(--wm-muted); white-space: nowrap; }
+  .brand-title {
+    display: inline;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: var(--wm-text-secondary);
+    white-space: nowrap;
+  }
 }
 
 @media (min-width: 900px) {

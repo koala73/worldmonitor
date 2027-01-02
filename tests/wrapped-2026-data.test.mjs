@@ -199,7 +199,7 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.ok(inspect.invariants.some((s) => s.includes('Ship calls compare 1 Jan to 27 Dec')));
 
   // Static PNG social preview card exists and starts with the PNG signature.
-  const ogPng = readFileSync(path.join(REPO_ROOT, 'public/og-wrapped-2026.png'));
+  const ogPng = readFileSync(path.join(REPO_ROOT, 'public/og-recap-2026.png'));
   assert.deepEqual([...ogPng.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
 
   // Afghanistan has no ports figure and no 2026 estimate: no economy answer at all.
@@ -489,25 +489,29 @@ test('Country stories are the country\'s own, complete, and never borrowed from 
   }
 });
 
-test('The product is named World Wrapped 2026 on the page, the share images and the outbound links', () => {
+test('The product is named WorldMonitor Recap 2026 on the page, the share images and the outbound links', () => {
   const read = (rel) => readFileSync(path.join(REPO_ROOT, rel), 'utf8');
   const html = read('wrapped-2026.html');
-  assert.match(html, /<title>WorldMonitor: World Wrapped 2026 — /);
-  assert.match(html, /property="og:title" content="WorldMonitor: World Wrapped 2026"/);
-  assert.match(html, /name="twitter:title" content="WorldMonitor: World Wrapped 2026"/);
-  assert.match(html, /<strong>WORLDMONITOR \/\/ WORLD WRAPPED 2026<\/strong>/);
+  assert.match(html, /<title>WorldMonitor Recap 2026 — /);
+  assert.match(html, /property="og:title" content="WorldMonitor Recap 2026"/);
+  assert.match(html, /name="twitter:title" content="WorldMonitor Recap 2026"/);
+  assert.match(html, /href="https:\/\/www\.worldmonitor\.app\/recap-2026"/);
+  assert.match(html, /content="https:\/\/www\.worldmonitor\.app\/og-recap-2026\.png"/);
+  assert.match(html, /<strong>WORLDMONITOR RECAP 2026<\/strong>/);
   // The page speaks as the world. "Planet" and "planetary" are a different voice.
   assert.doesNotMatch(html, /planet/i);
   assert.doesNotMatch(html, /\bEarth\b/);
+  assert.doesNotMatch(html, /World Wrapped|Earth Wrapped/i);
 
   const sources = ['wrapped-2026.html', 'src/wrapped-2026-main.ts', ...readdirSync(path.join(REPO_ROOT, 'src/wrapped')).map((f) => `src/wrapped/${f}`)];
   for (const rel of sources) {
-    assert.doesNotMatch(read(rel), /earth[ _-]?wrapped/i, `${rel} still carries the old product name`);
+    assert.doesNotMatch(read(rel), /(earth|world)[ _-]?wrapped/i, `${rel} still carries the old product name`);
   }
-  assert.match(read('src/wrapped-2026-main.ts'), /'WORLD WRAPPED 2026'/);
-  assert.match(read('src/wrapped/share-card-renderer.ts'), /'WORLDMONITOR · WORLD WRAPPED 2026'/);
-  assert.match(read('src/wrapped/share-card-renderer.ts'), /worldmonitor-world-wrapped-2026-/);
-  assert.match(read(path.relative(REPO_ROOT, LINKS_PATH)), /'utm_source', 'world_wrapped_2026'/);
+  assert.match(read('src/wrapped-2026-main.ts'), /'RECAP 2026'/);
+  assert.match(read('src/wrapped/share-card-renderer.ts'), /'WORLDMONITOR RECAP 2026'/);
+  assert.match(read('src/wrapped/share-card-renderer.ts'), /www\.worldmonitor\.app\/recap-2026/);
+  assert.match(read('src/wrapped/share-card-renderer.ts'), /worldmonitor-recap-2026-/);
+  assert.match(read(path.relative(REPO_ROOT, LINKS_PATH)), /'utm_source', 'worldmonitor_recap_2026'/);
   // The all-countries share image is not "one country".
   assert.match(read('src/wrapped/share-card-renderer.ts'), /'THE WORLD, ONE YEAR'/);
 });

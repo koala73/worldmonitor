@@ -16,8 +16,8 @@ for (const vp of VIEWPORTS) {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await page.goto('/wrapped-2026.html', { waitUntil: 'domcontentloaded' });
     await page.getByTestId('beat-headline').waitFor({ state: 'visible', timeout: 5000 });
-    await expect(page).toHaveTitle('WorldMonitor: World Wrapped 2026 — What Actually Hit the World');
-    await expect(page.locator('.wrapped-topbar .brand-title')).toHaveText('WORLD WRAPPED 2026');
+    await expect(page).toHaveTitle('WorldMonitor Recap 2026 — What Actually Hit the World');
+    await expect(page.locator('.wrapped-topbar .brand-title')).toHaveText('RECAP 2026');
 
     // Beat 1: tap April month bar, verify headlines, and verify Beat 1 saves its own Pulse PNG card (not a country receipt)
     await expect(page.getByTestId('beat-headline')).toContainText('36.8 million headlines');
@@ -26,7 +26,7 @@ for (const vp of VIEWPORTS) {
     const pulseDownloadPromise = page.waitForEvent('download');
     await page.getByTestId('beat-export-16x9').click();
     const pulseDownload = await pulseDownloadPromise;
-    expect(pulseDownload.suggestedFilename()).toBe('worldmonitor-world-wrapped-2026-pulse-card-16x9.png');
+    expect(pulseDownload.suggestedFilename()).toBe('worldmonitor-recap-2026-pulse-card-16x9.png');
 
     // On desktop the wheel still turns the card where nothing under the pointer scrolls.
     if (vp.width >= 900) {
@@ -53,7 +53,7 @@ for (const vp of VIEWPORTS) {
         await page.getByTestId('top-save-card-btn').click();
         const hormuzDownload = await hormuzDownloadPromise;
         const expectedSuffix = vp.width < 768 ? 'story-9x16' : 'card-16x9';
-        expect(hormuzDownload.suggestedFilename()).toBe(`worldmonitor-world-wrapped-2026-hormuz-${expectedSuffix}.png`);
+        expect(hormuzDownload.suggestedFilename()).toBe(`worldmonitor-recap-2026-hormuz-${expectedSuffix}.png`);
       }
 
       // Check Beat 3 scrubber
@@ -228,7 +228,7 @@ for (const vp of VIEWPORTS) {
     const downloadPromise = page.waitForEvent('download');
     await page.getByTestId('export-9x16').click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toContain('worldmonitor-world-wrapped-2026-receipt-ve-story-9x16.png');
+    expect(download.suggestedFilename()).toContain('worldmonitor-recap-2026-receipt-ve-story-9x16.png');
 
     // Verify Sources & data drawer opens, shows data-date caveats on the happy path, omits dead Explorer links by default, and restores focus on close
     const inspectBtn = page.getByTestId('inspect-signal-btn');

@@ -252,6 +252,7 @@ function buildBeat02Chokepoints(ctx: InstrumentContext): HTMLElement {
     }, td.label) as HTMLButtonElement;
     b.addEventListener('click', () => selectTab(i));
     b.addEventListener('keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         e.stopPropagation();
