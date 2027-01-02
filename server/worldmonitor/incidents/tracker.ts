@@ -447,7 +447,7 @@ const FR_TRANSFER_DESTINATION_PREFIX_RE =
 
 const FR_VENUE_TRAILING_PREP_RE = /^(?:a|au|aux|en|dans|sur|pres|vers|pour|par|avec|sans|apres|avant|suite|pendant|lors|de|du|des|d|la|le|les)$/;
 
-function frNamedVenues(rawTitle: string, location: IncidentLocation): Set<string> {
+function frNamedVenues(rawTitle: string, location: IncidentLocation): Map<string, Set<string>> {
   const { admin1 = '', admin2 = '' } = location.precision === 'locality' ? location.adminCodes : {};
   const placeLabels = [location.label, admin1, admin2]
     .filter(Boolean)
@@ -456,7 +456,7 @@ function frNamedVenues(rawTitle: string, location: IncidentLocation): Set<string
   const placeSet = new Set(placeLabels);
   // Fold accents while preserving uppercase initials so capitalized proper names stay detectable.
   const foldedTitle = rawTitle.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const venues = new Set<string>();
+  const venues = new Map<string, Set<string>>();
   for (const m of foldedTitle.matchAll(FR_VENUE_PREFIX_RE)) {
     const groups = m.groups;
     const matchIndex = m.index ?? 0;
@@ -489,13 +489,26 @@ function frNamedVenues(rawTitle: string, location: IncidentLocation): Set<string
     normName = trimmedTokens.join(' ');
     if (!normName || normName.length < 3 || placeSet.has(normName)) continue;
     if (trimmedTokens.every(t => GENERIC_FR_EVENT_WORDS.has(t))) continue;
-    venues.add(`${kind}:${normName}`);
+    let names = venues.get(kind);
+    if (!names) {
+      names = new Set<string>();
+      venues.set(kind, names);
+    }
+    names.add(normName);
   }
   return venues;
 }
 
-function frVenuesConflict(a: Set<string>, b: Set<string>): boolean {
-  return a.size > 0 && b.size > 0 && ![...a].some(v => b.has(v));
+function frVenuesConflict(a: Map<string, Set<string>>, b: Map<string, Set<string>>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  let anyShared = false;
+  for (const [kind, aNames] of a) {
+    const bNames = b.get(kind);
+    if (!bNames) continue;
+    if (![...aNames].some(n => bNames.has(n))) return true;
+    anyShared = true;
+  }
+  return !anyShared;
 }
 
 // Generic French news, seasonal, weather, event-type, transport-mode, and venue-category boilerplate.
@@ -595,12 +608,12 @@ const FR_WEAPON_SUBJECTS = new Set(['shooting', 'stabbing', 'bomb', 'robbery', '
 // Distinct primary causes that may legitimately describe the same incident across outlets.
 const FR_COMPATIBLE_CAUSES: Readonly<Record<FrPrimaryCause, ReadonlySet<FrPrimaryCause>>> = {
   fire: new Set(['fire', 'explosion', 'unrest']),
-  explosion: new Set(['explosion', 'fire', 'weapon']),
+  explosion: new Set(['explosion', 'fire', 'hazmat', 'weapon']),
   crash: new Set(['crash', 'weather', 'rail']),
   weather: new Set(['weather', 'crash', 'rail']),
   rail: new Set(['rail', 'crash', 'weather']),
   cyber: new Set(['cyber']),
-  hazmat: new Set(['hazmat']),
+  hazmat: new Set(['hazmat', 'explosion']),
   unrest: new Set(['unrest', 'fire', 'weapon']),
   weapon: new Set(['weapon', 'explosion', 'unrest']),
 };
@@ -1451,12 +1464,20 @@ export class IncidentTracker {
 
         if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
-        if (!isCorrectionOrDenial && classified.lifecycleSignal === 'active' &&
-            ((location.precision === 'locality' && location.countryCode === 'FR' && inc.location.precision === 'locality') ||
-             (location.precision === 'multi_area' && inc.location.precision === 'multi_area' &&
-              location.countryCodes.includes('FR') && inc.location.countryCodes.includes('FR'))) &&
-            !classified.isLowConfidenceSignal &&
-            !inc.sources.every(source => source.isLowConfidenceSignal)) {
+        const isCrossClass = classified.incidentClass !== inc.incidentClass
+          && classified.incidentClass !== 'unknown'
+          && inc.incidentClass !== 'unknown';
+        const isFrEventCheckPair =
+          !isCorrectionOrDenial && classified.lifecycleSignal === 'active' &&
+          ((location.precision === 'locality' && location.countryCode === 'FR' && inc.location.precision === 'locality') ||
+           (location.precision === 'multi_area' && inc.location.precision === 'multi_area' &&
+            location.countryCodes.includes('FR') && inc.location.countryCodes.includes('FR'))) &&
+          !classified.isLowConfidenceSignal &&
+          !inc.sources.every(source => source.isLowConfidenceSignal);
+        // Cross-class candidates admitted from FR cross-class pools must pass French event checks.
+        if (isCrossClass && !isFrEventCheckPair) continue;
+
+        if (isFrEventCheckPair) {
           const title = normalizeIncidentText(report.title);
           const incomingDistricts = frDistrictNumbers(title);
           const incomingOrdinal = frEventOrdinal(title);
@@ -1473,9 +1494,6 @@ export class IncidentTracker {
           if (supportingPriors.some(prior =>
             frEventOrdinal(normalizeIncidentText(prior.title)) !== incomingOrdinal)) continue;
 
-          const isCrossClass = classified.incidentClass !== inc.incidentClass
-            && classified.incidentClass !== 'unknown'
-            && inc.incidentClass !== 'unknown';
           if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown' ||
               classified.incidentClass === 'security_threat' || inc.incidentClass === 'security_threat' ||
               isCrossClass) {

@@ -2108,6 +2108,50 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
     { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo à Paris', consensus: 'unknown' },
     { source: 'Ouest-France', title: 'Évacuation du centre commercial Victor-Schoelcher à Paris', consensus: 'unknown' },
   ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo près de la gare Montparnasse à Paris', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Évacuation de l’école Victor-Schoelcher près de la gare Montparnasse à Paris', consensus: 'unknown' },
+  ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Fuite de gaz à l’école Victor-Hugo à Paris : les élèves évacués', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Explosion à l’école Victor-Hugo à Paris : les élèves évacués', consensus: 'unknown' },
+  ]).length, 1);
+
+  // Point-located official incident cannot be merged cross-class by a locality-level report without event checks.
+  const pointTracker = new IncidentTracker(r => r.reportId === 'pt-1'
+    ? {
+        precision: 'point' as const,
+        label: 'École Victor-Hugo, Paris',
+        countryCode: 'FR',
+        coordinates: { latitude: 48.8566, longitude: 2.3522 },
+        adminCodes: { inseeCode: '75056', admin1: 'Île-de-France', admin2: 'Paris' },
+        provenance: 'structured_feed' as const,
+        approximate: false,
+        eligibleForPreciseMapQuery: true,
+        redactedPersonalAddress: false,
+      }
+    : parisLoc);
+  pointTracker.ingestBatch([
+    makeReport({
+      reportId: 'pt-1',
+      source: 'Préfecture de Police',
+      authority: 'official',
+      language: 'fr',
+      title: 'Incendie à l’école Victor-Hugo à Paris',
+      publishedAt: BASE_TIME,
+      ingestedAt: BASE_TIME,
+    }),
+    makeReport({
+      reportId: 'pt-2',
+      source: 'Ouest-France',
+      authority: 'local_media',
+      language: 'fr',
+      title: 'Affrontements à l’école Victor-Schoelcher à Paris',
+      publishedAt: BASE_TIME + 60_000,
+      ingestedAt: BASE_TIME + 60_000,
+    }),
+  ]);
+  assert.equal(pointTracker.listAllIncidents().filter(inc => !inc.tombstone).length, 2);
 
   // Incompatible primary causes (fire vs storm, road strike vs fire) never merge even when sharing ordinary words or fatality.
   const lyonLoc = mkFrLoc('Lyon', '69123', 45.764, 4.8357, 'Auvergne-Rhône-Alpes', 'Rhône');
