@@ -547,6 +547,7 @@ const HOST_ORIGINS = Object.freeze({
   'fred.stlouisfed.org': 'US',
   'api.telegram.org': 'AE',
   'api.travelpayouts.com': 'CY',
+  'treg.to': 'US',
   'api.tzevaadom.co.il': 'IL',
   'api.waqi.info': 'CN',
   'api.windy.com': 'CZ',

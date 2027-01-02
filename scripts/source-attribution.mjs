@@ -1352,6 +1352,12 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Travelpayouts; link to the returned flight-price response.',
     status: 'terms-review',
   },
+  'treg.to': {
+    provider: 'Treg (Parallel flight search)',
+    license: 'Treg pay-per-call gateway terms (Parallel flight search API); review commercial resale and attribution requirements',
+    attribution: 'Treg / Parallel; link to the returned airline booking URL.',
+    status: 'terms-review',
+  },
   'www.swfinstitute.org': {
     provider: 'SWF Institute',
     license: 'Provider terms; attribution and redistribution require review',
@@ -1592,7 +1598,9 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // sitemaps (Times of Israel, Times of Oman, Mada Masr, Saudi Gazette, Arab Times
   // Kuwait), grouping surviving apex Google News fallback hosts with their direct
   // www. hosts for Times of Israel and Arab Times Kuwait (terms review unchanged).
-  sha256: '99461c82d3ff0c70f9954889aa2af24bef1e331988b431036a77af7d14927d65',
+  // 2027-01-02: add Treg (treg.to, proxying Parallel flight search) as an optional
+  // backend for search-google-flights under terms-review.
+  sha256: '62b700b7bd79adb201a6192887649a918c2fc4393445e6f43753073b23e96846',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as

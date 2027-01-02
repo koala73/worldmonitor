@@ -6,6 +6,7 @@ import type {
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/aviation/v1/service_server';
 import { IATA_RE } from './_shared';
 import { clientSearchError } from './_search-error';
+import { searchTregFlights } from './_providers/treg_flights';
 // @ts-expect-error — JS module, no declaration file
 import { sha256Hex } from '../../../../api/_crypto.js';
 import { getRelayBaseUrl, getRelayHeaders, relayFailureMessage } from '../../../_shared/relay';
@@ -62,12 +63,13 @@ export async function searchGoogleFlights(
   const sortBy = ({ PRICE: 'CHEAPEST', DEPARTURE: 'DEPARTURE_TIME', ARRIVAL: 'ARRIVAL_TIME' } as Record<string, string>)[sortValue] ?? sortValue;
   if (!['', 'CHEAPEST', 'DURATION', 'DEPARTURE_TIME', 'ARRIVAL_TIME'].includes(sortBy)) invalid('sort_by', 'Invalid sort order');
 
-  const relayBaseUrl = getRelayBaseUrl();
-  if (!relayBaseUrl) {
+  const tregToken = (process.env.TREG_TOKEN ?? '').trim();
+  const relayBaseUrl = tregToken ? null : getRelayBaseUrl();
+  if (!tregToken && !relayBaseUrl) {
     return { flights: [], degraded: true, error: 'relay unavailable' };
   }
 
-  // Clamp once so equivalent relay calls (e.g. passengers=99 → 9) share a cache entry.
+  // Clamp once so equivalent calls (e.g. passengers=99 → 9) share a cache entry.
   const passengers = normalizePassengerCount(req.passengers);
   const params = new URLSearchParams({
     origin,
@@ -84,13 +86,31 @@ export async function searchGoogleFlights(
     params.append('airlines', airline);
   }
 
-  const cacheKey = `aviation:gf:${await sha256Hex(params.toString())}:v2`;
+  const queryHash = await sha256Hex(params.toString());
+  const cacheKey = tregToken
+    ? `aviation:gf:treg:${queryHash}:v1`
+    : `aviation:gf:${queryHash}:v2`;
 
   try {
     const { data } = await cachedFetchJsonWithMeta<{ flights: unknown[] }>(
       cacheKey,
       CACHE_TTL,
       async () => {
+        if (tregToken) {
+          const flights = await searchTregFlights({
+            origin,
+            destination,
+            departureDate,
+            returnDate,
+            cabinClass,
+            maxStops,
+            departureWindow,
+            airlines,
+            sortBy,
+            passengers,
+          }, tregToken);
+          return { flights };
+        }
         const resp = await fetch(`${relayBaseUrl}/google-flights/search?${params}`, {
           headers: getRelayHeaders(),
           signal: AbortSignal.timeout(20_000),
