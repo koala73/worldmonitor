@@ -409,13 +409,17 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['EDITO. Incendie de Crans-Montana : on avait dit plus jamais ça', 'Le drame ravive le souvenir de 1970.'],
     ['Le dessin de Chaunu : la tempête Éric souffle sur la France', ''],
     ['TÉMOIGNAGE. "Le pare-chocs était arraché" : Thibaut est mort à 20 ans sur le périphérique de Toulouse, sa famille se bat pour que l\'enquête reprenne', ''],
+    ['TÉMOIGNAGE. La fusillade de 2025 racontée aujourd’hui', ''],
     ['Sud Alsace. Accident, effraction : les faits divers du 30 décembre', 'Pfetterhouse : accident de la route.'],
     ['Région de Colmar. Feu de poubelle, le conduit prend feu : les faits divers de ce jeudi', ''],
     ['Schillersdorf. Incendie de la rue des Puits : un appel aux dons lancé au profit des victimes', ''],
     ['Comment protéger son jardin et son potager de la tempête ? Voici dix conseils à appliquer pour préserver les plantations des vents violents', ''],
+    ['Comment protéger son école d’une inondation ?', ''],
     ['"La première soirée était complète en moins d\'une heure" : crimes, espionnage, braquage… c\'est quoi ce nouveau concept de soirées "podcast dans la vraie vie" à Toulouse ?', ''],
     ['Eurométropole de Strasbourg. Pénurie de foin après la canicule : les écuries s’adaptent pour nourrir leurs chevaux', ''],
     ['Tempête Eric : rafales jusqu’à 130 km/h, « intensités pluvieuses »… À quoi s’attendre pour le Nouvel an ?', ''],
+    ['Tempête : le pont sera fermé la semaine prochaine', ''],
+    ['Tempête : une fermeture du pont est envisagée pour demain', ''],
     ['Météo : vers une tempête en France au Nouvel An ?', ''],
     ['Cet hôtel de luxe azuréen, célèbre pour ses statues, se refait une beauté intérieure et change d’identité', 'Depuis octobre, l’AC Hotel Nice est fermé. Il est en train de rénover son intérieur.'],
     ['La fermeture de la Maison du Goût de Nice laisse les producteurs sur le carreau', 'La mairie argue que les boutiques sont déficitaires.'],
@@ -431,7 +435,9 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
   for (const [title, summary] of [
     ['Soupçonné d’être lié à une cyberattaque contre l\'hôpital de Perpignan, un hacker présumé de 22 ans bientôt jugé à Paris', ''],
     ['Après la chute d’un salarié sur un chantier, l\'ancien patron confronté à ses manquements au tribunal', ''],
+    ['Tribunal : il sera jugé en mai pour la fusillade', ''],
     ['« On se sent plus en sécurité » : à Nice, le soulagement prudent des habitants des Moulins, six mois après la dernière fusillade meurtrière', ''],
+    ['Six mois après la fusillade, les témoins parlent aujourd’hui', ''],
     ['Trois mois à la rue après un incendie dans leur immeuble : une mère enceinte et ses enfants ont enfin retrouvé un logement', ''],
   ] as const) {
     const result = classify(title, summary);
@@ -451,7 +457,9 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['Six mois après l\'incendie, une école évacuée pour une fuite de gaz ce matin à Lyon', ''],
     ['Vigilance orange tempête Éric : comment protéger sa maison ?', ''],
     ['Tempête à Lyon : comment protéger sa maison ?', 'La panne électrique interrompt le service des trains depuis ce matin.'],
+    ['Tempête à Lyon : comment protéger son école ?', 'L’école de Lyon est fermée depuis ce matin.'],
     ['Tempête à Nice : pont fermé, à quoi s’attendre pour la suite ?', ''],
+    ['Tempête : le pont est fermé, à quoi s’attendre ?', ''],
     ['Après une canicule, 2 000 foyers sans électricité à Lyon', ''],
     ['Incendie lors d’une soirée murder party à Lyon : 40 personnes évacuées', ''],
     ['École insalubre à Lyon : la mairie la ferme', ''],
@@ -464,6 +472,9 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['Travaux SNCF : le trafic ferroviaire sera interrompu en octobre 2027', 'Une première interruption est prévue demain pour les travaux.'],
     ['Travaux SNCF : le trafic ferroviaire sera interrompu entre février et mars 2028', 'Une panne de signalisation interrompt déjà le trafic ferroviaire depuis ce matin entre Lyon et Dijon.'],
     ['Travaux SNCF : le trafic ferroviaire sera interrompu du 10 au 20 janvier 2027', 'Pour permettre des travaux sur la voie.'],
+    ['Travaux : le pont sera fermé à partir de lundi et jusqu’en juin 2027', ''],
+    ['Travaux : la route sera coupée dès lundi jusqu’en mars 2027', ''],
+    ['Travaux : la ligne sera coupée jusqu’en mars 2027', ''],
   ] as const) {
     assert.equal(classify(title, summary).inclusion.included, true, title);
   }
