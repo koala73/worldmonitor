@@ -88,6 +88,12 @@ function resolveCategoryLabel(cmd: Command): string {
   return key ? t(key, { defaultValue: cmd.category }) : cmd.category;
 }
 
+/** Publisher and age, then how many outlets carry the story when more than one does. */
+function subtitleWithSources(result: SearchResult): string {
+  const count = result.storySources?.length ?? 0;
+  return count > 1 ? `${result.subtitle} · ${t('components.insights.sources', { count })}` : result.subtitle ?? '';
+}
+
 // A headline from the server history reads as news to the user: same label,
 // no second word for the same thing. Its subtitle carries publisher and age.
 const RESULT_TYPE_LABEL_KEYS: Partial<Record<SearchResultType, string>> = {
@@ -1198,7 +1204,7 @@ export class SearchModal {
           <span class="search-result-icon">${icons[result.type]}</span>
           <div class="search-result-content">
             <div class="search-result-title">${this.highlightMatch(result.title)}</div>
-            ${result.subtitle ? `<div class="search-result-subtitle">${escapeHtml(result.subtitle)}</div>` : ''}
+            ${result.subtitle ? `<div class="search-result-subtitle"${result.storySources ? ` title="${escapeHtml(result.storySources.join(', '))}"` : ''}>${escapeHtml(subtitleWithSources(result))}</div>` : ''}
           </div>
           <span class="search-result-type">${escapeHtml(t(`modals.search.types.${RESULT_TYPE_LABEL_KEYS[result.type] ?? result.type}`) || result.type)}</span>
         </div>`;

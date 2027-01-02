@@ -855,6 +855,20 @@ export async function seedEuPublicSafetyReports() {
         }
       }
 
+      // Preserve initial publication time across editorial pubDate refreshes of the same
+      // story (same resolved site, within 36h) so late RSS edits do not evict a report from
+      // its corroboration cluster.
+      const sameSiteRevision = Boolean(existing) && !withdrawLocal && spec.sourceId !== USGS
+        && (!media || usLocality(existing.title, spec.sourceId)?.label === localities.get(mediaVersion));
+      const priorFirstPublishedAt = sameSiteRevision
+        ? (Number.isFinite(existing.firstPublishedAt) ? existing.firstPublishedAt : existing.sourcePublishedAt)
+        : undefined;
+      const firstPublishedAt = Number.isFinite(priorFirstPublishedAt)
+        && priorFirstPublishedAt < clampedPubMs
+        && clampedPubMs - priorFirstPublishedAt <= 36 * 3_600_000
+        ? priorFirstPublishedAt
+        : undefined;
+
       const record = {
         reportId,
         sourceId: spec.sourceId,
@@ -864,6 +878,7 @@ export async function seedEuPublicSafetyReports() {
         title: retainedTitle,
         permittedSnippet,
         sourcePublishedAt: clampedPubMs,
+        ...(firstPublishedAt !== undefined ? { firstPublishedAt } : {}),
         ingestedAt: writeNow,
         correctionId: withdrawLocal ? undefined : correctionId,
         revision: existing ? (isPromotion ? (existing.revision ?? 1) : (existing.revision ?? 1) + 1) : 1,

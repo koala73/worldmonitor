@@ -147,10 +147,35 @@ const DIGEST_BUILD_SETTLE_MS = 10_000;
 // leaves that edition alone for this long, so a failing API is not re-read on
 // every check.
 const DIGEST_BUILD_RETRY_MS = 2 * 60_000;
+// Clock/write skew tolerated between the coverage ledger stamp and the digest
+// response's generatedAt. A body older than stamp - skew means the watch read
+// the previous build from cache and must retry instead of consuming the stamp.
+const DIGEST_BUILD_STAMP_SKEW_MS = 60_000;
+const DIGEST_BUILD_STALE_RETRY_MS = 30_000;
+const DIGEST_BUILD_STALE_MAX_RETRIES = 3;
 // Build to queue is the one stage the relay owns: a watch poll, the settle
 // wait, the digest fetch and one LLM call. Anything over this means the watch
 // is not firing and alerts are back on the 15-minute cycle.
 const BUILD_TO_QUEUE_BUDGET_MS = 3 * 60_000;
+
+function isDigestBodyOlderThanStamp(digestBuildAt, stampMs, skewMs = DIGEST_BUILD_STAMP_SKEW_MS) {
+  if (!Number.isFinite(digestBuildAt) || digestBuildAt <= 0) return false;
+  if (!Number.isFinite(stampMs) || stampMs <= 0) return false;
+  return digestBuildAt < stampMs - skewMs;
+}
+
+/**
+ * Orders critical cross-wording candidates before slicing to the cycle budget:
+ * highest importance score first (closest to the global bar), then newest.
+ */
+function prioritizeCrossWordingCandidates(candidates) {
+  if (!Array.isArray(candidates) || candidates.length <= 1) return Array.isArray(candidates) ? [...candidates] : [];
+  return [...candidates].sort((a, b) => {
+    const scoreDiff = (Number(b?.score) || 0) - (Number(a?.score) || 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    return (Number(b?.publishedAt) || 0) - (Number(a?.publishedAt) || 0);
+  });
+}
 
 // Classify reads the English digest of each edition (buildClassifyDigestUrl).
 function digestBuildStampKey(variant) {
@@ -297,11 +322,16 @@ module.exports = {
   alertCountsBySource,
   strictLatencyVerdict,
   DIGEST_BUILD_RETRY_MS,
+  DIGEST_BUILD_STAMP_SKEW_MS,
+  DIGEST_BUILD_STALE_RETRY_MS,
+  DIGEST_BUILD_STALE_MAX_RETRIES,
   DIGEST_BUILD_WATCH_INTERVAL_MS,
   DIGEST_BUILD_SETTLE_MS,
   BUILD_TO_QUEUE_BUDGET_MS,
   digestBuildStampKey,
   digestBuildStampMs,
+  isDigestBodyOlderThanStamp,
+  prioritizeCrossWordingCandidates,
   editionsWithUnclassifiedBuild,
   buildPassEditions,
   alertLatency,

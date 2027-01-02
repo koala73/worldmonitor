@@ -386,6 +386,7 @@
     "maxFetchAgeDays": 3,
     "maxContentAgeDays": 10,
     "fetchBudgetMs": 120000,
+    "parkedIssue": 13312,
     "attribution": "Corporación del Mercado Central de Buenos Aires, modal wholesale fruit and vegetable prices per kg. Variety, packaging, grade, size and origin remain separate series."
   },
   {

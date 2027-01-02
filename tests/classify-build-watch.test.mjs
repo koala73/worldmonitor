@@ -32,6 +32,11 @@ const {
   alertCountsBySource,
   strictLatencyVerdict,
   DIGEST_BUILD_RETRY_MS,
+  DIGEST_BUILD_STAMP_SKEW_MS,
+  DIGEST_BUILD_STALE_RETRY_MS,
+  DIGEST_BUILD_STALE_MAX_RETRIES,
+  isDigestBodyOlderThanStamp,
+  prioritizeCrossWordingCandidates,
 } = require('../scripts/lib/classify-digest-request.cjs');
 
 const EDITIONS = ['full', 'tech', 'finance', 'commodity', 'happy', 'energy'];
@@ -274,5 +279,49 @@ describe('strictLatencyVerdict', () => {
       assert.equal(verdict.ok, false);
       assert.match(verdict.reason, /no alert in this window measured digest build to queue/);
     }
+  });
+});
+
+describe('isDigestBodyOlderThanStamp', () => {
+  const stamp = 1_798_876_924_000;
+
+  it('detects a cached digest body materially older than the coverage ledger stamp', () => {
+    assert.equal(isDigestBodyOlderThanStamp(stamp - 15 * 60_000, stamp), true);
+    assert.equal(isDigestBodyOlderThanStamp(stamp - DIGEST_BUILD_STAMP_SKEW_MS - 1, stamp), true);
+  });
+
+  it('tolerates minor clock skew and equal or newer bodies', () => {
+    assert.equal(isDigestBodyOlderThanStamp(stamp - DIGEST_BUILD_STAMP_SKEW_MS, stamp), false);
+    assert.equal(isDigestBodyOlderThanStamp(stamp - 5_000, stamp), false);
+    assert.equal(isDigestBodyOlderThanStamp(stamp, stamp), false);
+    assert.equal(isDigestBodyOlderThanStamp(stamp + 10_000, stamp), false);
+  });
+
+  it('returns false for missing or invalid timestamps', () => {
+    for (const bad of [Number.NaN, 0, -1, undefined, null]) {
+      assert.equal(isDigestBodyOlderThanStamp(bad, stamp), false);
+      assert.equal(isDigestBodyOlderThanStamp(stamp - 900_000, bad), false);
+    }
+    assert.ok(DIGEST_BUILD_STALE_RETRY_MS > 0 && DIGEST_BUILD_STALE_RETRY_MS < DIGEST_BUILD_RETRY_MS);
+    assert.ok(DIGEST_BUILD_STALE_MAX_RETRIES >= 2);
+  });
+});
+
+describe('prioritizeCrossWordingCandidates', () => {
+  it('orders highest-scoring critical candidates first, breaking ties by newest publishedAt', () => {
+    const ordered = prioritizeCrossWordingCandidates([
+      { title: 'tier3-new', score: 78, publishedAt: 2_000 },
+      { title: 'tier2-old', score: 83, publishedAt: 1_000 },
+      { title: 'tier2-new', score: 83, publishedAt: 3_000 },
+      { title: 'tier4-new', score: 73, publishedAt: 4_000 },
+      { title: 'tier2-mid', score: 82, publishedAt: 5_000 },
+    ]);
+    assert.deepEqual(ordered.map((c) => c.title), [
+      'tier2-new',
+      'tier2-old',
+      'tier2-mid',
+      'tier3-new',
+      'tier4-new',
+    ]);
   });
 });

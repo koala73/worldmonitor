@@ -297,6 +297,8 @@ const UNMONITORED = new Set([
   'seed-meta:economic:food-prices-tcb',
   // Parked: stats.gov.sa gates workbook downloads behind F5 Bot Defense TSPD_101 (#12913).
   'seed-meta:economic:food-prices-gastat',
+  // Parked: Mercado Central removed its price files in a site redesign (#13312).
+  'seed-meta:economic:food-prices-mcba',
   // Parked: the script has no bundle section while its host is unreachable (#11154).
   'seed-meta:energy:regional-searg',
   'seed-meta:military:arms-suppliers',

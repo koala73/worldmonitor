@@ -1957,9 +1957,14 @@ paths:
                                 "headlines":
                                     - "lastServedAt": 1717200000000
                                       "link": "https://example.com/worldmonitor"
+                                      "otherHeadlines":
+                                          - "link": "https://example.com/worldmonitor"
+                                            "publishedAt": 1717200000000
+                                            "source": "Reuters World"
+                                            "title": "Strait of Hormuz tanker seized by patrol boats"
+                                      "otherSources":
+                                          - "example"
                                       "publishedAt": 1717200000000
-                                      "source": "Reuters World"
-                                      "title": "Strait of Hormuz tanker seized by patrol boats"
                                 "newestServedAt": 1717200000000
                                 "searchedHeadlines": 1
                                 "state": "complete"
@@ -2099,9 +2104,14 @@ paths:
                                 "headlines":
                                     - "lastServedAt": 1717200000000
                                       "link": "https://example.com/worldmonitor"
+                                      "otherHeadlines":
+                                          - "link": "https://example.com/worldmonitor"
+                                            "publishedAt": 1717200000000
+                                            "source": "Reuters World"
+                                            "title": "Strait of Hormuz tanker seized by patrol boats"
+                                      "otherSources":
+                                          - "example"
                                       "publishedAt": 1717200000000
-                                      "source": "Reuters World"
-                                      "title": "Strait of Hormuz tanker seized by patrol boats"
                                 "newestServedAt": 1717200000000
                                 "searchedHeadlines": 1
                                 "state": "complete"
@@ -3816,7 +3826,7 @@ components:
                     description: Digest language, a lowercase two-letter code. Empty means en.
             required:
                 - query
-            description: SearchHeadlinesRequest names the words to find in headlines an edition served.
+            description: SearchHeadlinesRequest names the words to find in headlines an edition served or fetched.
         SearchHeadlinesResponse:
             type: object
             properties:
@@ -3831,14 +3841,14 @@ components:
                 windowHours:
                     type: integer
                     format: int32
-                    description: 'Hours searched back from when a headline was last served: up to 168 for en, 72 for the 3-day languages, 24 otherwise.'
+                    description: 'Hours searched back from when a headline was last served: up to 168 for en, 72 for the 3-day languages, 24 otherwise. Headlines without a slot go back 24 at most.'
                 state:
                     type: string
                     description: complete | unavailable. Unavailable searched nothing.
                 newestServedAt:
                     type: integer
                     format: int64
-                    description: 'Newest serve time in the window, in Unix epoch milliseconds; 0 when the window is empty.. Warning: Values > 2^53 may lose precision in JavaScript'
+                    description: 'Newest last_served_at in the window, in Unix epoch milliseconds; 0 when the window is empty.. Warning: Values > 2^53 may lose precision in JavaScript'
             description: SearchHeadlinesResponse holds the matching headlines and how much was searched.
         HeadlineMatch:
             type: object
@@ -3858,8 +3868,33 @@ components:
                 lastServedAt:
                     type: integer
                     format: int64
-                    description: 'Last time the edition served this headline, in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
-            description: HeadlineMatch is one headline the edition served inside the search window.
+                    description: 'Last time the edition served this headline, or held it without a slot, in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
+                otherSources:
+                    type: array
+                    items:
+                        type: string
+                        description: Up to 10 other outlets whose headline for the same story also matched.
+                otherHeadlines:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/HeadlineOutlet'
+            description: 'HeadlineMatch is one story: a headline the edition served inside the search window, or fetched in the last 24 hours and had no slot for.'
+        HeadlineOutlet:
+            type: object
+            properties:
+                source:
+                    type: string
+                    description: 'Publisher name: trusted origin publisher or registered feed name.'
+                title:
+                    type: string
+                link:
+                    type: string
+                    description: Article URL.
+                publishedAt:
+                    type: integer
+                    format: int64
+                    description: 'Publication time in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
+            description: HeadlineOutlet is another outlet's headline folded into a HeadlineMatch story.
         ListSentAlertsRequest:
             type: object
         ListSentAlertsResponse:
