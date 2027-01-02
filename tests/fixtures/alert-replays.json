@@ -412,7 +412,8 @@
           "loggedInputsScoreNow": 83,
           "loggedInputsScoreNowBecause": "The Hindu now declares Tier 2 in scripts/shared/source-tiers.json (was unlisted Tier 4 when logged).",
           "scoreNow": 83,
-          "reaches": "none"
+          "reaches": "local",
+          "repeatOf": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
         },
         {
           "source": "NDTV",
@@ -475,6 +476,16 @@
       "rewrites": [
         {
           "candidate": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
+          "earlier": [
+            "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        },
+        {
+          "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
           "earlier": [
             "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
           ],
