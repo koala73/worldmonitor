@@ -56,6 +56,7 @@ test('frontend nginx rejects untrusted and wrong-host TLS upstreams before forwa
         let config = readFileSync(join(root, 'docker/nginx.conf.template'), 'utf8')
           .replace('worker_processes auto;', 'worker_processes 1;')
           .replace('listen 80;', `listen 127.0.0.1:${port};`)
+          .replace('include /tmp/nginx-listen-ipv6.conf;', '')
           .replaceAll('${API_UPSTREAM}', `https://${host}:${upstream.address().port}`)
           .replace('include       /etc/nginx/mime.types;', 'types {}')
           .replace('/etc/ssl/certs/ca-certificates.crt', trusted.path)

@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { createTempDir, removeTempDir } from './helpers/temp-dir.mjs';
@@ -173,6 +173,11 @@ test('shipped nginx configurations separate native management from Docker data A
         .replaceAll('/tmp/nginx', join(tempDir, 'nginx'));
       if (topology === 'static') config = `pid ${tempDir}/nginx.pid;\n${config}`;
       writeFileSync(join(tempDir, 'nginx-realip.conf'), '');
+      const writeListener = readProjectFile(topology === 'full' ? 'docker/entrypoint.sh' : 'docker/docker-entrypoint.sh')
+        .match(/^: > \/tmp\/nginx-listen-ipv6\.conf\n[\s\S]*?^fi$/m)[0]
+        .replace(/\[::\]:\d+/, `[::]:${port}`)
+        .replaceAll('/tmp/nginx', join(tempDir, 'nginx'));
+      assert.equal(spawnSync('sh', ['-ec', writeListener]).status, 0);
       const configPath = join(tempDir, 'nginx.conf');
       writeFileSync(configPath, config);
       const check = spawnSync(process.env.WM_TEST_NGINX, ['-t', '-p', `${tempDir}/`, '-c', configPath], { encoding: 'utf8' });
@@ -190,6 +195,9 @@ test('shipped nginx configurations separate native management from Docker data A
         const data = await browserFetch(`${base}/api/data`, { headers: { Authorization: 'Bearer caller-oauth' } });
         assert.equal(data.status, 200);
         assert.deepEqual(await data.json(), { authorization: 'Bearer caller-oauth', transport: null });
+        if (existsSync('/proc/net/if_inet6') && Object.values(networkInterfaces()).flat().some(({ address }) => address === '::1')) {
+          assert.equal((await browserFetch(`http://[::1]:${port}/api/data`)).status, 200, `${topology} nginx must answer on IPv6`);
+        }
         if (topology === 'static') {
           assert.ok(upstreamHits.includes('/api/data'), 'static image forwards data to its configured upstream');
           continue;
@@ -236,6 +244,27 @@ test('Docker nginx overwrites X-Real-IP from the TCP peer on /api/', () => {
   assert.match(dockerfile, /COPY (?:--\S+ )*docker\/render-nginx-realip\.mjs \/app\/render-nginx-realip\.mjs/);
   assert.match(entrypoint, /node \/app\/render-nginx-realip\.mjs/);
 });
+
+for (const { image, config, script, port, start } of [
+  { image: 'sidecar', config: 'docker/nginx.conf', script: 'docker/entrypoint.sh', port: 8080, start: 'exec /usr/bin/supervisord' },
+  { image: 'frontend', config: 'docker/nginx.conf.template', script: 'docker/docker-entrypoint.sh', port: 80, start: 'exec nginx' },
+]) {
+  test(`${image} nginx listens on IPv6 only where the kernel offers it`, () => {
+    const nginx = readProjectFile(config);
+    const entrypoint = readProjectFile(script);
+
+    assert.match(nginx, new RegExp(`listen ${port};[\\s\\S]*?include /tmp/nginx-listen-ipv6\\.conf;[\\s\\S]*?location `));
+    assert.doesNotMatch(nginx, /listen \[::\]/, 'a static [::] listener stops nginx on a kernel without IPv6');
+
+    const empty = entrypoint.indexOf(': > /tmp/nginx-listen-ipv6.conf\n');
+    const guarded = entrypoint.indexOf(
+      `if [ -e /proc/net/if_inet6 ]; then\n  echo 'listen [::]:${port};' > /tmp/nginx-listen-ipv6.conf\nfi\n`,
+    );
+    assert.ok(empty !== -1, 'the include must exist on a kernel without IPv6');
+    assert.ok(guarded > empty, 'the IPv6 listener must be written after the empty default');
+    assert.ok(entrypoint.indexOf(start) > guarded, 'the listener must be written before nginx starts');
+  });
+}
 
 test('trusted proxy configuration is opt-in and preserves the direct peer by default', () => {
   const result = runRealIpRenderer(undefined);
