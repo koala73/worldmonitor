@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   OPENROUTER_CREDITS_URL,
   OPENROUTER_KEY_URL,
@@ -10,16 +11,23 @@ import { runDailyReadoutDispatch } from "../readouts/dispatch";
 import { evaluateOpenRouterCredits } from "../readouts/specs/openRouterCredits";
 import { getSpecById } from "../readouts/specs/registry";
 import type { OpenRouterCreditSnapshot } from "../readouts/adapters/openrouter";
+import type { AdapterResult } from "../readouts/types";
 import { errorAdapterResult, okAdapterResult } from "../readouts/adapters/index";
+import { addUtcDays } from "../readouts/types";
+import schema from "../schema";
 
+const modules = import.meta.glob("../**/*.ts");
 const spec = getSpecById("openrouter-credits")!;
-const NOW = Date.parse("2027-01-02T02:00:00Z");
+const TODAY = "2027-01-02";
+const at = (period: string) => Date.parse(`${period}T02:00:00Z`);
+const MEASURED_DAILY_BURN = 7.43;
 
-/** The account at the 2027-01-02 08:50 UTC measurement: about $16.74 left at $7.40 a day. */
+/** The account on 2027-01-02: about $16.74 left; tests supply a daily sample of $7.43 spend. */
 function snapshot(overrides: Partial<OpenRouterCreditSnapshot> = {}): OpenRouterCreditSnapshot {
   return {
     totalCredits: 2360,
     totalUsage: 2343.26,
+    keyUsage: 2343.26,
     usageWeekly: 52.03,
     limitRemaining: 488.29,
     limit: 1000,
@@ -27,25 +35,43 @@ function snapshot(overrides: Partial<OpenRouterCreditSnapshot> = {}): OpenRouter
   };
 }
 
-function result(value: OpenRouterCreditSnapshot | null = snapshot()) {
+function result(value: OpenRouterCreditSnapshot | null = snapshot()): AdapterResult<OpenRouterCreditSnapshot> {
   return value
     ? okAdapterResult("openrouter", value)
     : errorAdapterResult("openrouter", { code: "http_403", message: "openrouter credits returned HTTP 403", status: 403, retryable: false });
 }
 
-const evaluate = (value: OpenRouterCreditSnapshot | null = snapshot(), previousSnapshot?: unknown, period = "2027-01-02") =>
-  evaluateOpenRouterCredits(result(value), { period, now: NOW, previousSnapshot });
+/** Yesterday's sample, giving a one-day span with the requested burn. */
+const history = (keyUsage: number, period: string, burn = MEASURED_DAILY_BURN) => ({
+  episode: null,
+  samples: [{ day: addUtcDays(period, -1), usage: Math.max(0, keyUsage - burn) }],
+});
+
+const evaluate = (
+  value: OpenRouterCreditSnapshot | null = snapshot(),
+  previousSnapshot?: unknown,
+  period = TODAY,
+  currentSnapshot?: unknown,
+) => evaluateOpenRouterCredits(result(value), {
+  period,
+  now: at(period),
+  previousSnapshot: previousSnapshot !== undefined
+    ? previousSnapshot
+    : history(value?.keyUsage ?? snapshot().keyUsage, period),
+  ...(currentSnapshot !== undefined ? { currentSnapshot } : {}),
+});
 
 function context(
   credits: unknown = { data: { total_credits: 2360, total_usage: 2343.26 } },
-  key: unknown = { data: { usage_weekly: 52.03, limit_remaining: 488.29, limit: 1000 } },
+  key: unknown = { data: { usage: 2343.26, usage_weekly: 52.03, limit_remaining: 488.29, limit: 1000 } },
   status = 200,
 ) {
   return {
-    now: NOW,
-    date: "2027-01-02",
-    period: "2027-01-02",
+    now: at(TODAY),
+    date: TODAY,
+    period: TODAY,
     budgetMs: 10_000,
+    previousSnapshot: history(2343.26, TODAY),
     env: {
       OPENROUTER_API_KEY: "sk-or-relay",
       OPENROUTER_MANAGEMENT_API_KEY: "sk-or-mgmt",
@@ -59,12 +85,25 @@ function context(
 
 const digest = (ctx: ReturnType<typeof context>) =>
   runDailyReadoutDispatch(
-    { runQuery: async () => null, runMutation: async () => { throw Error("Unexpected write"); } },
+    {
+      runQuery: async (_ref, args) =>
+        "beforePeriod" in args ? { snapshot: history(2343.26, TODAY) } : null,
+      runMutation: async () => { throw Error("Unexpected write"); },
+    },
     { date: ctx.date, dryRun: true },
     { ...ctx, specs: [spec] },
   );
 
 describe("OpenRouter credit readout", () => {
+  beforeEach(() => {
+    // The adapter falls back to process.env, so missing-credential cases must clear it.
+    vi.stubEnv("OPENROUTER_API_KEY", undefined);
+    vi.stubEnv("OPENROUTER_MANAGEMENT_API_KEY", undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   test("is registered in READOUT_SPECS as a daily ongoing spec for #13306", () => {
     expect(spec.id).toBe("openrouter-credits");
     expect(spec.linkedIssue).toBe(13306);
@@ -98,32 +137,190 @@ describe("OpenRouter credit readout", () => {
 
   test("sends one alert per low-balance episode, and a new one after a top-up", async () => {
     const low = await evaluate(snapshot());
-    const nextDay = await evaluate(snapshot({ totalUsage: 2350 }), low.snapshot, "2027-01-03");
+    const nextDay = await evaluate(snapshot({ totalUsage: 2350, keyUsage: 2350 }), low.snapshot, "2027-01-03");
     expect(nextDay.immediateAlerts[0]?.eventKey).toBe(low.immediateAlerts[0]?.eventKey);
 
-    const toppedUp = await evaluate(snapshot({ totalUsage: 1800 }), nextDay.snapshot, "2027-01-04");
+    const toppedUp = await evaluate(
+      snapshot({ totalCredits: 2460, totalUsage: 2350, keyUsage: 2350 }),
+      nextDay.snapshot,
+      "2027-01-04",
+    );
     expect(toppedUp).toMatchObject({ verdict: "PASS", needsAction: false, immediateAlerts: [] });
 
-    const lowAgain = await evaluate(snapshot({ totalUsage: 2443.26 }), toppedUp.snapshot, "2027-01-05");
+    const lowAgain = await evaluate(
+      snapshot({ totalCredits: 2460, totalUsage: 2443.26, keyUsage: 2443.26 }),
+      toppedUp.snapshot,
+      "2027-01-05",
+    );
     expect(lowAgain.immediateAlerts).toHaveLength(1);
     expect(lowAgain.immediateAlerts[0]?.eventKey).not.toBe(low.immediateAlerts[0]?.eventKey);
   });
 
   test("is amber under a week of runway and stays quiet above it", () => {
-    const watch = evaluate(snapshot({ totalUsage: 2330, usageWeekly: 45 }));
+    const watch = evaluate(snapshot({ totalUsage: 2330 }));
     expect(watch).toMatchObject({ verdict: "INCONCLUSIVE", needsAction: true, immediateAlerts: [] });
-    expect(watch.cause).toContain("4.7 days left");
+    expect(watch.cause).toContain("4.0 days left");
 
-    const clear = evaluate(snapshot({ totalUsage: 2200, usageWeekly: 35 }));
+    const clear = evaluate(snapshot({ totalUsage: 2200 }));
     expect(clear).toMatchObject({ verdict: "PASS", needsAction: false, immediateAlerts: [] });
     expect(clear.cause).toBeUndefined();
   });
 
   test("calls an empty account red even when the relay recorded no spend", () => {
-    const empty = evaluate(snapshot({ totalUsage: 2360, usageWeekly: 0 }));
+    // Two identical samples: spent 0, so no burn rate can be measured, yet the
+    // account is empty and must still alert immediately.
+    const empty = evaluate(snapshot({ totalUsage: 2360, keyUsage: 2360 }), {
+      episode: null,
+      samples: [{ day: "2027-01-01", usage: 2360 }],
+    });
     expect(empty).toMatchObject({ verdict: "KILL", needsAction: true });
     expect(empty.cause).toContain("$0.00 left");
+    expect(empty.primaryValue).toContain("no spend in the last 1 day");
     expect(empty.immediateAlerts).toHaveLength(1);
+    expect(empty.immediateAlerts[0]?.subjectDetail).toBe("OpenRouter credit under 3 days: account is empty ($0.00)");
+  });
+
+  test("uses dated samples across a Monday run instead of week-to-date usage_weekly", async () => {
+    // Monday 02:00 UTC: usage_weekly holds only two hours of spend, so dividing it by 7
+    // would report about $0.21 a day and a false PASS while the account has 2.3 days left.
+    const monday = "2027-01-04";
+    const mondayCtx = {
+      ...context(),
+      now: at(monday),
+      date: monday,
+      period: monday,
+      previousSnapshot: history(2343.26, monday),
+      fetchImpl: async (url: string) =>
+        Response.json(
+          url === OPENROUTER_CREDITS_URL
+            ? { data: { total_credits: 2360, total_usage: 2343.26 } }
+            : { data: { usage: 2343.26, usage_weekly: 1.5, limit_remaining: 488.29, limit: 1000 } },
+        ),
+    };
+    const ev = await spec.evaluate(mondayCtx);
+    expect(ev).toMatchObject({ verdict: "KILL", needsAction: true });
+    expect(ev.cause).toContain("2.3 days left");
+    expect(ev.immediateAlerts).toHaveLength(1);
+  });
+
+  test("on a first Monday run measures usage_weekly over the elapsed hours, not seven days", () => {
+    // Monday 02:00 UTC: two hours elapsed. $1.50 since Monday is $18 a day, not $0.21.
+    const monday = evaluateOpenRouterCredits(
+      result(snapshot({ keyUsage: 2343.26, usageWeekly: 1.5 })),
+      { period: "2027-01-04", now: at("2027-01-04") },
+    );
+    expect(monday).toMatchObject({ verdict: "KILL", needsAction: true });
+    expect(monday.cause).toContain("0.9 days left");
+    const facts = monday.detailSlots[0]!;
+    expect(facts.kind).toBe("facts");
+    if (facts.kind === "facts") {
+      expect(facts.rows).toContainEqual({ label: "Daily spend (measured)", value: "$18.00 a day over the 2 hours since Monday" });
+    }
+    expect(monday.snapshot).toEqual({
+      episode: { eventKey: "openrouter_credit_low_2027-01-04", seenAt: at("2027-01-04") },
+      samples: [{ day: "2027-01-04", usage: 2343.26 }],
+    });
+  });
+
+  test("reports unknown runway, not a false PASS, when no span has been measured yet", () => {
+    // Exactly Monday 00:00 UTC: zero elapsed time and no earlier sample.
+    const first = evaluateOpenRouterCredits(result(snapshot({ usageWeekly: 0 })), {
+      period: "2027-01-04",
+      now: Date.parse("2027-01-04T00:00:00Z"),
+    });
+    expect(first).toMatchObject({ verdict: "INCONCLUSIVE", needsAction: false, immediateAlerts: [] });
+    expect(first.cause).toBeUndefined();
+    expect(first.primaryValue).toContain("spend unknown");
+    expect(first.snapshot).toEqual({ episode: null, samples: [{ day: "2027-01-04", usage: 2343.26 }] });
+
+    // A prior open episode is kept while runway is unknown instead of being cleared.
+    const open = { eventKey: "openrouter_credit_low_2027-01-02", seenAt: at(TODAY) };
+    const stillOpen = evaluateOpenRouterCredits(result(snapshot({ usageWeekly: 0 })), {
+      period: "2027-01-04",
+      now: Date.parse("2027-01-04T00:00:00Z"),
+      previousSnapshot: { episode: open, samples: [] },
+    });
+    expect(stillOpen.snapshot).toMatchObject({ episode: { eventKey: open.eventKey } });
+    expect(stillOpen.immediateAlerts).toEqual([]);
+  });
+
+  test("keeps spend samples across a broken run so the next day still measures burn", async () => {
+    const low = await evaluate(snapshot());
+    const broken = evaluateOpenRouterCredits(result(null), {
+      period: "2027-01-03",
+      now: at("2027-01-03"),
+      previousSnapshot: low.snapshot,
+    });
+    expect(broken.snapshot).toMatchObject({
+      episode: (low.snapshot as { episode: unknown }).episode,
+    });
+    const kept = broken.snapshot as { samples: Array<{ day: string; usage: number }> };
+    expect(kept.samples.map((s) => s.day)).toEqual(["2027-01-01", "2027-01-02"]);
+    expect(kept.samples[1]!.usage).toBe(2343.26);
+    const next = await evaluate(snapshot({ totalUsage: 2350, keyUsage: 2350 }), broken.snapshot, "2027-01-03");
+    expect(next.primaryValue).toContain("days");
+    expect(next.verdict).toBe("KILL");
+  });
+
+  test("same-day recompute after a failed read keeps today's open episode", async () => {
+    const low = await evaluate(snapshot());
+    const recomputed = evaluateOpenRouterCredits(result(null), {
+      period: TODAY,
+      now: at(TODAY),
+      previousSnapshot: history(2343.26, TODAY),
+      // A same-day recompute has no earlier period for today; the stored row is today's episode.
+      currentSnapshot: low.snapshot,
+    });
+    expect(recomputed.snapshot).toEqual(low.snapshot);
+  });
+
+  test("dispatcher preserves today's episode across a same-day recompute and sends no second alert", async () => {
+    const t = convexTest(schema, modules);
+    const ctx = {
+      runQuery: (ref: unknown, args: Record<string, unknown>) => t.query(ref as never, args as never),
+      runMutation: (ref: unknown, args: Record<string, unknown>) => t.mutation(ref as never, args as never),
+    };
+    const alerts: string[] = [];
+    let fail = false;
+    const sendEmail = async (_ctx: unknown, input: { subject: string }) => {
+      // The daily digest also uses the [WM] [ALERT] prefix on a red day; only
+      // the immediate low-credit email is counted here.
+      if (input.subject.includes("OpenRouter credit under 3 days")) alerts.push(input.subject);
+      return { sent: true as const, id: `re_${alerts.length}` };
+    };
+    const env = {
+      RESEND_API_KEY: "re_test",
+      OPENROUTER_API_KEY: "sk-or-relay",
+      OPENROUTER_MANAGEMENT_API_KEY: "sk-or-mgmt",
+    };
+    const fetchFor = (keyUsage: number) => async (url: string) => {
+      if (fail) return new Response("forbidden", { status: 403 });
+      return Response.json(
+        url === OPENROUTER_CREDITS_URL
+          ? { data: { total_credits: 2360, total_usage: keyUsage } }
+          : { data: { usage: keyUsage, usage_weekly: 52.03, limit_remaining: 488.29, limit: 1000 } },
+      );
+    };
+    const dispatch = (
+      date: string,
+      fetchImpl: (url: string) => Promise<Response>,
+      forceMode?: "recompute",
+    ) => runDailyReadoutDispatch(
+      ctx,
+      { date, ...(forceMode ? { forceMode } : {}) },
+      { now: at(date), specs: [spec], env, fetchImpl, sendEmail },
+    );
+
+    await dispatch("2027-01-01", fetchFor(2335.83));
+    await dispatch("2027-01-02", fetchFor(2343.26));
+    expect(alerts).toHaveLength(1);
+
+    // A same-day recompute whose read fails must keep today's open episode in the ledger.
+    fail = true;
+    await dispatch(TODAY, fetchFor(2343.26), "recompute");
+    fail = false;
+    await dispatch("2027-01-03", fetchFor(2350));
+    expect(alerts).toHaveLength(1);
   });
 
   test("requests credits and the relay key separately, each with its own bearer", async () => {
@@ -135,7 +332,7 @@ describe("OpenRouter credit readout", () => {
         return Response.json(
           url === OPENROUTER_CREDITS_URL
             ? { data: { total_credits: 2360, total_usage: 2343.26 } }
-            : { data: { usage_weekly: 52.03, limit_remaining: 488.29, limit: 1000 } },
+            : { data: { usage: 2343.26, usage_weekly: 52.03, limit_remaining: 488.29, limit: 1000 } },
         );
       },
     });
@@ -155,7 +352,7 @@ describe("OpenRouter credit readout", () => {
         return Response.json(
           url === OPENROUTER_CREDITS_URL
             ? { data: { total_credits: 10, total_usage: 1 } }
-            : { data: { usage_weekly: 1, limit_remaining: null, limit: null } },
+            : { data: { usage: 1, usage_weekly: 1, limit_remaining: null, limit: null } },
         );
       },
     });
@@ -180,10 +377,11 @@ describe("OpenRouter credit readout", () => {
   test("rejects a malformed credits or key payload instead of reading zero spend", () => {
     expect(parseOpenRouterCredits({ data: { total_credits: 10, total_usage: -1 } })).toBeNull();
     expect(parseOpenRouterCredits({ data: null })).toBeNull();
-    expect(parseOpenRouterKey({ data: { usage_weekly: null } })).toBeNull();
-    expect(parseOpenRouterKey({ usage_weekly: 1 })).toBeNull();
+    expect(parseOpenRouterKey({ data: { usage: null } })).toBeNull();
+    expect(parseOpenRouterKey({ data: { usage_weekly: 1 } })).toBeNull();
     // A null key limit is allowed: the key can be unlimited.
-    expect(parseOpenRouterKey({ data: { usage_weekly: 0, limit_remaining: null, limit: null } })).toEqual({
+    expect(parseOpenRouterKey({ data: { usage: 0, usage_weekly: 0, limit_remaining: null, limit: null } })).toEqual({
+      keyUsage: 0,
       usageWeekly: 0,
       limitRemaining: null,
       limit: null,
@@ -198,12 +396,12 @@ describe("OpenRouter credit readout", () => {
     const low = await evaluate(snapshot());
     const broken = evaluateOpenRouterCredits(result(null), {
       period: "2027-01-03",
-      now: NOW,
+      now: at("2027-01-03"),
       previousSnapshot: low.snapshot,
     });
     expect(broken.immediateAlerts).toEqual([]);
     expect(broken.snapshot).toEqual(low.snapshot);
-    const stillLow = await evaluate(snapshot({ totalUsage: 2360 }), broken.snapshot, "2027-01-04");
+    const stillLow = await evaluate(snapshot({ totalUsage: 2360, keyUsage: 2360 }), broken.snapshot, "2027-01-04");
     expect(stillLow.immediateAlerts[0]?.eventKey).toBe(low.immediateAlerts[0]?.eventKey);
   });
 });

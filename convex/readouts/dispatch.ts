@@ -684,6 +684,8 @@ export async function runDailyReadoutDispatch(
               ...runCtx,
               budgetMs: evalBudget,
               previousSnapshot: prevRow?.snapshot,
+              // Kept for same-day recomputes: today's row is not an earlier period.
+              currentSnapshot: existingForPeriod?.evaluation?.snapshot,
             }),
             evalBudget,
             `spec ${spec.id}`,
@@ -1544,7 +1546,7 @@ export async function runSpecRecompute(
       const existingForPeriod = (await ctx.runQuery(
         internal.readouts.ledger.getEvaluationByPeriod,
         { experimentId: spec.id, period },
-      )) as { verdict?: string } | null;
+      )) as { verdict?: string; evaluation?: SpecEvaluation } | null;
 
       // Never prematurely create a weekly row before its scheduled weekday;
       // otherwise shouldEvaluateSpecToday would skip the scheduled run later in the week.
@@ -1609,6 +1611,8 @@ export async function runSpecRecompute(
               ...runCtx,
               budgetMs: evalBudget,
               previousSnapshot: prevRow?.snapshot,
+              // Recompute replaces today's own row: keep its episode and samples.
+              currentSnapshot: existingForPeriod?.evaluation?.snapshot,
             }),
             evalBudget,
             `spec ${spec.id}`,

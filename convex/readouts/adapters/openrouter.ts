@@ -16,7 +16,9 @@ export interface OpenRouterCreditSnapshot {
   /** Credits bought on the account, from GET /api/v1/credits. */
   totalCredits: number;
   totalUsage: number;
-  /** The relay key's spend over the last seven days, from GET /api/v1/key. */
+  /** The relay key's all-time spend, from GET /api/v1/key. Sampled daily for the run rate. */
+  keyUsage: number;
+  /** Spend in the current UTC week (starting Monday 00:00 UTC), from GET /api/v1/key. */
   usageWeekly: number;
   /** The key's own remaining limit. It can stay high after the account is empty. */
   limitRemaining: number | null;
@@ -39,12 +41,15 @@ export function parseOpenRouterCredits(body: unknown): { totalCredits: number; t
 
 export function parseOpenRouterKey(
   body: unknown,
-): { usageWeekly: number; limitRemaining: number | null; limit: number | null } | null {
+): { keyUsage: number; usageWeekly: number; limitRemaining: number | null; limit: number | null } | null {
   if (!isRecord(body) || !isRecord(body.data)) return null;
   const data = body.data;
-  if (!isMoney(data.usage_weekly)) return null;
+  // `usage` is all-time. `usage_weekly` restarts every Monday 00:00 UTC, not a
+  // rolling seven days, so the readout samples `usage` day by day instead.
+  if (!isMoney(data.usage) || !isMoney(data.usage_weekly)) return null;
   const optionalMoney = (value: unknown) => (isMoney(value) ? value : null);
   return {
+    keyUsage: data.usage,
     usageWeekly: data.usage_weekly,
     limitRemaining: optionalMoney(data.limit_remaining),
     limit: optionalMoney(data.limit),
@@ -64,7 +69,7 @@ export function resolveOpenRouterTokens(env?: Record<string, string | undefined>
   return { relayKey, managementKey };
 }
 
-/** Reads the account balance and the relay key's recent spend. Both are needed to report days left. */
+/** Reads the account balance and the relay key's all-time spend. Both are needed to report days left. */
 export async function fetchOpenRouterCreditSnapshot(params: {
   env?: Record<string, string | undefined>;
   fetchImpl?: FetchLike;
