@@ -18,7 +18,14 @@ import {
 
 loadEnvFile(import.meta.url);
 
-const API_BASE = process.env.API_BASE_URL || 'https://api.worldmonitor.app';
+export function resolveApiBase(env = process.env) {
+  const raw = typeof env.API_BASE_URL === 'string' ? env.API_BASE_URL.trim() : '';
+  if (!raw) {
+    throw new Error('API_BASE_URL is required for resilience score warmup; set it to this install\'s API');
+  }
+  return raw.replace(/\/+$/, '');
+}
+
 // Normal premium reads/warmups use the standard API key allowlist.
 const WM_KEY = process.env.WORLDMONITOR_API_KEY
   || (process.env.WORLDMONITOR_VALID_KEYS ?? '').split(',').map((k) => k.trim()).filter(Boolean)[0]
@@ -83,7 +90,7 @@ export async function warmLaggardCountries(stillMissing, {
   apiKey,
   budgetMs = LAGGARD_WARMUP_BUDGET_MS,
   batchSize = LAGGARD_WARMUP_BATCH_SIZE,
-  apiBase = API_BASE,
+  apiBase,
   fetchImpl = (u, i) => globalThis.fetch(u, i),
 } = {}) {
   if (stillMissing.length === 0) return 0;
@@ -91,6 +98,7 @@ export async function warmLaggardCountries(stillMissing, {
     console.warn(`[resilience-scores] ${stillMissing.length} laggards found but neither WORLDMONITOR_API_KEY nor WORLDMONITOR_VALID_KEYS is set — skipping individual warmup`);
     return 0;
   }
+  if (!apiBase) apiBase = resolveApiBase();
   console.log(`[resilience-scores] Warming ${stillMissing.length} laggards individually...`);
   const deadline = Date.now() + budgetMs;
   let warmed = 0;
@@ -184,9 +192,9 @@ async function redisTransaction(url, token, commands) {
   return resp.json();
 }
 
-export async function fetchRuntimeCacheState(fetchFn = globalThis.fetch) {
+export async function fetchRuntimeCacheState(fetchFn = globalThis.fetch, apiBase = resolveApiBase()) {
   try {
-    const resp = await fetchFn(`${API_BASE}/api/resilience/v1/get-runtime-manifest`, {
+    const resp = await fetchFn(`${apiBase}/api/resilience/v1/get-runtime-manifest`, {
       headers: { 'User-Agent': SEED_UA, 'Accept': 'application/json' },
       signal: AbortSignal.timeout(10_000),
     });
@@ -474,6 +482,7 @@ export function buildSeedResultLogExtra(result) {
 }
 
 export async function seedResilienceScores({ runtimeCacheState = fetchRuntimeCacheState } = {}) {
+  const apiBase = resolveApiBase();
   const { url, token } = getRedisCredentials();
 
   const index = await redisGetJson(url, token, RESILIENCE_STATIC_INDEX_KEY);
@@ -528,7 +537,7 @@ export async function seedResilienceScores({ runtimeCacheState = fetchRuntimeCac
       // through warmMissingResilienceScores and its chunked pipeline SET.
       const headers = { 'User-Agent': SEED_UA, 'Accept': 'application/json' };
       if (WM_REFRESH_KEY) headers['X-WorldMonitor-Key'] = WM_REFRESH_KEY;
-      const resp = await fetch(`${API_BASE}/api/resilience/v1/get-resilience-ranking?refresh=1`, {
+      const resp = await fetch(`${apiBase}/api/resilience/v1/get-resilience-ranking?refresh=1`, {
         headers,
         signal: AbortSignal.timeout(RANKING_REFRESH_TIMEOUT_MS),
       });
@@ -554,9 +563,9 @@ export async function seedResilienceScores({ runtimeCacheState = fetchRuntimeCac
 
     // Warm laggards individually (countries the bulk ranking timed out on).
     // The phase is bounded by LAGGARD_WARMUP_BUDGET_MS — see #6562 item 3.
-    const laggardsWarmed = await warmLaggardCountries(stillMissing, { apiKey: WM_KEY });
+    const laggardsWarmed = await warmLaggardCountries(stillMissing, { apiKey: WM_KEY, apiBase });
 
-    const rankingPresent = await refreshRankingAggregate({ url, token, laggardsWarmed });
+    const rankingPresent = await refreshRankingAggregate({ url, token, laggardsWarmed, apiBase });
     // refresh=1 rotates every per-country score, not only the ranking aggregate.
     // Re-read after the final rotation so interval publication and recordCount
     // describe the exact score cohort that the refreshed ranking serves.
@@ -592,7 +601,7 @@ export async function seedResilienceScores({ runtimeCacheState = fetchRuntimeCac
   // a 6h cron cadence — skipping the refresh when the key is still alive
   // would let it drift toward expiry without a rebuild, and a single missed
   // cron would then produce an EMPTY_ON_DEMAND gap before the next one runs.
-  const rankingPresent = await refreshRankingAggregate({ url, token, laggardsWarmed: 0 });
+  const rankingPresent = await refreshRankingAggregate({ url, token, laggardsWarmed: 0, apiBase });
   // The refresh also rotates the full score cohort. Build intervals only from a
   // post-refresh read so a clean cron cannot publish old intervals beside new
   // scores (the #6510 recurrence path).
@@ -643,7 +652,7 @@ function describeFetchError(err) {
   return `${err.message}: ${cause.code ? `${cause.code} ` : ''}${cause.message}`;
 }
 
-export async function refreshRankingAggregate({ url, token, laggardsWarmed }) {
+export async function refreshRankingAggregate({ url, token, laggardsWarmed, apiBase = resolveApiBase() }) {
   const reason = laggardsWarmed > 0 ? `${laggardsWarmed} laggard warms` : 'scheduled cron refresh';
   const refreshStartedAt = Date.now();
   let refreshCompleted = false;
@@ -656,7 +665,7 @@ export async function refreshRankingAggregate({ url, token, laggardsWarmed }) {
     const rebuildHeaders = { 'User-Agent': SEED_UA, 'Accept': 'application/json' };
     if (WM_REFRESH_KEY) rebuildHeaders['X-WorldMonitor-Key'] = WM_REFRESH_KEY;
     const requestRebuild = async () => {
-      const resp = await fetch(`${API_BASE}/api/resilience/v1/get-resilience-ranking?refresh=1`, {
+      const resp = await fetch(`${apiBase}/api/resilience/v1/get-resilience-ranking?refresh=1`, {
         headers: rebuildHeaders,
         signal: AbortSignal.timeout(RANKING_REFRESH_TIMEOUT_MS),
       });
@@ -781,6 +790,17 @@ async function main() {
     logSeedResult('resilience:scores', 0, Date.now() - startedAt, {
       skipped: true,
       reason: 'missing_seed_refresh_key',
+      error: message,
+    });
+    throw err;
+  }
+  try {
+    resolveApiBase();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logSeedResult('resilience:scores', 0, Date.now() - startedAt, {
+      skipped: true,
+      reason: 'missing_api_base_url',
       error: message,
     });
     throw err;

@@ -1,6 +1,8 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import {
   createIntervalDiagnostics,
@@ -21,10 +23,13 @@ import {
   getIntervalWriteFailure,
   fetchRuntimeCacheState,
   parseCachedScorePayload,
+  resolveApiBase,
   seedResilienceScores,
   warmLaggardCountries,
   LAGGARD_WARMUP_BUDGET_MS,
 } from '../scripts/seed-resilience-scores.mjs';
+
+const TEST_API_BASE = 'https://api.example.test';
 
 const D6_DOMAINS = [
   { id: 'economic', score: 70, weight: 0.17 },
@@ -167,11 +172,11 @@ describe('runtime education cache-state gate', () => {
       constructVersions: { education: enabled ? 'active' : 'rollback' },
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    assert.deepEqual(await fetchRuntimeCacheState(responseFor(true)), {
+    assert.deepEqual(await fetchRuntimeCacheState(responseFor(true), TEST_API_BASE), {
       expectedFormula: 'pc',
       expectedEducationState: 'education-on',
     });
-    assert.deepEqual(await fetchRuntimeCacheState(responseFor(false)), {
+    assert.deepEqual(await fetchRuntimeCacheState(responseFor(false), TEST_API_BASE), {
       expectedFormula: 'pc',
       expectedEducationState: 'education-off',
     });
@@ -179,19 +184,19 @@ describe('runtime education cache-state gate', () => {
 
   it('returns an unproven state for a missing flag, unknown formula, HTTP failure, or malformed JSON', async () => {
     assert.deepEqual(
-      await fetchRuntimeCacheState(async () => new Response(JSON.stringify({ formulaTag: 'pc', constructVersions: {} }), { status: 200 })),
+      await fetchRuntimeCacheState(async () => new Response(JSON.stringify({ formulaTag: 'pc', constructVersions: {} }), { status: 200 }), TEST_API_BASE),
       { expectedFormula: 'pc', expectedEducationState: null },
     );
     assert.deepEqual(
-      await fetchRuntimeCacheState(async () => new Response(JSON.stringify({ formulaTag: 'unknown', constructVersions: { education: 'active' } }), { status: 200 })),
+      await fetchRuntimeCacheState(async () => new Response(JSON.stringify({ formulaTag: 'unknown', constructVersions: { education: 'active' } }), { status: 200 }), TEST_API_BASE),
       { expectedFormula: null, expectedEducationState: 'education-on' },
     );
     assert.deepEqual(
-      await fetchRuntimeCacheState(async () => new Response('unavailable', { status: 503 })),
+      await fetchRuntimeCacheState(async () => new Response('unavailable', { status: 503 }), TEST_API_BASE),
       { expectedFormula: null, expectedEducationState: null },
     );
     assert.deepEqual(
-      await fetchRuntimeCacheState(async () => new Response('{', { status: 200 })),
+      await fetchRuntimeCacheState(async () => new Response('{', { status: 200 }), TEST_API_BASE),
       { expectedFormula: null, expectedEducationState: null },
     );
   });
@@ -200,9 +205,11 @@ describe('runtime education cache-state gate', () => {
     const originalFetch = globalThis.fetch;
     const originalUrl = process.env.UPSTASH_REDIS_REST_URL;
     const originalToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const originalApiBase = process.env.API_BASE_URL;
     const requests = [];
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    process.env.API_BASE_URL = TEST_API_BASE;
     globalThis.fetch = async (input) => {
       const url = String(input);
       requests.push(url);
@@ -230,7 +237,86 @@ describe('runtime education cache-state gate', () => {
       else process.env.UPSTASH_REDIS_REST_URL = originalUrl;
       if (originalToken == null) delete process.env.UPSTASH_REDIS_REST_TOKEN;
       else process.env.UPSTASH_REDIS_REST_TOKEN = originalToken;
+      if (originalApiBase == null) delete process.env.API_BASE_URL;
+      else process.env.API_BASE_URL = originalApiBase;
     }
+  });
+});
+
+describe('API_BASE_URL requirement', () => {
+  it('requires API_BASE_URL and normalizes trailing slashes', () => {
+    assert.throws(() => resolveApiBase({}), /API_BASE_URL/);
+    assert.throws(() => resolveApiBase({ API_BASE_URL: '   ' }), /API_BASE_URL/);
+    assert.equal(resolveApiBase({ API_BASE_URL: '  http://localhost:3000/  ' }), 'http://localhost:3000');
+    assert.equal(resolveApiBase({ API_BASE_URL: 'https://gateway.example/api/' }), 'https://gateway.example/api');
+  });
+
+  it('sends manifest requests to the configured API_BASE_URL', async () => {
+    const urls = [];
+    await fetchRuntimeCacheState(async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({
+        formulaTag: 'pc',
+        constructVersions: { education: 'active' },
+      }), { status: 200 });
+    }, TEST_API_BASE);
+    assert.deepEqual(urls, [`${TEST_API_BASE}/api/resilience/v1/get-runtime-manifest`]);
+  });
+
+  it('refuses to warm scores without API_BASE_URL and sends no request', async () => {
+    const originalApiBase = process.env.API_BASE_URL;
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+    delete process.env.API_BASE_URL;
+    globalThis.fetch = async () => {
+      calls++;
+      throw new Error('must not fetch without API_BASE_URL');
+    };
+    try {
+      await assert.rejects(
+        () => seedResilienceScores({
+          runtimeCacheState: async () => ({ expectedFormula: 'pc', expectedEducationState: 'education-on' }),
+        }),
+        /API_BASE_URL is required/,
+      );
+      assert.equal(calls, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalApiBase == null) delete process.env.API_BASE_URL;
+      else process.env.API_BASE_URL = originalApiBase;
+    }
+  });
+
+  it('exits non-zero and names API_BASE_URL when the seeder runs without it', async () => {
+    const script = fileURLToPath(new URL('../scripts/seed-resilience-scores.mjs', import.meta.url));
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [script], {
+        env: {
+          PATH: process.env.PATH,
+          NODE_TEST_CONTEXT: 'child',
+          API_BASE_URL: '',
+          WORLDMONITOR_SEED_REFRESH_KEY: 'test-refresh-key',
+        },
+      });
+      let output = '';
+      child.stdout.on('data', (chunk) => { output += chunk; });
+      child.stderr.on('data', (chunk) => { output += chunk; });
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, output }));
+    });
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /API_BASE_URL is required/);
+    assert.match(result.output, /missing_api_base_url/);
+  });
+
+  it('has no production API default and declares API_BASE_URL for the bundle and Railway service', () => {
+    const src = readFileSync(new URL('../scripts/seed-resilience-scores.mjs', import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /https:\/\/api\.worldmonitor\.app/);
+    const bundleSrc = readFileSync(new URL('../scripts/seed-bundle-resilience.mjs', import.meta.url), 'utf8');
+    assert.match(bundleSrc, /label: 'Resilience-Scores'[^\n]*requiredEnv: \['API_BASE_URL'\]/);
+    const railway = JSON.parse(readFileSync(new URL('../scripts/railway-services.json', import.meta.url), 'utf8'));
+    const entry = railway.find((candidate) => candidate.service === 'seed-bundle-resilience');
+    assert.deepEqual(entry?.requiredEnv, ['API_BASE_URL']);
   });
 });
 
@@ -775,6 +861,7 @@ describe('ensures ranking aggregate is present every cron, with truthful meta', 
           url: 'https://redis.example',
           token: 'token',
           laggardsWarmed: 0,
+          apiBase: TEST_API_BASE,
         }),
         /previous interval generation was preserved/i,
         'an old ranking key must not make a failed refresh look safe for interval publication',
@@ -817,7 +904,7 @@ describe('ensures ranking aggregate is present every cron, with truthful meta', 
     });
     const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     const refresh = async () => (await import('../scripts/seed-resilience-scores.mjs'))
-      .refreshRankingAggregate({ url: 'https://redis.example', token: 'token', laggardsWarmed: 0 });
+      .refreshRankingAggregate({ url: 'https://redis.example', token: 'token', laggardsWarmed: 0, apiBase: TEST_API_BASE });
 
     it('completes the refresh when the retry succeeds', async () => {
       const stub = stubFetch([connectionReset(), 'ok']);
@@ -1099,6 +1186,7 @@ describe('laggard warmup aggregate budget (#6562 item 3)', () => {
     };
     const warmed = await warmLaggardCountries(stillMissing, {
       apiKey: 'test-key',
+      apiBase: TEST_API_BASE,
       budgetMs: 1,
       batchSize: 5,
       fetchImpl,
@@ -1116,6 +1204,7 @@ describe('laggard warmup aggregate budget (#6562 item 3)', () => {
     };
     const warmed = await warmLaggardCountries(stillMissing, {
       apiKey: 'test-key',
+      apiBase: TEST_API_BASE,
       budgetMs: 10_000,
       batchSize: 5,
       fetchImpl,
@@ -1142,6 +1231,7 @@ describe('laggard warmup aggregate budget (#6562 item 3)', () => {
     };
     const warmed = await warmLaggardCountries(['US', 'FR', 'DE'], {
       apiKey: 'test-key',
+      apiBase: TEST_API_BASE,
       budgetMs: 10_000,
       batchSize: 5,
       fetchImpl,

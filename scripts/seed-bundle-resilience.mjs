@@ -30,7 +30,7 @@ await runBundle('resilience', [
   // timeout sat above the 570s budget, so the section was deferred on every
   // tick and never ran at all (#6556). Giving that phase its own budget
   // (like Food-Stocks' fetchPhaseTimeoutMs) is tracked separately.
-  { label: 'Resilience-Scores', script: 'seed-resilience-scores.mjs', seedMetaKey: 'resilience:scores', intervalMs: 2 * HOUR, timeoutMs: 240_000 },
+  { label: 'Resilience-Scores', script: 'seed-resilience-scores.mjs', requiredEnv: ['API_BASE_URL'], seedMetaKey: 'resilience:scores', intervalMs: 2 * HOUR, timeoutMs: 240_000 },
   // 11 dataset adapters run concurrently (Promise.allSettled), each fetch
   // withRetry(2, 750) over a 30s timeout, so the design worst case is ~92s for
   // the slowest chain plus a Redis pipeline publish. 280s is ~3x that.
