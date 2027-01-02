@@ -414,6 +414,13 @@ function isMultiEventAnchorTitle(title) {
       if (eventParts.length >= 2) return true;
     }
   }
+  if (/\s+and\s+/i.test(text)) {
+    const andParts = text.split(/\s+and\s+/i).map(s => s.trim()).filter(Boolean);
+    if (andParts.length >= 2) {
+      const eventParts = andParts.filter((p, i) => CLAUSE_EVENT_WORD.test(i === 0 ? p.replace(RUBRIC_PREFIX, '') : p));
+      if (eventParts.length >= 2) return true;
+    }
+  }
   const commaParts = text.split(/,\s+/);
   if (commaParts.length >= 2) {
     let eventClauses = 0;

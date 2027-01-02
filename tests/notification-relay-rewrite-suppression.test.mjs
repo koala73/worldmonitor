@@ -2382,8 +2382,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     } finally { h.restore(); }
   });
 
-  it('rejects short as/while multi-event roundup anchors as compound fold targets', async () => {
-    const SHORT_AB = 'Riyadh hit as US jet down';
+  it('rejects short as/while and and-joined multi-event roundup anchors as compound fold targets', async () => {
     const C_QUAKE = 'Earthquake of magnitude 7.1 strikes central Turkey';
     const AC_ROUNDUP = 'Missiles strike Riyadh overnight; Earthquake strikes central Turkey overnight';
     const B_JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
@@ -2399,31 +2398,36 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       if (!a && !b && !c) v[3] = 1;
       return v;
     };
-    const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
-    try {
-      await relay.processEvent(alert(SHORT_AB, 'full'));
-      await relay.processEvent(alert(C_QUAKE, 'full'));
+    for (const MULTI_AB of [
+      'Riyadh hit as US jet down',
+      'Houthi drone strikes Riyadh airport and US fighter jet crashes near Iran',
+    ]) {
+      const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
+      try {
+        await relay.processEvent(alert(MULTI_AB, 'full'));
+        await relay.processEvent(alert(C_QUAKE, 'full'));
 
-      h.calls.sends.length = 0;
-      h.state.users = ['user-ab-c', 'user-new'];
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        return JSON.stringify({ same: [slots.find(s => s.title === SHORT_AB).n, slots.find(s => s.title === C_QUAKE).n] });
-      };
-      await relay.processEvent(alert(AC_ROUNDUP, 'full'));
-      assert.deepEqual(h.sentTo(), ['chat-user-new']);
-      assert.equal(h.record().anchored, true, 'short as/while two-event anchor must not be folded into');
-      const shortAbId = `full:${newsPublisherCoverageKey(SHORT_AB).split(':').pop()}`;
-      assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${shortAbId}`)?.has('user-new') ?? false, false);
+        h.calls.sends.length = 0;
+        h.state.users = ['user-ab-c', 'user-new'];
+        h.state.verdict = (body) => {
+          const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+          return JSON.stringify({ same: [slots.find(s => s.title === MULTI_AB).n, slots.find(s => s.title === C_QUAKE).n] });
+        };
+        await relay.processEvent(alert(AC_ROUNDUP, 'full'));
+        assert.deepEqual(h.sentTo(), ['chat-user-new'], MULTI_AB);
+        assert.equal(h.record().anchored, true, `multi-event anchor must not be folded into: ${MULTI_AB}`);
+        const multiAbId = `full:${newsPublisherCoverageKey(MULTI_AB).split(':').pop()}`;
+        assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${multiAbId}`)?.has('user-new') ?? false, false, MULTI_AB);
 
-      h.calls.sends.length = 0;
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        return JSON.stringify({ same: slots.find(s => s.title === SHORT_AB).n });
-      };
-      await relay.processEvent(alert(B_JET, 'full'));
-      assert.deepEqual(h.sentTo(), ['chat-user-new'], 'user-new never saw the jet story and must still receive B_JET');
-    } finally { h.restore(); }
+        h.calls.sends.length = 0;
+        h.state.verdict = (body) => {
+          const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+          return JSON.stringify({ same: slots.find(s => s.title === MULTI_AB).n });
+        };
+        await relay.processEvent(alert(B_JET, 'full'));
+        assert.deepEqual(h.sentTo(), ['chat-user-new'], `user-new never saw the jet story and must still receive B_JET (${MULTI_AB})`);
+      } finally { h.restore(); }
+    }
   });
 
   it('preserves distinct cluster-pacing delivery count when a user with A receives an A+B compound roundup', async () => {
