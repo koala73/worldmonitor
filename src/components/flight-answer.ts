@@ -8,6 +8,7 @@ import {
   effectiveArrival,
   effectiveDeparture,
   formatDelayMinutes,
+  formatFlightCarrier,
   formatFlightClock,
   formatFlightStatusLabel,
   formatIsoDayOffset,
@@ -114,9 +115,12 @@ async function renderFares(origin: string, destination: string, requestedDate?: 
   const gfResult = await fetchGoogleFlights({ origin, destination, departureDate: date });
   if (gfResult.flights.length) {
     const sorted = [...gfResult.flights].sort((a, b) => a.stops !== b.stops ? a.stops - b.stops : a.price - b.price);
-    const rows = sorted.slice(0, 5).map((f) => {
+    const rows = sorted.map((f) => {
       const leg = f.legs[0];
-      const carrier = leg ? `${escapeHtml(leg.airlineCode)} ${escapeHtml(leg.flightNumber)}` : '';
+      const { name: airlineName, callsign } = formatFlightCarrier(leg?.airlineCode, leg?.flightNumber);
+      const carrier = airlineName
+        ? `${escapeHtml(airlineName)} <span class="flight-answer-meta">${escapeHtml(callsign)}</span>`
+        : escapeHtml(callsign);
       const depTime = escapeHtml(leg?.departureDatetime?.slice(11, 16) ?? '');
       const lastLeg = f.legs[f.legs.length - 1];
       const arrTime = escapeHtml(lastLeg?.arrivalDatetime?.slice(11, 16) ?? '');
@@ -151,12 +155,17 @@ async function renderFares(origin: string, destination: string, requestedDate?: 
     }
     return `<div class="flight-answer-section">${header}${empty(msg)}</div>`;
   }
-  const rows = [...quotes].sort((a, b) => a.stops !== b.stops ? a.stops - b.stops : a.priceAmount - b.priceAmount).slice(0, 5).map((q) => (
-    `<a class="flight-answer-row flight-answer-fare" href="${gflLink}" target="_blank" rel="noopener">
-        <span class="flight-answer-fare-carrier">${escapeHtml(q.carrierName || q.carrierIata)}<span class="flight-answer-stops${q.stops === 0 ? ' flight-answer-stops--nonstop' : ''}">${stopLabel(q.stops)}</span></span>
+  const rows = [...quotes].sort((a, b) => a.stops !== b.stops ? a.stops - b.stops : a.priceAmount - b.priceAmount).map((q) => {
+    const { name: mappedName } = formatFlightCarrier(q.carrierIata, '');
+    const displayName = q.carrierName || mappedName;
+    const carrierLabel = displayName && q.carrierIata && displayName.toUpperCase() !== q.carrierIata.toUpperCase()
+      ? `${escapeHtml(displayName)} <span class="flight-answer-meta">${escapeHtml(q.carrierIata)}</span>`
+      : escapeHtml(displayName || q.carrierIata);
+    return `<a class="flight-answer-row flight-answer-fare" href="${gflLink}" target="_blank" rel="noopener">
+        <span class="flight-answer-fare-carrier">${carrierLabel}<span class="flight-answer-stops${q.stops === 0 ? ' flight-answer-stops--nonstop' : ''}">${stopLabel(q.stops)}</span></span>
         <span class="flight-answer-price">$${escapeHtml(Math.round(q.priceAmount).toLocaleString(getLocale()))}</span>
-      </a>`
-  )).join('');
+      </a>`;
+  }).join('');
   // Demo mode is opt-in only. When it fires, show an unmistakable banner
   // above the result set, not a small footnote.
   const demoBanner = isDemoMode

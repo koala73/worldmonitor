@@ -151,20 +151,26 @@ describe('flight answers in the search palette', () => {
     }
   });
 
-  it('marks next-day fare arrivals with +1d and formats airport delays over 60m in hours and minutes', async () => {
+  it('marks next-day fare arrivals with +1d, shows legible airline names without truncating to 5 rows, and formats airport delays over 60m', async () => {
     fetchGoogleFlights.mockResolvedValue({
-      flights: [{
-        price: 1427,
-        stops: 0,
-        durationMinutes: 190,
-        legs: [{ airlineCode: 'FZ', flightNumber: '160', departureDatetime: '2027-01-03T21:40:00', arrivalDatetime: '2027-01-04T02:50:00' }],
-      }],
+      flights: [
+        { price: 1413, stops: 0, durationMinutes: 190, legs: [{ airlineCode: 'FZ', flightNumber: '158', departureDatetime: '2027-01-03T09:45:00', arrivalDatetime: '2027-01-03T14:55:00' }] },
+        { price: 1427, stops: 0, durationMinutes: 190, legs: [{ airlineCode: 'FZ', flightNumber: '160', departureDatetime: '2027-01-03T21:40:00', arrivalDatetime: '2027-01-04T02:50:00' }] },
+        { price: 210, stops: 0, durationMinutes: 190, legs: [{ airlineCode: 'G9', flightNumber: '312', departureDatetime: '2027-01-03T11:00:00', arrivalDatetime: '2027-01-03T16:10:00' }] },
+        { price: 212, stops: 0, durationMinutes: 200, legs: [{ airlineCode: 'ME', flightNumber: '426', departureDatetime: '2027-01-03T07:10:00', arrivalDatetime: '2027-01-03T12:30:00' }] },
+        { price: 308, stops: 0, durationMinutes: 190, legs: [{ airlineCode: 'EK', flightNumber: '958', departureDatetime: '2027-01-03T11:50:00', arrivalDatetime: '2027-01-03T17:00:00' }] },
+        { price: 541, stops: 1, durationMinutes: 565, legs: [{ airlineCode: 'J9', flightNumber: '262', departureDatetime: '2027-01-03T22:40:00', arrivalDatetime: '2027-01-04T10:05:00' }] },
+        { price: 758, stops: 1, durationMinutes: 1665, legs: [{ airlineCode: 'MS', flightNumber: '710', departureDatetime: '2027-01-03T09:15:00', arrivalDatetime: '2027-01-04T15:00:00' }] },
+      ],
       degraded: false,
     });
 
     mountFlightAnswer(container, { kind: 'route', origin: 'BEY', destination: 'DXB', date: '2027-01-03' });
-    await vi.waitFor(() => expect(container.querySelectorAll('.flight-answer-fare')).toHaveLength(1));
+    await vi.waitFor(() => expect(container.querySelectorAll('.flight-answer-fare')).toHaveLength(7));
+    expect(container.textContent).toContain('Air Arabia G9 312');
+    expect(container.textContent).toContain('Fly Dubai FZ 160');
     expect(container.textContent).toContain('21:40–02:50 +1d');
+    expect(container.textContent).toContain('EgyptAir MS 710');
 
     fetchAirportOpsSummary.mockResolvedValue([
       { iata: 'AUH', severity: 'major', avgDelayMinutes: 95, source: 'aviationstack', closureStatus: false },

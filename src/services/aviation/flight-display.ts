@@ -1,3 +1,4 @@
+import { resolveAirlineName } from '../../config/airline-names';
 import type { FlightInstance, FlightStatus } from './index';
 
 const STALE_AIRBORNE_GRACE_MS = 6 * 3_600_000;
@@ -64,7 +65,10 @@ export function resolveFlightStatus(f: FlightInstance, nowMs = Date.now()): Flig
   if (f.actualArrival && f.actualArrival.getTime() <= nowMs) return 'landed';
   if (f.status === 'airborne' || f.status === 'departed') return 'airborne';
 
-  if (f.status === 'scheduled' || f.status === 'boarding' || f.status === 'unknown') {
+  // Only upgrade scheduled/boarding client-side; `unknown` includes explicit
+  // AviationStack `incident` rows that must not be disguised as normal flights
+  // (missing/empty upstream statuses are already resolved server-side).
+  if (f.status === 'scheduled' || f.status === 'boarding') {
     const dep = effectiveDeparture(f);
     const arr = effectiveArrival(f);
     if (
@@ -141,4 +145,20 @@ export function formatIsoDayOffset(depIso: string | undefined, arrIso: string | 
   if (diff > 0) return ` +${diff}d`;
   if (diff < 0) return ` ${diff}d`;
   return '';
+}
+
+/**
+ * Format an operating carrier's legible airline name and call sign (`FZ 158`)
+ * from an IATA carrier code and flight number.
+ */
+export function formatFlightCarrier(
+  airlineCode: string | undefined,
+  flightNumber: string | undefined,
+): { name: string; callsign: string } {
+  const code = (airlineCode ?? '').trim();
+  const num = (flightNumber ?? '').trim();
+  const name = resolveAirlineName(code);
+  const displayCode = name ? code.toUpperCase() : code;
+  const callsign = displayCode && num ? `${displayCode} ${num}` : (displayCode || num);
+  return { name, callsign };
 }

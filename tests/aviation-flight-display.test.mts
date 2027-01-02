@@ -5,12 +5,13 @@ import {
   effectiveArrival,
   effectiveDeparture,
   formatDelayMinutes,
+  formatFlightCarrier,
   formatFlightClock,
   formatFlightStatusLabel,
   formatIsoDayOffset,
   resolveFlightStatus,
 } from '../src/services/aviation/flight-display.ts';
-import type { FlightInstance } from '../src/services/aviation/index.ts';
+import type { FlightInstance, FlightStatus } from '../src/services/aviation/index.ts';
 import { normalizeFlights, type AVSFlight } from '../server/worldmonitor/aviation/v1/list-airport-flights.ts';
 
 function makeFlight(overrides: Partial<FlightInstance> = {}): FlightInstance {
@@ -186,11 +187,40 @@ describe('normalizeFlights server-side status and delay normalization', () => {
     assert.equal(landed?.status, 'FLIGHT_INSTANCE_STATUS_LANDED');
   });
 
-  it('never upgrades cancelled or incident rows to airborne', () => {
+  it('never upgrades cancelled or incident rows to airborne, including after client conversion', () => {
     const now = Date.parse('2027-01-02T18:36:00Z');
     const [cancelled] = normalizeFlights([{ ...baseRow, flight_status: 'cancelled' }], now);
     const [incident] = normalizeFlights([{ ...baseRow, flight_status: 'incident' }], now);
     assert.equal(cancelled?.status, 'FLIGHT_INSTANCE_STATUS_CANCELLED');
     assert.equal(incident?.status, 'FLIGHT_INSTANCE_STATUS_UNKNOWN');
+
+    // Mirror toDisplayFlight's conversion of FLIGHT_INSTANCE_STATUS_UNKNOWN -> 'unknown'
+    // and ensure client-side resolveFlightStatus does not disguise an incident as in flight.
+    const protoStatusToClient: Record<string, FlightStatus> = {
+      FLIGHT_INSTANCE_STATUS_SCHEDULED: 'scheduled',
+      FLIGHT_INSTANCE_STATUS_AIRBORNE: 'airborne',
+      FLIGHT_INSTANCE_STATUS_LANDED: 'landed',
+      FLIGHT_INSTANCE_STATUS_CANCELLED: 'cancelled',
+      FLIGHT_INSTANCE_STATUS_DIVERTED: 'diverted',
+    };
+    const displayIncident = makeFlight({
+      scheduledDeparture: new Date(incident!.scheduledDeparture),
+      estimatedDeparture: new Date(incident!.estimatedDeparture),
+      estimatedArrival: new Date(incident!.estimatedArrival),
+      status: protoStatusToClient[incident!.status] ?? 'unknown',
+    });
+    assert.equal(displayIncident.status, 'unknown');
+    assert.equal(resolveFlightStatus(displayIncident, now), 'unknown');
+    assert.equal(formatFlightStatusLabel(resolveFlightStatus(displayIncident, now)), 'unknown');
+  });
+});
+
+describe('formatFlightCarrier', () => {
+  it('resolves legible airline names alongside the flight call sign', () => {
+    assert.deepEqual(formatFlightCarrier('FZ', '158'), { name: 'Fly Dubai', callsign: 'FZ 158' });
+    assert.deepEqual(formatFlightCarrier('g9', '312'), { name: 'Air Arabia', callsign: 'G9 312' });
+    assert.deepEqual(formatFlightCarrier('ME', '426'), { name: 'Middle East Airlines', callsign: 'ME 426' });
+    assert.deepEqual(formatFlightCarrier('EK', '958'), { name: 'Emirates', callsign: 'EK 958' });
+    assert.deepEqual(formatFlightCarrier('ZZ', '99'), { name: '', callsign: 'ZZ 99' });
   });
 });

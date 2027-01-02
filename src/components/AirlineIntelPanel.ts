@@ -22,8 +22,10 @@ import {
     effectiveArrival,
     effectiveDeparture,
     formatDelayMinutes,
+    formatFlightCarrier,
     formatFlightClock,
     formatFlightStatusLabel,
+    formatIsoDayOffset,
     resolveFlightStatus,
 } from '@/services/aviation/flight-display';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
@@ -634,14 +636,19 @@ export class AirlineIntelPanel extends Panel {
                     const stops = it.stops === 0
                         ? t('components.airlineIntel.nonstop')
                         : `${it.stops} stop`;
-                    const legs = it.legs.map(leg => `
+                    const legs = it.legs.map(leg => {
+                        const { name: airlineName, callsign } = formatFlightCarrier(leg.airlineCode, leg.flightNumber);
+                        const carrier = airlineName ? `${airlineName} ${callsign}` : callsign;
+                        const dayOffset = formatIsoDayOffset(leg.departureDatetime, leg.arrivalDatetime);
+                        return `
               <div class="gf-leg">
-                <span class="gf-airline">${escapeHtml(leg.airlineCode)} ${escapeHtml(leg.flightNumber)}</span>
+                <span class="gf-airline">${escapeHtml(carrier)}</span>
                 <span>${escapeHtml(leg.departureAirport)} ${escapeHtml(leg.departureDatetime.slice(11, 16))}</span>
                 <span>\u2192</span>
-                <span>${escapeHtml(leg.arrivalAirport)} ${escapeHtml(leg.arrivalDatetime.slice(11, 16))}</span>
+                <span>${escapeHtml(leg.arrivalAirport)} ${escapeHtml(leg.arrivalDatetime.slice(11, 16))}${escapeHtml(dayOffset)}</span>
                 <span class="gf-dur">(${fmtMin(leg.durationMinutes)})</span>
-              </div>`).join('');
+              </div>`;
+                    }).join('');
                     return `
             <div class="gf-card">
               <div class="gf-summary">

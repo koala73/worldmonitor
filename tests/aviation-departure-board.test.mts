@@ -76,7 +76,7 @@ const RAW_PAGE = [
     flight: { number: '326', iata: 'LH911', icao: 'DLH911', codeshared: null },
     airline: { name: 'Lufthansa', iata: 'LH', icao: 'DLH' },
     departure: { airport: 'Heathrow', timezone: 'Europe/London', iata: 'LHR', icao: 'EGLL', terminal: '2', scheduled: '2026-11-27T21:40:00+00:00' },
-    arrival: { airport: 'Frankfurt International Airport', timezone: 'Europe/Berlin', iata: 'FRA', icao: 'EDDF', scheduled: '2026-11-28T00:15:00+00:00' },
+    arrival: { airport: 'Frankfurt International Airport', timezone: 'Europe/Berlin', iata: 'FRA', icao: 'EDDF', delay: 35, scheduled: '2026-11-28T00:15:00+00:00', estimated: '2026-11-28T00:15:00+00:00' },
     aircraft: null,
   },
 ];
@@ -146,6 +146,8 @@ describe('departure board hand-off from the aviation seeder', () => {
     assert.deepEqual(boardCalls.reservedKeys, [], 'a fresh board reserves no budget');
     assert.equal(served.flights.length, 2, 'the codeshare row folds into its operating flight');
     assert.deepEqual(withoutUpdatedAt(served.flights), withoutUpdatedAt(paid.flights));
+    const lh = served.flights.find(f => f.flightNumber === 'LH911');
+    assert.equal(lh?.estimatedArrival, Date.parse('2026-11-27T23:50:00Z'), 'seeded board preserves arrival.delay correction (00:15 + 35m CET)');
     assert.ok(served.flights.every(f => f.updatedAt === fetchedAt), 'flights report when the board was bought');
   });
 

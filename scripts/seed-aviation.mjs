@@ -515,7 +515,7 @@ export function departureBoardKey(iata) {
 const BOARD_FIELDS = {
   airline: ['iata', 'icao', 'name'],
   departure: ['iata', 'icao', 'airport', 'timezone', 'scheduled', 'estimated', 'actual', 'gate', 'terminal', 'delay'],
-  arrival: ['iata', 'icao', 'airport', 'timezone', 'scheduled', 'estimated', 'actual'],
+  arrival: ['iata', 'icao', 'airport', 'timezone', 'scheduled', 'estimated', 'actual', 'delay'],
   aircraft: ['icao24', 'iata'],
 };
 const CODESHARE_FIELDS = ['flight_iata', 'airline_iata', 'airline_icao', 'airline_name'];
