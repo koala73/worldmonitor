@@ -24,6 +24,8 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 - **Stock analysis shows analyst consensus, price targets, and fundamentals again** (#13015): Yahoo `quoteSummary` now authenticates with the same cookie-and-crumb method used by sector valuations. Failures are logged, and sustained empty analyst responses raise a warning. Composite ratings will begin incorporating fundamentals again once Yahoo analyst data returns.
 - AI digest and per-event preference context now include selected market catalog tickers, with custom tickers first at the existing 20-ticker limit.
 
+- **The resilience ranking's persistence check now samples newly written scores evenly**: before publishing the ranking, the handler checks that 20 of the country scores it just wrote exist in Redis. It picked them with `sort(() => Math.random() - 0.5)`, which is not a uniform shuffle: with 200 warmed countries, the first one was sampled about 24% of the time and the last about 7%, against 10% for each. So a write failure that hit the last batch, the case the check is meant to catch, was the one it sampled least. It now draws a uniform sample.
+
 </Update>
 
 <Update label="v2.11.12 - December 27, 2026" description="v2.11.12">
