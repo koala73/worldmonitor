@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { changedFiles, installFreeManifestScripts, listInventory, packageJsonInstallFreeScripts, parseCli, selectRelatedTests, testDataPatterns } from '../scripts/select-related-tests.mjs';
+import { changedFiles, installFreeManifestScripts, listInventory, main as runSelectMain, nearestWithinBudget, packageJsonInstallFreeScripts, parseCli, relatedTestHops, selectRelatedTests, testDataPatterns } from '../scripts/select-related-tests.mjs';
 
 const dirs = [];
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
@@ -323,6 +323,74 @@ describe('changedFiles', () => {
   });
 });
 
+describe('nearest tests first', () => {
+  const root = fixture({
+    ...FILES,
+    'tests/deep.test.mjs': "import mcp from '../api/mcp.ts';\n",
+    'tests/near.test.mjs': "import { tools } from '../api/mcp/registry/nlp-tools.ts';\n",
+    'tests/names.test.mjs': "readFileSync('api/mcp/registry/nlp-tools.ts');\n",
+  });
+  const hops = relatedTestHops({ root, changed: ['api/mcp/registry/nlp-tools.ts'], inventory: listInventory(root) });
+
+  it('counts the shortest import path to a changed file, and a test that names it as one hop', () => {
+    assert.deepEqual(Object.fromEntries(hops), {
+      'tests/deep.test.mjs': 3, 'tests/names.test.mjs': 1, 'tests/near.test.mjs': 1, 'tests/template.test.mjs': 3,
+    });
+  });
+
+  it('keeps every reachable test while the estimate fits the budget', () => {
+    assert.deepEqual(nearestWithinBudget(hops, {}, 4000), [...hops.keys()]);
+  });
+
+  it('drops the farthest tests once they no longer fit', () => {
+    assert.deepEqual(nearestWithinBudget(hops, { 'tests/deep.test.mjs': 5000 }, 4000), ['tests/names.test.mjs', 'tests/near.test.mjs']);
+  });
+
+  it('never drops a test within two imports, whatever it costs', () => {
+    const near = new Map([['a', 0], ['b', 1], ['c', 2], ['d', 3]]);
+    assert.deepEqual(nearestWithinBudget(near, { a: 9e6, b: 9e6, c: 9e6 }, 1), ['a', 'b', 'c']);
+  });
+
+  it('leaves tests an install change does not reach to CI', () => {
+    const install = relatedTestHops({ root, changed: ['package-lock.json', 'tests/near.test.mjs'], inventory: listInventory(root) });
+    assert.equal(install.size, listInventory(root).length);
+    assert.deepEqual(nearestWithinBudget(install, {}, 1), ['tests/near.test.mjs']);
+  });
+
+  it('stops at the first distance that does not fit instead of skipping over it', () => {
+    const far = new Map([['a', 1], ['b', 3], ['c', 4]]);
+    assert.deepEqual(nearestWithinBudget(far, { a: 1, b: 100, c: 1 }, 50), ['a']);
+  });
+
+  it('warns on stderr when unreadable tsconfig aliases defer tests to CI, and stays quiet with --all', () => {
+    const repo = fixture({
+      ...FILES,
+      'tsconfig.json': '{ "extends": "./tsconfig.base.json" }\n',
+      'scripts/shared/data-test-durations.json': JSON.stringify({ 'tests/unrelated.test.mjs': 5000 }),
+    });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd: repo, env, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    git('branch', 'base');
+    writeFileSync(join(repo, 'src/feature.ts'), 'export const feature = 2;\n');
+
+    const warnings = [];
+    const lines = [];
+    assert.equal(runSelectMain(['--list', '--base', 'base'], { root: repo, budgetMs: 1, log: (s) => lines.push(s), warn: (s) => warnings.push(s) }), 0);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /tsconfig\.json path aliases/);
+    assert.deepEqual(lines.join('\n').split('\n'), ['tests/static.test.mjs', 'tests/via-helper.test.mjs']);
+
+    const allWarnings = [];
+    const allLines = [];
+    assert.equal(runSelectMain(['--list', '--all', '--base', 'base'], { root: repo, budgetMs: 1, log: (s) => allLines.push(s), warn: (s) => allWarnings.push(s) }), 0);
+    assert.deepEqual(allWarnings, []);
+    assert.equal(allLines.join('\n').split('\n').length, listInventory(repo).length);
+  });
+});
+
 describe('the repository inventory', () => {
   it('includes every pattern test:data runs, not only tests/', () => {
     assert.deepEqual(testDataPatterns(), ['tests/*.test.mjs', 'tests/*.test.mts', 'cli/test/*.test.mjs', 'api/security/report.test.mjs', 'workers/api-cors-preflight/*.test.mjs']);
@@ -334,13 +402,17 @@ describe('the repository inventory', () => {
 });
 
 describe('parseCli', () => {
+  it('reads --all as a request for every reachable test', () => {
+    assert.deepEqual(parseCli(['--all']), { all: true, base: 'origin/main', list: false, runnerArgs: [] });
+  });
+
   it('rejects --base without a value', () => {
     assert.throws(() => parseCli(['--base']), /--base requires a ref/);
     assert.throws(() => parseCli(['--base=']), /--base requires a ref/);
   });
 
   it('keeps --base and --list and passes every other argument to the runner', () => {
-    assert.deepEqual(parseCli(['--base', 'origin/release', '--concurrency=2', '--list']), { base: 'origin/release', list: true, runnerArgs: ['--concurrency=2'] });
-    assert.deepEqual(parseCli(['--base=HEAD~1', '--test-name-pattern', 'x']), { base: 'HEAD~1', list: false, runnerArgs: ['--test-name-pattern', 'x'] });
+    assert.deepEqual(parseCli(['--base', 'origin/release', '--concurrency=2', '--list']), { all: false, base: 'origin/release', list: true, runnerArgs: ['--concurrency=2'] });
+    assert.deepEqual(parseCli(['--base=HEAD~1', '--test-name-pattern', 'x']), { all: false, base: 'HEAD~1', list: false, runnerArgs: ['--test-name-pattern', 'x'] });
   });
 });

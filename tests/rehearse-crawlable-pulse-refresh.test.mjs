@@ -282,7 +282,9 @@ describe('crawlable pulse refresh rehearsal', () => {
     const testsAt = verify.run.indexOf('node scripts/run-data-tests.mjs');
     assert.notEqual(testsAt, -1, 'the verify step runs the data tests');
     const beforeTests = refreshScripts(verify.run.slice(0, testsAt), packageScripts);
-    const pretest = refreshScripts(packageScripts['pretest:data'] ?? '', packageScripts);
+    // The guard generates nothing, and a direct run-data-tests.mjs call does not need it.
+    const pretest = refreshScripts(packageScripts['pretest:data'] ?? '', packageScripts)
+      .filter((script) => script !== 'scripts/guard-full-data-tests.mjs');
     assert.ok(pretest.length > 0, 'pretest:data runs a generator');
     for (const script of pretest) {
       assert.ok(beforeTests.includes(script), `the verify step must run ${script} (pretest:data) before its data tests`);

@@ -10,6 +10,7 @@ import { checkoutAvailabilitySpec } from "./checkoutAvailability";
 import { criticalPageShadowSpec } from "./criticalPageShadow";
 import { lifecycleExperimentSpec } from "./lifecycleExperiment";
 import { liveNewsBloombergHlsSpec } from "./liveNewsBloombergHls";
+import { liveVideoSourcesSpec } from "./liveVideoSources";
 import { livingInvestigationsShadowSpec } from "./livingInvestigationsShadow";
 import { mcpHostHealthSpec } from "./mcpHostHealth";
 import { proCheckoutChooserSpec } from "./proCheckoutChooser";
@@ -65,6 +66,7 @@ export const READOUT_SPECS: readonly ReadoutSpecDefinition[] = validateSpecRegis
   rssCountryCompressionSpec,
   criticalPageShadowSpec,
   xPostsSpec,
+  liveVideoSourcesSpec,
 ]);
 
 export const REGISTERED_SPEC_IDS: ReadonlySet<string> = new Set(READOUT_SPECS.map((s) => s.id));

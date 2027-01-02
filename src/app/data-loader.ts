@@ -6444,7 +6444,10 @@ export class DataLoaderManager implements AppModule {
       // every 15 min, so one failed poll should not blank it. Note showError
       // also calls replaceContent, so it is NOT a "keep what's on screen" path —
       // hence the explicit early return rather than falling through to it.
-      if (this.xIntelHasLiveData) return;
+      if (this.xIntelHasLiveData) {
+        this.callPanel('x-intel', 'refreshStatusNotice');
+        return;
+      }
       // Nothing good on screen yet (first load, or only expired hydration we
       // deliberately refused to render): surface the failure rather than leave a
       // stuck loading state.

@@ -1904,7 +1904,9 @@
       "live": "LIVE",
       "viewSource": "Quelle anzeigen",
       "filterGeopolitics": "Geopolitik",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "X-Updates sind pausiert",
+      "updatesPausedWithTime": "X-Updates sind pausiert · letzte Aktualisierung {{time}}"
     },
     "investments": {
       "infoTooltip": "Datenbank über ausländische Direktinvestitionen Saudi-Arabiens und der VAE in globale kritische Infrastruktur. Klicken Sie auf eine Zeile, um zur Investition auf der Karte zu fliegen.",

@@ -2103,7 +2103,9 @@
       "live": "ÎN DIRECT",
       "viewSource": "Vezi sursa",
       "filterGeopolitics": "Geopolitică",
-      "filterCyber": "Cibernetic"
+      "filterCyber": "Cibernetic",
+      "updatesPaused": "Actualizările X sunt în pauză",
+      "updatesPausedWithTime": "Actualizările X sunt în pauză · ultima actualizare {{time}}"
     },
     "investments": {
       "infoTooltip": "Baza de date despre investițiile străine directe din Arabia Saudită și Emiratele Arabe Unite în infrastructura critică globală. Faceți clic pe un rând pentru a zbura către investiția de pe hartă.",

@@ -1336,7 +1336,9 @@
       "live": "LIVE",
       "viewSource": "Visa källa",
       "filterGeopolitics": "Geopolitik",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "X-uppdateringar är pausade",
+      "updatesPausedWithTime": "X-uppdateringar är pausade · senaste uppdatering {{time}}"
     },
     "investments": {
       "infoTooltip": "Databas över Saudiarabien och Förenade Arabemiratens utländska direktinvesteringar i global kritisk infrastruktur. Klicka på en rad för att flyga till investeringen på kartan.",

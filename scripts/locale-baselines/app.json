@@ -2283,6 +2283,8 @@
   "components.xIntel.infoTooltip": "Curated public news-account posts from X. Official API only.",
   "components.xIntel.live": "LIVE",
   "components.xIntel.loading": "Connecting to X news-account relay...",
+  "components.xIntel.updatesPaused": "X updates are paused",
+  "components.xIntel.updatesPausedWithTime": "X updates are paused · last update {{time}}",
   "components.xIntel.viewSource": "View Source",
   "components.yieldCurve.infoTooltip": "<strong>Yield Curve &amp; Rates</strong> US Treasury yield curve (2Y, 5Y, 10Y, 30Y) and key rate spreads including the 10Y-2Y inversion indicator. Also shows Euro area rates (EURIBOR, ESTR). An inverted curve historically precedes recessions. Source: Federal Reserve Economic Data.",
   "connectivity.cachedFallback": "Live data unavailable — showing cached data from {{freshness}}.",

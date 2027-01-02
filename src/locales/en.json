@@ -2370,7 +2370,9 @@
       "live": "LIVE",
       "viewSource": "View Source",
       "filterGeopolitics": "Geopolitics",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "X updates are paused",
+      "updatesPausedWithTime": "X updates are paused · last update {{time}}"
     },
     "investments": {
       "infoTooltip": "Database of Saudi Arabia and UAE foreign direct investments in global critical infrastructure. Click a row to fly to the investment on the map.",

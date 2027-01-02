@@ -10,7 +10,7 @@
  * exercised end-to-end without network. Static tests pin the wiring + the
  * limit cache-key quantization (a separate spend regression).
  *
- * Run with: npm run test:data -- --test-name-pattern="aviation budget"
+ * Run with: node scripts/run-data-tests.mjs tests/aviation-budget-cap.test.mjs
  */
 
 import { describe, it, before, beforeEach, afterEach, mock } from 'node:test';

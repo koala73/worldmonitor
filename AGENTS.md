@@ -76,7 +76,7 @@ Test path, command, and owning CI job. Read this instead of `.github/workflows/t
 
 Find a suite by subject with `ls tests/ | grep <subject>` before searching the tree.
 
-Before pushing, run `npm run test:related`. It runs the data tests that a branch's changes can reach, usually in under a minute. The full `test:data` suite takes about six minutes locally, and CI runs it on every push.
+Before pushing, run `npm run test:related`. It runs every data test within two imports of a branch's changes, adds farther ones while they fit a time budget, and prints how many it leaves to CI. Most changes take about a minute; one that touches widely used files takes longer. CI runs the full `test:data` suite on every push, so a local `npm run test:data` refuses to start unless you set `WM_FULL_TESTS=1`.
 
 ## Critical boundaries
 

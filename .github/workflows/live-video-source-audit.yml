@@ -24,7 +24,7 @@ jobs:
     # then at most twice CHANNEL_PAGE_TIMEOUT_MS for the last page); about 4 for the batched check (7 pages of up
     # to 8 players at up to 31 s each, HLS fetches capped at 15 s); at most 8 for alone re-checks
     # (ALONE_RECHECK_BUDGET_MS, about 10 checks at 45 s each); about 1 for the reporter (GitHub calls capped at
-    # 30 s, no browser). Every phase carries its own timeout-minutes so one slow step fails with its own message
+    # 30 s, no browser); under 1 for storing the result (three Redis writes capped at 15 s). Every phase carries its own timeout-minutes so one slow step fails with its own message
     # instead of eating the job. tests/report-live-video-audit.test.mjs checks this sum, plus 5 minutes of
     # headroom, against timeout-minutes.
     timeout-minutes: 34
@@ -67,6 +67,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LIVE_VIDEO_AUDIT_REPORT: ${{ runner.temp }}/live-video-audit.json
         run: node --import tsx scripts/report-live-video-audit.mjs
+
+      # The daily readout email reads this. It runs after the issue update, so a Redis failure never costs the issue,
+      # and after a failed check too, so the email can say the check failed. Only main's code gets the Redis token.
+      - name: Store the result for the daily readout
+        if: always() && github.ref == 'refs/heads/main'
+        timeout-minutes: 2
+        env:
+          LIVE_VIDEO_AUDIT_REPORT: ${{ runner.temp }}/live-video-audit.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: node --import tsx scripts/store-live-video-audit.mjs
 
       # The issue body renders the report lossily (rows capped, evidence summarized as prose). Whoever triages a
       # batch of failures reads the JSON itself: per-attempt errorCode, httpStatus, verdictAtMs and aloneChecks.

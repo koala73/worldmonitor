@@ -2235,7 +2235,9 @@
       "live": "ÉLŐ",
       "viewSource": "Forrás megtekintése",
       "filterGeopolitics": "Geopolitika",
-      "filterCyber": "Kiber"
+      "filterCyber": "Kiber",
+      "updatesPaused": "Az X-frissítések szünetelnek",
+      "updatesPausedWithTime": "Az X-frissítések szünetelnek · utolsó frissítés {{time}}"
     },
     "investments": {
       "infoTooltip": "Szaúd-Arábia és az Egyesült Arab Emírségek külföldi közvetlen beruházásainak adatbázisa a globális kritikus infrastruktúrában. Kattintson egy sorra a beruházás térképen való megtekintéséhez.",

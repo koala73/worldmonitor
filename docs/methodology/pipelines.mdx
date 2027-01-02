@@ -206,7 +206,7 @@ A route is accepted only when its end points sit within 30 km of the registry's 
    ```
    If the row count crosses a threshold, also bump `MIN_PIPELINES_PER_REGISTRY` in `scripts/_pipeline-registry.mjs` so future partial re-imports fail loud rather than silently halving the registry.
 
-7. **Verify** `npm run test:data` is green before pushing.
+7. **Verify** `npm run test:related` is green before pushing.
 
 ### Failure modes and what to do
 
