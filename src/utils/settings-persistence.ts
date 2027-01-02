@@ -14,6 +14,7 @@ export interface ImportResult {
 import { CLOUD_SYNC_KEYS, LIVE_LAYOUT_TAB_KEY } from './sync-keys';
 import { invalidatePanelStorageCacheForKeys } from './panel-storage';
 import { safeStorageRemove, safeStorageSnapshot } from './safe-storage';
+import { EXPLICIT_LOCALE_KEY, stripQueryLanguage } from './i18n-url';
 import { PINNED_WEBCAMS_KEY, normalizePinnedWebcamsPreference } from '../../shared/pinned-webcams';
 
 const MAX_IMPORT_SIZE_BYTES = 5 * 1024 * 1024;
@@ -38,7 +39,7 @@ const SETTINGS_KEYS: readonly string[] = [
   'map-pinned',
   'mobile-map-collapsed',
   'positive-threshold',
-  'wm-locale-explicit',
+  EXPLICIT_LOCALE_KEY,
   'wm-map-news-flash',
   'wm-badge-animation',
   'wm-alert-popup-enabled',
@@ -324,6 +325,14 @@ export function importSettings(file: File): Promise<ImportResult> {
         // not send to the window that wrote the value.
         const clock = entries.find(([key]) => key === WORLD_CLOCK_KEY);
         if (clock) window.dispatchEvent(new StorageEvent('storage', { key: clock[0], newValue: clock[1] }));
+        // `?lang=` outranks the stored choice, so a leftover one would undo the
+        // imported language on reload. changeLanguage() drops it the same way.
+        if (importedKeys.includes(EXPLICIT_LOCALE_KEY)) {
+          try {
+            const stripped = stripQueryLanguage(window.location.href);
+            if (stripped !== window.location.href) window.history.replaceState(window.history.state, '', stripped);
+          } catch { /* history unavailable */ }
+        }
         invalidateFrameworkCache();
         const keysImported = entries.length;
 

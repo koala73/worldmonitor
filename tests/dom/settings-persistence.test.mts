@@ -401,6 +401,21 @@ describe('choices the settings backup used to leave out', () => {
     expect(localStorage.getItem('worldmonitor-locale-boost-fr')).toBeNull();
   });
 
+  it('drops a ?lang= that would outrank the imported language on reload', async () => {
+    const original = window.location.href;
+    window.history.replaceState({ overlay: 'settings' }, '', '/dashboard?lang=en&zoom=2.00#orbital=48.86,2.29');
+    try {
+      await importSettings(file({ 'wm-badge-animation': 'true' }));
+      expect(window.location.search, 'a backup without a language').toBe('?lang=en&zoom=2.00');
+      await importSettings(file({ [EXPLICIT_LOCALE_KEY]: 'fr' }));
+      expect(window.location.search).toBe('?zoom=2.00');
+      expect(window.location.hash).toBe('#orbital=48.86,2.29');
+      expect(window.history.state).toEqual({ overlay: 'settings' });
+    } finally {
+      window.history.replaceState(null, '', original);
+    }
+  });
+
   it('keeps credentials, account data and key impostors out of the backup', async () => {
     const left = [
       'wm-mcp-panels', 'wm-custom-widgets', 'wm-pro-key', 'wm-widget-key', 'wm-anon-claim-token', 'wm-followed-countries-v1',
