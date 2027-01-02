@@ -15,6 +15,10 @@ import { normalizePassengerCount } from '../../../_shared/passenger-count';
 import { cachedFetchJsonWithMeta } from '../../../_shared/redis';
 
 const CACHE_TTL = 600;
+const RELAY_DEFAULT_TIMEOUT_MS = 20_000;
+const TREG_FALLBACK_TIMEOUT_MS = 9_000;
+const COMBINED_FALLBACK_BUDGET_MS = 21_000;
+const MIN_FALLBACK_RELAY_TIMEOUT_MS = 5_000;
 
 export async function searchGoogleFlights(
   _ctx: ServerContext,
@@ -64,6 +68,7 @@ export async function searchGoogleFlights(
   const sortBy = ({ PRICE: 'CHEAPEST', DEPARTURE: 'DEPARTURE_TIME', ARRIVAL: 'ARRIVAL_TIME' } as Record<string, string>)[sortValue] ?? sortValue;
   if (!['', 'CHEAPEST', 'DURATION', 'DEPARTURE_TIME', 'ARRIVAL_TIME'].includes(sortBy)) invalid('sort_by', 'Invalid sort order');
 
+  const searchStartedAt = Date.now();
   const tregToken = (process.env.TREG_TOKEN ?? '').trim();
   const relayBaseUrl = getRelayBaseUrl();
   let useTreg = false;
@@ -134,7 +139,9 @@ export async function searchGoogleFlights(
   const tregCacheKey = `aviation:gf:treg:${queryHash}:v1`;
   const relayCacheKey = `aviation:gf:${queryHash}:v2`;
 
+  let fellBackFromTreg = false;
   if (useTreg) {
+    const tregTimeoutMs = relayBaseUrl ? TREG_FALLBACK_TIMEOUT_MS : RELAY_DEFAULT_TIMEOUT_MS;
     try {
       const { data } = await cachedFetchJsonWithMeta<{ flights: unknown[] }>(
         tregCacheKey,
@@ -151,7 +158,7 @@ export async function searchGoogleFlights(
             airlines,
             sortBy,
             passengers,
-          }, tregToken);
+          }, tregToken, tregTimeoutMs);
           return { flights };
         },
         120,
@@ -168,6 +175,7 @@ export async function searchGoogleFlights(
       if (!relayBaseUrl) {
         return { flights: [], degraded: true, error: 'no results' };
       }
+      fellBackFromTreg = true;
     } catch (err) {
       if (!relayBaseUrl) {
         return { flights: [], degraded: true, error: clientSearchError('google-flights', err) };
@@ -176,8 +184,16 @@ export async function searchGoogleFlights(
       // cache namespace so entitled callers do not lose search when Treg is
       // throttled, out of budget, or unavailable.
       clientSearchError('google-flights', err);
+      fellBackFromTreg = true;
     }
   }
+
+  const relayTimeoutMs = fellBackFromTreg
+    ? Math.max(
+        MIN_FALLBACK_RELAY_TIMEOUT_MS,
+        Math.min(RELAY_DEFAULT_TIMEOUT_MS, COMBINED_FALLBACK_BUDGET_MS - (Date.now() - searchStartedAt)),
+      )
+    : RELAY_DEFAULT_TIMEOUT_MS;
 
   try {
     const { data } = await cachedFetchJsonWithMeta<{ flights: unknown[] }>(
@@ -186,7 +202,7 @@ export async function searchGoogleFlights(
       async () => {
         const resp = await fetch(`${relayBaseUrl}/google-flights/search?${params}`, {
           headers: getRelayHeaders(),
-          signal: AbortSignal.timeout(20_000),
+          signal: AbortSignal.timeout(relayTimeoutMs),
         });
         if (!resp.ok) throw new Error(await relayFailureMessage(resp));
         const json = (await resp.json()) as { flights?: unknown[]; cooldown?: boolean; error?: string };

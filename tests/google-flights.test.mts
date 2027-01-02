@@ -557,10 +557,17 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
     process.env.CONVEX_SERVER_SHARED_SECRET = 'convex-test-secret';
     const depDate = futureDate(12);
 
-    const { TRUSTED_USER_ID_HEADER } = await import('../server/_shared/mcp-internal-hmac.ts');
+    const {
+      INTERNAL_MCP_VERIFIED_HEADER,
+      TRUSTED_USER_ID_HEADER,
+      getInternalMcpVerifiedNonce,
+    } = await import('../server/_shared/mcp-internal-hmac.ts');
     const signedUserCtx = {
       request: new Request('https://api.worldmonitor.app/api/aviation/v1/search-google-flights', {
-        headers: { [TRUSTED_USER_ID_HEADER]: 'user_entitlement_outage' },
+        headers: {
+          [INTERNAL_MCP_VERIFIED_HEADER]: getInternalMcpVerifiedNonce(),
+          [TRUSTED_USER_ID_HEADER]: 'user_entitlement_outage',
+        },
       }),
       pathParams: {},
       headers: {},
@@ -595,7 +602,7 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
     });
 
     try {
-      const result = await searchGoogleFlights(signedUserCtx, {
+      const query = {
         origin: 'DXB',
         destination: 'FRA',
         departureDate: depDate,
@@ -606,11 +613,20 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
         airlines: [],
         sortBy: '',
         passengers: 1,
-      });
+      };
+      const result = await searchGoogleFlights(signedUserCtx, query);
       assert.equal(result.degraded, false);
       assert.equal(result.flights[0]?.legs[0]?.airlineCode, 'LH');
+      assert.ok(seenUrls.some(u => u.includes('convex.test')), 'verified identity must trigger entitlement lookup');
       assert.equal(seenUrls.filter(u => u.includes('treg.to')).length, 0);
       assert.equal(seenUrls.filter(u => u.includes('relay.test/google-flights/search')).length, 1);
+
+      // Without a relay configured, the same 503 entitlement outage fails closed.
+      delete process.env.WS_RELAY_URL;
+      await assert.rejects(
+        searchGoogleFlights(signedUserCtx, query),
+        (err: unknown) => err instanceof ApiError && err.statusCode === 503,
+      );
     } finally {
       if (savedConvexUrl === undefined) delete process.env.CONVEX_SITE_URL;
       else process.env.CONVEX_SITE_URL = savedConvexUrl;
@@ -620,6 +636,8 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
   });
 
   it('falls back to the relay under the relay cache key when Treg budget is exhausted', async () => {
+    const { installRedis } = await import('./helpers/fake-upstash-redis.mts');
+    const fakeRedis = installRedis({});
     process.env.WS_RELAY_URL = 'http://relay.test';
     process.env.TREG_TOKEN = 'treg_test_token_123';
     process.env.TREG_FLIGHTS_DAILY_BUDGET = '1';
@@ -628,8 +646,11 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
 
     let tregCalls = 0;
     let relayCalls = 0;
-    mockFetch(async (input) => {
+    mockFetch(async (input, init) => {
       const url = urlOf(input);
+      if (new URL(url).hostname === 'redis.example') {
+        return fakeRedis.fetchImpl(input, init);
+      }
       if (url.includes('treg.to')) {
         tregCalls++;
         return Response.json({
@@ -686,9 +707,79 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
     assert.equal(tregCalls, 1);
     assert.equal(relayCalls, 0);
 
-    // Budget is now spent: entitled search falls back to the relay with 0 extra Treg calls.
-    const second = await searchGoogleFlights(entitledCtx(), {
+    const secondQuery = {
       origin: 'AUH',
+      destination: 'LHR',
+      departureDate: depDate2,
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    };
+
+    // Budget is now spent: entitled search falls back to the relay with 0 extra Treg calls.
+    const second = await searchGoogleFlights(entitledCtx(), secondQuery);
+    assert.equal(second.degraded, false);
+    assert.equal(second.flights[0]?.legs[0]?.airlineCode, 'BA');
+    assert.equal(tregCalls, 1, 'fallback must never exceed the Treg daily budget');
+    assert.equal(relayCalls, 1);
+
+    // Fallback result must be persisted ONLY under the relay cache key, never the Treg key.
+    const tregKeys = [...fakeRedis.redis.keys()].filter(k => /^aviation:gf:treg:[a-f0-9]{64}:v1$/.test(k));
+    const relayKeys = [...fakeRedis.redis.keys()].filter(k => /^aviation:gf:[a-f0-9]{64}:v2$/.test(k));
+    assert.equal(tregKeys.length, 1, 'only the first Treg-served query should occupy a Treg cache key');
+    assert.equal(relayKeys.length, 1, 'fallback query should be cached under the relay cache key');
+
+    // A relay-routed anonymous caller for the same second query reuses that cached relay entry.
+    const reused = await searchGoogleFlights(mockCtx, secondQuery);
+    assert.equal(reused.degraded, false);
+    assert.equal(reused.flights[0]?.legs[0]?.airlineCode, 'BA');
+    assert.equal(relayCalls, 1, 'anonymous relay caller should hit the cached relay entry');
+    assert.equal(tregCalls, 1);
+  });
+
+  it('arms a short cooldown when Treg times out and falls back to the relay', async () => {
+    process.env.WS_RELAY_URL = 'http://relay.test';
+    process.env.TREG_TOKEN = 'treg_test_token_123';
+    const depDate1 = futureDate(15);
+    const depDate2 = futureDate(16);
+
+    let tregCalls = 0;
+    let relayCalls = 0;
+    mockFetch(async (input) => {
+      const url = urlOf(input);
+      if (url.includes('treg.to')) {
+        tregCalls++;
+        const err = new Error('The operation was aborted due to timeout');
+        err.name = 'TimeoutError';
+        throw err;
+      }
+      relayCalls++;
+      return Response.json({ flights: [] });
+    });
+
+    const first = await searchGoogleFlights(entitledCtx(), {
+      origin: 'DXB',
+      destination: 'LHR',
+      departureDate: depDate1,
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    });
+    assert.equal(first.degraded, false);
+    assert.equal(tregCalls, 1);
+    assert.equal(relayCalls, 1);
+
+    // Timeout armed cooldown: next entitled search skips Treg immediately and uses relay.
+    const second = await searchGoogleFlights(entitledCtx(), {
+      origin: 'DXB',
       destination: 'LHR',
       departureDate: depDate2,
       returnDate: '',
@@ -700,9 +791,8 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
       passengers: 1,
     });
     assert.equal(second.degraded, false);
-    assert.equal(second.flights[0]?.legs[0]?.airlineCode, 'BA');
-    assert.equal(tregCalls, 1, 'fallback must never exceed the Treg daily budget');
-    assert.equal(relayCalls, 1);
+    assert.equal(tregCalls, 1, 'timeout cooldown should suppress repeated stalling Treg calls');
+    assert.equal(relayCalls, 2);
   });
 
   it('calls Treg Parallel endpoint for entitled callers without WS_RELAY_URL and normalizes itineraries', async () => {

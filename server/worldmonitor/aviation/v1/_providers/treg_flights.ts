@@ -18,6 +18,7 @@ const TREG_BUDGET_TTL_SECONDS = 48 * 60 * 60;
 const TREG_COOLDOWN_KEY = 'aviation:gf:treg:cooldown:v1';
 const TREG_429_COOLDOWN_SECONDS = 60;
 const TREG_402_COOLDOWN_SECONDS = 300;
+const TREG_TIMEOUT_COOLDOWN_SECONDS = 30;
 export const TREG_MAX_HORIZON_DAYS = 330;
 
 let localCooldownUntilMs = 0;
@@ -292,6 +293,7 @@ export function normalizeTregFlights(results: ParallelFlightItinerary[]): Google
 export async function searchTregFlights(
   params: TregFlightSearchParams,
   token: string,
+  timeoutMs = 20_000,
 ): Promise<GoogleFlightResult[]> {
   if (await isTregCooldownActive()) {
     throw new Error('provider cooldown');
@@ -300,18 +302,26 @@ export async function searchTregFlights(
     throw new Error('provider cooldown');
   }
 
-  const resp = await fetch(TREG_FLIGHTS_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      'User-Agent': CHROME_UA,
-      'X-Treg-Token': token,
-      'X-Treg-Route-Max-Cost': TREG_ROUTE_MAX_COST_USD,
-    },
-    body: JSON.stringify(buildTregFlightSearchBody(params)),
-    signal: AbortSignal.timeout(20_000),
-  });
+  let resp: Response;
+  try {
+    resp = await fetch(TREG_FLIGHTS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': CHROME_UA,
+        'X-Treg-Token': token,
+        'X-Treg-Route-Max-Cost': TREG_ROUTE_MAX_COST_USD,
+      },
+      body: JSON.stringify(buildTregFlightSearchBody(params)),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      await armTregCooldown(504, TREG_TIMEOUT_COOLDOWN_SECONDS);
+    }
+    throw err;
+  }
   if (resp.status === 429) {
     await armTregCooldown(429, TREG_429_COOLDOWN_SECONDS);
     throw new Error('provider cooldown');
