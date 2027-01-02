@@ -5205,10 +5205,9 @@
         },
         "related": {
           "0": "Paneli ya Ujasusi wa Ndege",
-          "1": "Upau wa amri ya usafiri wa anga",
-          "2": "Ishara za usafiri wa anga katika Ujasusi kwa kifupi",
-          "3": "Dharura za ndege",
-          "4": "Mgogoliko wa usambazaji"
+          "1": "Ishara za usafiri wa anga katika Ujasusi kwa kifupi",
+          "2": "Dharura za ndege",
+          "3": "Mgogoliko wa usambazaji"
         }
       },
       "ucdpEvents": {

@@ -38,7 +38,7 @@ describe('flight lookups read from a search query', () => {
 
   it('reads two airports as a route in both tabs, by code or by city', () => {
     for (const mode of ['flights', 'all'] as const) {
-      for (const query of ['London Dubai', 'London to Dubai', 'LHR DXB', 'lhr dxb', 'fly London Dubai', 'flights from London to Dubai', 'fares LHR DXB']) {
+      for (const query of ['London to Dubai', 'LHR DXB', 'lhr dxb', 'fly London Dubai', 'flights from London to Dubai', 'fares LHR DXB']) {
         assert.deepEqual(
           parseFlightLookups(query, mode)[0],
           { kind: 'route', origin: 'LHR', destination: 'DXB' },
@@ -54,10 +54,17 @@ describe('flight lookups read from a search query', () => {
         { kind: 'route', origin: 'JFK', destination: 'HKG' },
       );
       assert.deepEqual(
-        parseFlightLookups('sao paulo tel aviv', mode)[0],
+        parseFlightLookups('sao paulo to tel aviv', mode)[0],
         { kind: 'route', origin: 'GRU', destination: 'TLV' },
       );
     }
+  });
+
+  it('needs a travel word, a date or two codes before All reads two cities as a route', () => {
+    assert.deepEqual(parseFlightLookups('London Dubai', 'flights')[0], { kind: 'route', origin: 'LHR', destination: 'DXB' });
+    assert.deepEqual(parseFlightLookups('London Dubai', 'all'), []);
+    assert.deepEqual(parseFlightLookups('London Dubai 2027-02-15', 'all')[0], { kind: 'route', origin: 'LHR', destination: 'DXB', date: '2027-02-15' });
+    assert.deepEqual(parseFlightLookups('LHR DXB', 'all')[0], { kind: 'route', origin: 'LHR', destination: 'DXB' });
   });
 
   it('reads an airport alone only in the Flights tab', () => {
@@ -68,7 +75,7 @@ describe('flight lookups read from a search query', () => {
     for (const query of ['Dubai', 'DXB', 'dubai airport', 'London', 'singapore']) {
       assert.deepEqual(parseFlightLookups(query, 'all'), [], query);
     }
-    assert.deepEqual(kinds(parseFlightLookups('London Dubai', 'all')), ['route']);
+    assert.deepEqual(kinds(parseFlightLookups('London to Dubai', 'all')), ['route']);
   });
 
   it('accepts any airport code or carrier in the Flights tab only', () => {
@@ -88,6 +95,7 @@ describe('flight lookups read from a search query', () => {
       'oil gas', 'red sea', 'the war', 'gas oil', 'war oil', 'oil', 'gas',
       // Two cities inside a sentence.
       'london bombing dubai response', 'strike on tehran from tel aviv base', 'moscow kyiv talks',
+      'tehran tel aviv', 'moscow kyiv', 'beijing taipei', 'riyadh tehran',
       'dubai london news', 'paris berlin summit', 'brief london', 'london weather',
       // Flight words with nothing to look up.
       'flight', 'flights', 'flight status', 'flight radar', 'flight delays', 'fly',

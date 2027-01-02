@@ -43,6 +43,8 @@ const FILLER_WORDS = new Set([
   '-', '–', '—', '→', '>',
 ]);
 
+const ROUTE_CUE_WORDS = new Set(['to', 'from', 'fly', 'flight', 'flights', 'fare', 'fares', 'book', '→', '>']);
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_AIRPORTS = 4;
 
@@ -136,8 +138,15 @@ export function parseFlightLookups(raw: string, mode: FlightLookupMode): FlightL
   const { airports, unresolved } = extractAirports(words, mode);
   if (unresolved.length > 0 || airports.length === 0 || airports.length > MAX_AIRPORTS) return [];
 
+  // All Intel is a news search first: "tehran tel aviv" is a story, not a trip.
+  // There a route needs a travel word, a date, or two airport codes.
+  const routeCue = mode === 'flights'
+    || date !== undefined
+    || tokens.some((token) => ROUTE_CUE_WORDS.has(token.toLowerCase()))
+    || words.every((word) => /^[A-Za-z]{3}$/.test(word));
+
   const lookups: FlightLookup[] = [];
-  if (airports.length === 2) {
+  if (airports.length === 2 && routeCue) {
     lookups.push({ kind: 'route', origin: airports[0]!, destination: airports[1]!, ...(date ? { date } : {}) });
   }
   if (mode === 'flights') lookups.push({ kind: 'airport', airports });

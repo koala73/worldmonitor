@@ -869,8 +869,13 @@ export class SearchModal {
     this.flightSearchFired = false;
     this.commandResults = matches.commandMatches;
     this.results = matches.entityMatches.map((match) => match.result);
-    // "flight <callsign>" asks for a live position: it keeps the list to itself.
-    this.flightLookups = matches.flightCallsign ? [] : this.readFlightLookups(rawInput);
+    // "flight <callsign>" asks for a live position. An IATA flight number
+    // ("flight EK3") is also a status lookup; an ADS-B callsign ("flight
+    // UAE528") is not, and keeps the live search to itself.
+    const lookups = this.readFlightLookups(rawInput);
+    this.flightLookups = matches.flightCallsign
+      ? lookups.filter((lookup) => lookup.kind === 'status')
+      : lookups;
 
     trackSearchUsed(query.length, this.totalResultCount);
     this.selectedIndex = 0;

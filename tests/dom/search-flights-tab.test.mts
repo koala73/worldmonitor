@@ -108,7 +108,7 @@ describe('flight lookups in Cmd+K', () => {
 
   it('puts a route first in the All tab, ahead of the commands its words match', () => {
     open();
-    type('London Dubai');
+    type('London to Dubai');
     expect(rowTitles()[0]).toBe('Search flights · LHR → DXB');
     // The All tab offers the route only; the airports alone are a Flights-tab answer.
     expect(rowTitles().filter((title) => title.startsWith('Airport status'))).toEqual([]);
@@ -116,7 +116,7 @@ describe('flight lookups in Cmd+K', () => {
 
   it('adds no flight row to an ordinary All-tab search', () => {
     open();
-    for (const query of ['Dubai', 'iran', 'ww3', 'brief china', 'oil gas', 'london bombing dubai response']) {
+    for (const query of ['Dubai', 'iran', 'ww3', 'brief china', 'oil gas', 'london bombing dubai response', 'tehran tel aviv']) {
       type(query);
       expect(rowTitles().filter((title) => /^(Flight status|Search flights|Airport status)/.test(title)), query).toEqual([]);
     }
@@ -145,14 +145,23 @@ describe('flight lookups in Cmd+K', () => {
       const search = open();
       search.setOnFlightSearch(onFlightSearch);
       if (scope !== 'all') clickScope(scope);
-      type('flight EK3');
+      type('flight UAE528');
       expect(rowTitles().filter((title) => title.startsWith('Flight status')), scope).toEqual([]);
       press('Enter');
-      expect(onFlightSearch, scope).toHaveBeenCalledWith('EK3');
+      expect(onFlightSearch, scope).toHaveBeenCalledWith('UAE528');
       expect(mountFlightAnswer).not.toHaveBeenCalled();
       search.close();
       document.body.replaceChildren();
     }
+  });
+
+  it('reads "flight EK3" as a status lookup even where the live search is offered', () => {
+    const onFlightSearch = vi.fn();
+    const search = open();
+    search.setOnFlightSearch(onFlightSearch);
+    type('flight EK3');
+    expect(rowTitles()[0]).toBe('Flight status · EK3');
+    expect(rowTitles().filter((title) => title.startsWith('Search flights') || title.startsWith('Airport status'))).toEqual([]);
   });
 
   it('still reads "flight EK3" as a status lookup when the live search is not offered', () => {
@@ -188,7 +197,7 @@ describe('flight lookups in Cmd+K', () => {
     const search = open();
     const onSelect = vi.fn();
     search.setOnSelect(onSelect);
-    type('London Dubai');
+    type('London to Dubai');
     press('Enter');
 
     await vi.waitFor(() => expect(mountFlightAnswer).toHaveBeenCalledTimes(1));
@@ -255,7 +264,7 @@ describe('flight lookups in Cmd+K', () => {
     expect(rowTitles()[0]).toBe('Flight status · EY63');
     // WebMcpSearchController ranks with search(): a lookup that spends a
     // metered request must not be in what it can issue or reopen.
-    for (const query of ['EY63', 'London Dubai', 'flight EK3']) {
+    for (const query of ['EY63', 'London to Dubai', 'flight EK3']) {
       const issued = search.search(query, 'all').orderedMatches
         .map((match) => (match.kind === 'command' ? match.title : match.result.title));
       expect(issued.filter((title) => /^(Flight status|Search flights|Airport status)/.test(title)), query).toEqual([]);
