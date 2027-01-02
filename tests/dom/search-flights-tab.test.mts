@@ -139,6 +139,41 @@ describe('flight lookups in Cmd+K', () => {
     expect(rowTitles()).toEqual(['UAE528']);
   });
 
+  it('keeps the "flight" prefix for the live position search, in All and in Flights', () => {
+    for (const scope of ['all', 'flights']) {
+      const onFlightSearch = vi.fn();
+      const search = open();
+      search.setOnFlightSearch(onFlightSearch);
+      if (scope !== 'all') clickScope(scope);
+      type('flight EK3');
+      expect(rowTitles().filter((title) => title.startsWith('Flight status')), scope).toEqual([]);
+      press('Enter');
+      expect(onFlightSearch, scope).toHaveBeenCalledWith('EK3');
+      expect(mountFlightAnswer).not.toHaveBeenCalled();
+      search.close();
+      document.body.replaceChildren();
+    }
+  });
+
+  it('still reads "flight EK3" as a status lookup when the live search is not offered', () => {
+    open();
+    type('flight EK3');
+    expect(rowTitles()[0]).toBe('Flight status · EK3');
+  });
+
+  it('asks no source for headlines about a Flights-tab query, and asks once the tab is left', () => {
+    const onQueryChange = vi.fn();
+    const search = open();
+    search.setOnQueryChange(onQueryChange);
+    clickScope('flights');
+    type('EY63');
+    expect(onQueryChange.mock.calls.map(([query]) => query).filter(Boolean)).toEqual([]);
+    expect(onQueryChange).toHaveBeenLastCalledWith('');
+
+    clickScope('all');
+    expect(onQueryChange).toHaveBeenLastCalledWith('ey63');
+  });
+
   it('teaches the Flights tab by example: three chips that each run a lookup', () => {
     open();
     clickScope('flights');

@@ -5,7 +5,8 @@
  */
 import { fetchAirportOpsSummary, fetchFlightPrices, fetchFlightStatus, fetchGoogleFlights } from '@/services/aviation';
 import type { FlightLookup } from '@/services/aviation/flight-intent';
-import { getAuthState } from '@/services/auth-state';
+import { getAuthState, subscribeAuthState } from '@/services/auth-state';
+import { onEntitlementChange } from '@/services/entitlements';
 import { getLocale } from '@/services/i18n';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -179,11 +180,27 @@ function render(lookup: FlightLookup): Promise<string> {
 
 export function mountFlightAnswer(container: HTMLElement, lookup: FlightLookup): FlightAnswerHandle {
   let generation = 0;
+  // The lookup the upgrade prompt is standing in for, while it is on screen.
+  let gated: FlightLookup | null = null;
+  let stopWatchingPlan: (() => void) | null = null;
+
+  // The plan can still be loading when a row is selected, and can change
+  // while the prompt is up (sign-in, checkout): run the lookup once it allows.
+  const onPlanChange = (): void => {
+    if (gated && hasPremiumAccess(getAuthState())) run(gated);
+  };
 
   const run = (current: FlightLookup): void => {
     const mine = ++generation;
+    gated = null;
     if (current.kind === 'status' && !hasPremiumAccess(getAuthState())) {
       renderUpgrade(container, current.flightNumber);
+      gated = current;
+      if (!stopWatchingPlan) {
+        const stopAuth = subscribeAuthState(onPlanChange);
+        const stopEntitlement = onEntitlementChange(onPlanChange);
+        stopWatchingPlan = () => { stopAuth(); stopEntitlement(); };
+      }
       return;
     }
     setTrustedHtml(container, trustedHtml('<div class="flight-answer-loading" role="status">Loading…</div>', 'static flight answer loading state'));
@@ -208,6 +225,9 @@ export function mountFlightAnswer(container: HTMLElement, lookup: FlightLookup):
     cancel: () => {
       generation += 1;
       container.removeEventListener('click', onClick);
+      gated = null;
+      stopWatchingPlan?.();
+      stopWatchingPlan = null;
     },
   };
 }

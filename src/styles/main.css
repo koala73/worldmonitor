@@ -14748,8 +14748,9 @@ button.popup-link {
 .search-flight-answer { max-height: min(480px, 52vh); overflow-y: auto; color: var(--text); }
 .search-results[hidden],
 .search-flight-answer[hidden] { display: none; }
-/* The Flights tab lists no headlines, so their coverage notice says nothing there. */
-.search-overlay[data-search-scope="flights"] [data-search-coverage] { display: none; }
+/* In an answer Esc goes back and the arrows do nothing: the Back button says so. */
+.search-flight-answer:not([hidden]) ~ .search-footer { display: none; }
+.search-flight-answer-back kbd { margin-left: 6px; padding: 2px 4px; color: var(--text-dim); border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); }
 .search-flight-answer-header {
   display: flex;
   align-items: center;
@@ -14937,6 +14938,7 @@ button.popup-link {
   .search-overlay.search-mobile .search-flight-answer-header,
   .search-overlay.search-mobile .search-flight-answer-body { padding-right: 14px; padding-left: 14px; }
   .search-overlay.search-mobile .search-flight-answer-back { min-height: 32px; }
+  .search-overlay.search-mobile .search-flight-answer-back kbd { display: none; }
   /* A flight row's second line says what the lookup returns, so it stays on a phone. */
   .search-overlay.search-mobile .search-result-flight-lookup .search-result-subtitle { display: block; }
   .search-overlay.search-mobile .search-result-item { min-height: 50px; padding: 11px 14px; }

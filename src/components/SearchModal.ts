@@ -860,14 +860,17 @@ export class SearchModal {
       return;
     }
 
-    this.onQueryChange?.(rawInput);
+    // The listener fetches headlines for the query. The Flights tab lists none,
+    // so there it hears the query as cleared: no request, no "Loading...".
+    this.onQueryChange?.(this.activeScope === 'flights' ? '' : rawInput);
 
     const matches = this.search(rawInput, this.activeScope);
     this.currentFlightCallsign = matches.flightCallsign;
     this.flightSearchFired = false;
     this.commandResults = matches.commandMatches;
     this.results = matches.entityMatches.map((match) => match.result);
-    this.flightLookups = this.readFlightLookups(rawInput);
+    // "flight <callsign>" asks for a live position: it keeps the list to itself.
+    this.flightLookups = matches.flightCallsign ? [] : this.readFlightLookups(rawInput);
 
     trackSearchUsed(query.length, this.totalResultCount);
     this.selectedIndex = 0;
@@ -1678,7 +1681,7 @@ export class SearchModal {
     const title = flightLookupTitle(lookup);
     setTrustedHtml(host, trustedHtml(`
       <div class="search-flight-answer-header">
-        <button type="button" class="search-flight-answer-back" data-flight-answer-back>\u2190 Back</button>
+        <button type="button" class="search-flight-answer-back" data-flight-answer-back>\u2190 Back <kbd aria-hidden="true">esc</kbd></button>
         <span class="search-flight-answer-title">${escapeHtml(title)}</span>
       </div>
       <div class="search-flight-answer-body"></div>

@@ -14,6 +14,8 @@ const json = (route, body) => route.fulfill({ status: 200, contentType: 'applica
 
 export default async function ({ page, base, shot, log }) {
   const calls = [];
+  const headlineRequests = [];
+  page.on('request', (req) => { if (req.url().includes('/api/news/v1/search-headlines')) headlineRequests.push(new URL(req.url()).search); });
   // Clearly fake fixtures: carrier "TEST", flight "TEST 0001".
   await page.route('**/api/aviation/v1/search-google-flights**', (route) => {
     calls.push('search-google-flights');
@@ -73,15 +75,17 @@ export default async function ({ page, base, shot, log }) {
   const top = (await firstRow.textContent())?.replace(/\s+/g, ' ').trim();
   log('top row:', top);
   if (!top?.includes('Search flights') || !top.includes('LHR → DXB')) throw new Error(`unexpected top row: ${top}`);
-  const notice = page.locator('.search-overlay [data-search-coverage]');
-  log('coverage notice in Flights tab: present =', await notice.count(), 'visible =', (await notice.count()) ? await notice.first().isVisible() : false);
-  if ((await notice.count()) && await notice.first().isVisible()) throw new Error('headline coverage notice visible in Flights tab');
+  await page.waitForTimeout(1200); // past the headline-history debounce
+  log('headline-history requests for a Flights-tab query:', headlineRequests.length);
+  if (headlineRequests.length) throw new Error(`Flights tab asked for headlines: ${headlineRequests.join(', ')}`);
   await snap('flights-tab-route-query');
 
   // 2. Fares in the palette.
   await page.keyboard.press('Enter');
   await page.locator('.search-flight-answer .flight-answer-fare').first().waitFor({ state: 'visible', timeout: 15_000 });
   log('fare rows:', await page.locator('.search-flight-answer .flight-answer-fare').count());
+  if (await page.locator('.search-overlay .search-footer').isVisible()) throw new Error('list key hints shown over an answer');
+  log('back button:', (await page.locator('[data-flight-answer-back]').textContent())?.trim());
   await snap('fares-in-palette');
   await page.keyboard.press('Escape');
   await page.locator('.search-result-flight-lookup').first().waitFor({ state: 'visible', timeout: 5_000 });

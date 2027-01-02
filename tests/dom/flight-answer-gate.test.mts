@@ -18,7 +18,15 @@ vi.mock('@/services/aviation', () => ({
   fetchFlightPrices: (...args: unknown[]) => fetchFlightPrices(...args),
   fetchAirportOpsSummary: (...args: unknown[]) => fetchAirportOpsSummary(...args),
 }));
-vi.mock('@/services/auth-state', () => ({ getAuthState: () => ({ user: null, isPending: false }) }));
+const authListeners = new Set<() => void>();
+const entitlementListeners = new Set<() => void>();
+vi.mock('@/services/auth-state', () => ({
+  getAuthState: () => ({ user: null, isPending: false }),
+  subscribeAuthState: (cb: () => void) => { authListeners.add(cb); cb(); return () => authListeners.delete(cb); },
+}));
+vi.mock('@/services/entitlements', () => ({
+  onEntitlementChange: (cb: () => void) => { entitlementListeners.add(cb); return () => entitlementListeners.delete(cb); },
+}));
 vi.mock('@/services/panel-gating', () => ({ hasPremiumAccess: () => premium.value }));
 vi.mock('@/services/upgrade-flow', () => ({ openUpgradePlans: () => openUpgradePlans() }));
 
@@ -35,6 +43,8 @@ let container: HTMLElement;
 
 beforeEach(() => {
   premium.value = false;
+  authListeners.clear();
+  entitlementListeners.clear();
   for (const mock of [fetchFlightStatus, fetchGoogleFlights, fetchFlightPrices, fetchAirportOpsSummary, openUpgradePlans]) mock.mockReset();
   document.body.replaceChildren();
   container = document.createElement('div');
@@ -50,6 +60,35 @@ describe('flight answers in the search palette', () => {
     expect(cta.textContent).toBe('Upgrade to Pro');
     cta.click();
     await vi.waitFor(() => expect(openUpgradePlans).toHaveBeenCalledTimes(1));
+    expect(fetchFlightStatus).not.toHaveBeenCalled();
+  });
+
+  it('replaces the prompt with the lookup once a plan that was still loading turns out to be Pro', async () => {
+    fetchFlightStatus.mockResolvedValue([]);
+    mountFlightAnswer(container, { kind: 'status', flightNumber: 'EY63' });
+    expect(container.querySelector('[data-flight-answer-gate]')).not.toBeNull();
+
+    // A change that grants nothing leaves the prompt alone and sends nothing.
+    for (const listener of [...authListeners, ...entitlementListeners]) listener();
+    expect(fetchFlightStatus).not.toHaveBeenCalled();
+
+    premium.value = true;
+    for (const listener of entitlementListeners) listener();
+    await vi.waitFor(() => expect(container.textContent).toContain('No results for EY63.'));
+    expect(container.querySelector('[data-flight-answer-gate]')).toBeNull();
+    expect(fetchFlightStatus).toHaveBeenCalledTimes(1);
+
+    // The answer is on screen: a later plan change does not look it up again.
+    for (const listener of [...authListeners, ...entitlementListeners]) listener();
+    expect(fetchFlightStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening for the plan once the palette leaves the answer', () => {
+    const handle = mountFlightAnswer(container, { kind: 'status', flightNumber: 'EY63' });
+    expect(authListeners.size + entitlementListeners.size).toBe(2);
+    handle.cancel();
+    expect(authListeners.size + entitlementListeners.size).toBe(0);
+    premium.value = true;
     expect(fetchFlightStatus).not.toHaveBeenCalled();
   });
 
