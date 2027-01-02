@@ -38,8 +38,16 @@ export function getExplorerConfig(search = typeof window !== 'undefined' ? windo
           ? window.location.origin
           : WM_BASE_URL;
         const resolved = new URL(raw, origin);
-        if (resolved.origin === origin && !resolved.username && !resolved.password) {
-          return { enabled: true, baseUrl: `${resolved.pathname}${resolved.search}` };
+        const normalized = `${resolved.pathname}${resolved.search}`;
+        if (
+          resolved.origin === origin
+          && !resolved.username
+          && !resolved.password
+          && resolved.pathname.startsWith('/')
+          && !resolved.pathname.startsWith('//')
+          && new URL(normalized, origin).origin === origin
+        ) {
+          return { enabled: true, baseUrl: normalized };
         }
       } catch {
         // Ignore malformed overrides and fall through to env configuration
