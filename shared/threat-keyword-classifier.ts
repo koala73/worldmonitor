@@ -474,12 +474,18 @@ const ISO_DATE_RE = /\b((?:19|20)\d{2})-\d{1,2}-\d{1,2}\b/;
 
 // Determiner + gerund ("the shelling of Kyiv remembered...", "anniversary of
 // the killing...") is a noun phrase rather than a finite verb; live resumption
-// ("Russia resumes the/its shelling of Kyiv on invasion anniversary") is
-// recognized explicitly by LIVE_RESUMPTION_RE before gerund nouns are stripped.
-const GERUND_NOUN_RE =
-  /\b(?:the|an?|this|that|these|those|his|her|its|their)\s+(?:killing|wounding|injuring|firing|launching|hitting|seizing|closing|shelling|bombarding|pounding|destroying|storming|invading)\b/gi;
-const LIVE_RESUMPTION_RE =
-  /\b(?:resumes?|renews?|restarts?|begins?|starts?|continues?|intensif(?:y|ies)|escalates?|widens?|expands?|steps?\s+up)\s+(?:(?:the|its|their|his|her)\s+)?(?:shelling|bombing|bombardment|pounding|killing|firing|strikes?|attacks?|airstrikes?|offensive)\b/i;
+// ("Russia resumes the/its/this shelling of Kyiv on invasion anniversary") is
+// recognized explicitly by LIVE_RESUMPTION_RE using the same determiner list
+// before gerund nouns are stripped.
+const GERUND_DETERMINERS = 'the|an?|this|that|these|those|his|her|its|their';
+const GERUND_NOUN_RE = new RegExp(
+  `\\b(?:${GERUND_DETERMINERS})\\s+(?:killing|wounding|injuring|firing|launching|hitting|seizing|closing|shelling|bombarding|pounding|destroying|storming|invading)\\b`,
+  'gi',
+);
+const LIVE_RESUMPTION_RE = new RegExp(
+  `\\b(?:resumes?|renews?|restarts?|begins?|starts?|continues?|intensif(?:y|ies)|escalates?|widens?|expands?|steps?\\s+up)\\s+(?:(?:${GERUND_DETERMINERS})\\s+)?(?:shelling|bombing|bombardment|pounding|killing|firing|strikes?|attacks?|airstrikes?|offensive)\\b`,
+  'i',
+);
 // Present-tense / active-participle breaking verbs only (mirrors
 // shared/non-event-alert.js LIVE_EVENT_CONTEXT_RE, omitting nouns like "coup"
 // or "attacks" that appear in pure retrospectives such as "Remembering 9/11

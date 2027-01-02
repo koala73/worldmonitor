@@ -444,6 +444,11 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       assert.equal(resumedItsShelling.category, 'conflict');
       assert.equal(resumedItsShelling.source, 'keyword');
 
+      const continuesThisShelling = classifyByKeyword('Russia continues this shelling of Kyiv on invasion anniversary');
+      assert.equal(continuesThisShelling.level, 'critical');
+      assert.equal(continuesThisShelling.category, 'conflict');
+      assert.equal(continuesThisShelling.source, 'keyword');
+
       const gaza = classifyByKeyword('Israel strikes Gaza, 3 years after truce');
       assert.equal(gaza.level, 'high');
       assert.equal(gaza.category, 'conflict');
