@@ -71,6 +71,7 @@ const HIGH_KEYWORDS: KeywordMap = {
   'tsunami': 'disaster',
   'hurricane': 'disaster',
   'typhoon': 'disaster',
+  'explosions': 'conflict',
 };
 
 const MEDIUM_KEYWORDS: KeywordMap = {
