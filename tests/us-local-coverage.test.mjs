@@ -61,6 +61,24 @@ test('local feeds recognize Census aliases and reject conflicting or internation
     assert.equal(site.adminCodes.admin1, state);
   }
   assert.equal(usLocality('Seattle shooting suspect arrested in Portland', 'kgw.com'), undefined);
+  // A municipal agency naming a distant same-state city must not pin a homonymous neighborhood to another town (e.g. Louisville's Germantown vs Germantown, KY 162 km away).
+  assert.equal(usLocality('Louisville Fire crews respond to house fire in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville Metro police investigate shooting in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville firefighters battle blaze in Germantown', 'whas11.com'), undefined);
+  assert.equal(usLocality('Louisville Metropolitan Police investigate shooting in Germantown', 'whas11.com'), undefined);
+  assert.equal(usLocality('Louisville police officers respond to shooting in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville firefighters request mutual aid during house fire in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville firefighters receive mutual aid during house fire in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville Fire crews respond to house fire in St. Matthews', 'wlky.com')?.label, 'St. Matthews');
+  assert.equal(usLocality('Louisville firefighters provide mutual aid during house fire in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville police officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville police officers survive shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville Police Department officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville Police Dept. officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Storm Lake police investigate robbery in Storm Lake', 'kcci.com')?.label, 'Storm Lake');
+  assert.equal(usLocality('North Bend police investigate shooting in North Bend', 'kgw.com')?.label, 'North Bend');
+  assert.equal(usLocality('West Chicago police investigate shooting in West Chicago', 'nbcchicago.com')?.label, 'West Chicago');
+  assert.equal(usLocality('Santa Anna police investigate shooting in Coleman', 'kxxv.com')?.label, 'Coleman');
   for (const [name, source, state] of [['Mexico', 'kmbc.com', 'MO'], ['Brazil', 'wndu.com', 'IN']]) {
     assert.equal(usLocality('Flooding in ' + name, source), undefined);
     assert.equal(usLocality('Flooding in ' + name + ', ' + state, source)?.label, name);
@@ -988,4 +1006,135 @@ test('compressed gz64 incident store and reconcile state round-trip through prod
   const corrupt = await new RedisIncidentDataSource().loadSnapshot(now + 2000);
   assert.equal(corrupt.storeUnavailable, true);
   assert.deepEqual(corrupt.records, []);
+});
+
+test('US local editorial pubDate refreshes preserve firstPublishedAt for corroboration without carrying across city edits or >36h', async t => {
+  const env = process.env;
+  process.env = {
+    ...env,
+    US_INCIDENT_PILOT: '1', US_INCIDENT_CBS_RIGHTS: '0', US_INCIDENT_NWS: '0',
+    US_INCIDENT_LOCAL_RIGHTS: 'www.12news.com,www.abc15.com,www.kgw.com',
+    UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture',
+  };
+  t.after(() => { process.env = env; });
+
+  const now = Date.now();
+  const t0 = now - 13 * 3_600_000; // Initial publication 13h ago
+  const tRefresh = now - 1 * 3_600_000; // Editorial pubDate refresh 12h later (outside 6h US match window)
+  const tOther = t0 + 30 * 60_000; // Second outlet published 30m after initial story
+
+  // Persistent in-memory Redis hash backing the two seeder runs.
+  const hashes = new Map();
+  const setHash = (key, field, value) => {
+    if (!hashes.has(key)) hashes.set(key, new Map());
+    hashes.get(key).set(field, value);
+  };
+  const getHashPairs = (key) => {
+    const m = hashes.get(key);
+    if (!m) return [];
+    const out = [];
+    for (const [k, v] of m.entries()) out.push(k, v);
+    return out;
+  };
+
+  let twelveNewsTitle = 'Fatal shooting at Arrowhead Mall in Glendale';
+  let twelveNewsPub = t0;
+  let kgwTitle = 'Fatal shooting in Portland';
+  let kgwPub = t0;
+  let oldTitle = 'Shooting at Westgate in Glendale';
+  let oldPub = now - 40 * 3_600_000;
+
+  const rssItem = (host, path, title, pubMs) =>
+    `<rss><channel><item><title>${title}</title><link>https://${host}/${path}</link><pubDate>${new Date(pubMs).toUTCString()}</pubDate></item></channel></rss>`;
+
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const host = new URL(url).hostname;
+    if (host === 'redis.invalid') {
+      const cmds = JSON.parse(init.body);
+      return Response.json(cmds.map(cmd => {
+        if (cmd[0] === 'HGETALL') return { result: getHashPairs(cmd[1]) };
+        if (cmd[0] === 'HSCAN') return { result: ['0', getHashPairs(cmd[1])] };
+        if (cmd[0] === 'HDEL') {
+          const m = hashes.get(cmd[1]);
+          if (m) for (const f of cmd.slice(2)) m.delete(f);
+          return { result: 1 };
+        }
+        if (cmd[0] === 'EVAL' && cmd.length === 5) return { result: getHashPairs(cmd[3]) };
+        if (cmd[0] === 'EVAL' && cmd.length >= 7) {
+          for (let i = 5; i < cmd.length; i += 3) setHash(cmd[3], cmd[i - 1], cmd[i]);
+          return { result: 1 };
+        }
+        if (cmd[0] === 'EVAL') return { result: 1 };
+        return { result: cmd[0] === 'GET' ? null : cmd[0] === 'SET' ? 'OK' : [] };
+      }));
+    }
+    if (host === 'www.12news.com') {
+      return new Response(`<rss><channel><item><title>${twelveNewsTitle}</title><link>https://${host}/glendale-story</link><pubDate>${new Date(twelveNewsPub).toUTCString()}</pubDate></item><item><title>${oldTitle}</title><link>https://${host}/glendale-old</link><pubDate>${new Date(oldPub).toUTCString()}</pubDate></item></channel></rss>`);
+    }
+    if (host === 'www.abc15.com') return new Response(rssItem(host, 'glendale-abc15', '1 dead after shooting at Arrowhead Mall in Glendale', tOther));
+    if (host === 'www.kgw.com') return new Response(rssItem(host, 'city-change', kgwTitle, kgwPub));
+    if (host === 'earthquake.usgs.gov') return Response.json({ type: 'FeatureCollection', features: [] });
+    return new Response('<rss><channel/></rss>');
+  });
+
+  // Run 1: initial ingestion.
+  await seedEuPublicSafetyReports();
+
+  // Run 2: 12news updates headline + pubDate 12h later (same city Glendale); kgw changes city Portland -> Eugene;
+  // glendale-old updates >36h after initial pubDate so firstPublishedAt must not carry over.
+  twelveNewsTitle = 'Police update fatal shooting at Arrowhead Mall in Glendale';
+  twelveNewsPub = tRefresh;
+  kgwTitle = 'Fatal shooting in Eugene';
+  kgwPub = tRefresh;
+  oldTitle = 'Suspect arrested after shooting at Westgate in Glendale';
+  oldPub = tRefresh;
+  await seedEuPublicSafetyReports();
+
+  // Inspect stored records across day buckets.
+  const allRows = [];
+  for (const m of hashes.values()) {
+    for (const v of m.values()) allRows.push(JSON.parse(v));
+  }
+  const twelveRev2 = allRows
+    .filter(r => r.canonicalUrl === 'https://www.12news.com/glendale-story')
+    .sort((a, b) => b.revision - a.revision)[0];
+  assert.equal(twelveRev2.revision, 2);
+  assert.equal(twelveRev2.sourcePublishedAt, Math.floor(tRefresh / 1000) * 1000);
+  assert.equal(twelveRev2.firstPublishedAt, Math.floor(t0 / 1000) * 1000);
+
+  const oldRev2 = allRows
+    .filter(r => r.canonicalUrl === 'https://www.12news.com/glendale-old')
+    .sort((a, b) => b.revision - a.revision)[0];
+  assert.equal(oldRev2.revision, 2);
+  assert.equal(oldRev2.firstPublishedAt, undefined, '>36h pubDate shift must not carry prior firstPublishedAt');
+
+  const kgwRev2 = allRows.filter(r => r.sourceId === 'kgw.com').sort((a, b) => b.revision - a.revision)[0];
+  assert.equal(kgwRev2.revision, 2);
+  assert.equal(kgwRev2.firstPublishedAt, undefined, 'city-correction revision must not carry prior firstPublishedAt');
+
+  // Producer feeds firstPublishedAt into IncidentTracker so the 12h-refreshed 12news story still
+  // corroborates with abc15 into a single Arrowhead Mall incident instead of splitting.
+  const read = async (cmd, key) => {
+    if (key.endsWith(':last-run')) {
+      return JSON.stringify({
+        finishedAt: now,
+        sources: [
+          { sourceId: '12news.com', status: 'ok' },
+          { sourceId: 'abc15.com', status: 'ok' },
+          { sourceId: 'kgw.com', status: 'ok' },
+        ],
+      });
+    }
+    if (cmd === 'SMEMBERS') return [];
+    if (cmd === 'HSCAN') return ['0', getHashPairs(key)];
+    return null;
+  };
+
+  const produced = await produceIncidents(read, now);
+  const arrowhead = produced.store.incidents.filter(i =>
+    i.location.label === 'Glendale' && i.sources.some(s => s.originalUrl === 'https://www.12news.com/glendale-story'),
+  );
+  assert.equal(arrowhead.length, 1, 'refreshed 12news report should stay corroborated with abc15 in Glendale');
+  assert.equal(arrowhead[0].sources.length, 2);
+  assert.equal(arrowhead[0].confidence, 'corroborated');
 });

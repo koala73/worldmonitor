@@ -9,6 +9,7 @@ import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const { reachesRealtimeRules } = require('../scripts/lib/news-story-key.cjs');
+const { prioritizeCrossWordingCandidates } = require('../scripts/lib/classify-digest-request.cjs');
 const relay = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
 const start = relay.indexOf('const CROSS_WORDING_MAX_CHECKS');
 const end = relay.indexOf('\nasync function seedClassifyForVariant(', start);
@@ -32,7 +33,7 @@ function harness({ module: loaded = true } = {}) {
     RELAY_GATES_READY: true, RELAY_TIER4_SOURCES: new Set(), RELAY_RECENCY_MS: 15 * 60_000,
     // 73 for a lone copy and 3 more per publisher, as tier 4 scores.
     relayComputeImportanceScore: (_level, _source, count) => 70 + 3 * count,
-    reachesRealtimeRules, console: { log: (line) => lines.push(line) }, Date, Map, Math, JSON,
+    reachesRealtimeRules, prioritizeCrossWordingCandidates, console: { log: (line) => lines.push(line) }, Date, Map, Math, JSON,
   };
   vm.createContext(context);
   vm.runInContext(relay.slice(start, end), context);
@@ -92,15 +93,37 @@ describe('relay cross-wording corroboration (#10977)', () => {
 
   it('checks at most the cycle cap, logs the rest, and checks again after a refill', async () => {
     const h = harness();
-    const batch = (prefix) => Array.from({ length: 6 }, (_, i) => ({ title: `${prefix} ${i}`, level: 'critical' }));
-    assert.equal((await h.run(batch('first'))).size, 6);
-    const second = await h.run(batch('second'));
+    const cap = relayConstant('CROSS_WORDING_MAX_CHECKS');
+    assert.equal(cap, 20);
+    const firstLen = cap - 2;
+    const now = Date.now();
+    const batch = (prefix, len = 6) => Array.from({ length: len }, (_, i) => ({
+      title: `${prefix} ${i}`,
+      level: 'critical',
+      meta: { publishedAt: now },
+    }));
+    assert.equal((await h.run(batch('first', firstLen))).size, firstLen);
+    const second = await h.run(batch('second', 6));
     assert.deepEqual([...second.keys()], ['second 0', 'second 1']);
     assert.match(h.lines.join('\n'), /\[news-corroboration\] \{"unchecked":4,"reason":"budget"\}/);
-    assert.equal((await h.run(batch('third'))).size, 0);
-    assert.equal(h.checked.length, 8);
+    assert.equal((await h.run(batch('third', 6))).size, 0);
+    assert.equal(h.checked.length, cap);
     h.refill();
-    assert.equal((await h.run(batch('fourth'))).size, 6);
+    assert.equal((await h.run(batch('fourth', 6))).size, 6);
+  });
+
+  it('prioritizes higher-scoring candidates when the cycle budget is tight', async () => {
+    const h = harness();
+    const cap = relayConstant('CROSS_WORDING_MAX_CHECKS');
+    const now = Date.now();
+    // Spend all but 2 checks first.
+    await h.run(Array.from({ length: cap - 2 }, (_, i) => ({ title: `warm ${i}`, level: 'critical', meta: { publishedAt: now } })));
+    const found = await h.run([
+      { title: 'lower score', level: 'critical', meta: { corroborationCount: 1, publishedAt: now } },
+      { title: 'higher score old', level: 'critical', meta: { corroborationCount: 4, publishedAt: now - 60_000 } },
+      { title: 'higher score new', level: 'critical', meta: { corroborationCount: 4, publishedAt: now } },
+    ]);
+    assert.deepEqual([...found.keys()], ['higher score new', 'higher score old']);
   });
 
   it('collects every check outcome until the cycle writes them (#11426)', async () => {

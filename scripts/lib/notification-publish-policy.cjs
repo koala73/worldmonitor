@@ -241,6 +241,24 @@ function primaryNewsCountryCode(countryCodes) {
   return unique.length === 1 ? unique[0] : undefined;
 }
 
+const MULTI_EVENT_ROUNDUP_RE = /(?:;|\band\s+other\s+[\w\s-]{0,30}\bnews\b|\blive(?:\s+updates?)?\s*:|\b(?:crisis|war|conflict)\s+live\b)/i;
+
+/**
+ * Primary country for local news tiering. Single-country headlines always keep
+ * that country; multi-country cross-border headlines (e.g. "US and Israel
+ * launch strikes on Iran") fall back to the single affected target country so
+ * country-scoped rules following the target can receive 78-84 critical alerts
+ * without widening global (>=85) delivery. Multi-event roundups and dual-target
+ * headlines stay unattributed (global bar).
+ */
+function resolvePrimaryNewsCountryCode(title, namedCountries, affectedCountries) {
+  const singleNamed = primaryNewsCountryCode(namedCountries);
+  if (singleNamed) return singleNamed;
+  if (!Array.isArray(namedCountries) || namedCountries.length < 2) return undefined;
+  if (typeof title === 'string' && MULTI_EVENT_ROUNDUP_RE.test(title)) return undefined;
+  return primaryNewsCountryCode(affectedCountries);
+}
+
 module.exports = {
   MARKET_MOVE_DEDUP_TTL_SECONDS,
   CRYPTO_MOVE_DEDUP_TTL_SECONDS,
@@ -257,4 +275,5 @@ module.exports = {
   weatherAlertDedupTtlSeconds,
   weatherAlertCoalesceKey,
   primaryNewsCountryCode,
+  resolvePrimaryNewsCountryCode,
 };

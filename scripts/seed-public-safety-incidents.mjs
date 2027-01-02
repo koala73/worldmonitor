@@ -183,6 +183,9 @@ function eligibleReports(latest, sources, revoked, now) {
       authority,
       title: row.title, summary, url: row.canonicalUrl,
       publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
+      ...(Number.isFinite(row.firstPublishedAt) && row.firstPublishedAt < row.sourcePublishedAt
+        && row.sourcePublishedAt - row.firstPublishedAt <= 36 * 3_600_000
+        ? { firstPublishedAt: row.firstPublishedAt } : {}),
       expiresAt: row.sourceId === USGS ? row.sourcePublishedAt + DAY : expiresAt,
       ...(row.sourceId === USGS ? {
         occurredAt: row.sourcePublishedAt,
@@ -284,18 +287,65 @@ function locateReport(report) {
       if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
     }
   }
+  const sanitizedSummary = redactPersonalAddress(summary).sanitized;
+  const hasExplicitSummarySite = commune => !mentionsCommune(summary, commune.label)
+    && citedSites(sanitizedSummary).some(s =>
+      geolocateReport({ ...report, title: '', summary: s }).precision !== 'unknown' || frenchLocality(s, evidence));
+  // A leading commune desk heading ("Ostheim. Accident sur la RD83 entre Strasbourg et Colmar")
+  // identifies the incident site when route context names real corridor endpoints distinct from
+  // the heading commune and the summary does not explicitly cite another incident site.
+  const headingRoute = title.match(/^([^.:!?]{2,60})[.:]\s+([^.!?\n]*?)\bentre\s+([^.;!?\n]{2,120})/u);
+  if (headingRoute
+    && /\b(?:route|autoroute|ligne|voie|trafic|circulation|trains?|tgv|ter|rer|axe|tunnel|pont|rocade|périphérique|(?:rd|rn|[adn])\d+)\b/iu.test(headingRoute[2])) {
+    const endpointMatch = headingRoute[3].match(/^((?:[Ll]es?\s+|[Ll]a\s+|[Ll]['’])?\p{Lu}[\p{L}’'-]+(?:\s+[\p{L}’'-]+){0,3})\s+et\s+((?:[Ll]es?\s+|[Ll]a\s+|[Ll]['’])?\p{Lu}[\p{L}’'-]+(?:\s+[\p{L}’'-]+){0,3})/u);
+    if (endpointMatch) {
+      const isRoutePlace = name =>
+        geolocateReport({ ...report, title: '', summary: 'à ' + name }).precision !== 'unknown'
+        || Boolean(frenchLocality('à ' + name, evidence));
+      if (isRoutePlace(endpointMatch[1]) || isRoutePlace(endpointMatch[2])) {
+        const trailingAfterEndpoints = headingRoute[3].slice(endpointMatch[0].length);
+        const hasBodySite = [headingRoute[2], trailingAfterEndpoints].some(part =>
+          citedSites(redactPersonalAddress(part).sanitized).some(s =>
+            geolocateReport({ ...report, title: '', summary: s }).precision !== 'unknown' || frenchLocality(s, evidence)));
+        const headingCommune = !hasBodySite
+          ? frenchLocality(redactPersonalAddress(headingRoute[1] + '.').sanitized, evidence)
+          : undefined;
+        if (headingCommune && !mentionsCommune(headingRoute[3], headingCommune.label) && !hasExplicitSummarySite(headingCommune)) {
+          return { ...headingCommune, redactedPersonalAddress: redacted };
+        }
+      }
+    }
+  }
   // Prefer an unambiguous French commune named in the headline to a city the
   // summary merely mentions (e.g. a train destination), unless the summary puts
   // something "à/au <city>" elsewhere and never names the headline commune.
   const titleBase = geolocateReport({ ...report, title, summary: '' });
-  if (titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence') {
-    const titleCommune = frenchLocality(redactPersonalAddress(title).sanitized, evidence);
-    const elsewhere = titleCommune && !mentionsCommune(summary, titleCommune.label)
-      && citedSites(redactPersonalAddress(summary).sanitized).some(site =>
-        geolocateReport({ ...report, title: '', summary: site }).precision !== 'unknown' || frenchLocality(site, evidence));
-    if (titleCommune && !elsewhere) return { ...titleCommune, redactedPersonalAddress: redacted };
+  const titleCommune = titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence'
+    ? frenchLocality(redactPersonalAddress(title).sanitized, evidence)
+    : undefined;
+  if (titleCommune && !hasExplicitSummarySite(titleCommune)) {
+    return { ...titleCommune, redactedPersonalAddress: redacted };
+  }
+  // Do not let a foreign resort headline (e.g. "Incendie de Crans-Montana") pin to a French
+  // commune mentioned only in a historical comparison in the summary, unless the headline
+  // only references Crans-Montana as background to a separate current incident ("Après l'incendie de Crans-Montana, un bar évacué...").
+  const cransBackground = title.match(/(?:après|suite\s+à|depuis|comme)\s+(?:l['’]|le\s+|la\s+)?(?:incendie|feu|drame|explosion|accident|avalanche)\s+(?:du\s+Nouvel\s+[Aa]n\s+à\s+|de\s+|à\s+)Crans[- ]Montana\b/iu);
+  const separateIncidentAfterCrans = cransBackground
+    && /(?<!\p{L})(?:évacu(?:é|e|és|ées|ation)|ferm(?:é|e|és|ées|eture)|départ\s+de\s+feu|incendie|alerte|explosion|fuite|accident|collision|fusillade|agression|attaque)(?!\p{L})/iu.test(
+      title.slice(cransBackground.index + cransBackground[0].length),
+    );
+  if (titleBase.precision === 'unknown' && !titleCommune
+    && /\b(?:incendie|feu|drame|explosion|accident|avalanche)\s+(?:du\s+Nouvel\s+[Aa]n\s+à\s+|de\s+|à\s+)Crans[- ]Montana\b/iu.test(title)
+    && !separateIncidentAfterCrans) {
+    return { ...titleBase, redactedPersonalAddress: redacted };
   }
   const base = geolocateReport({ ...report, title, summary });
+  // Do not collapse a nationwide/multi-region alert headline (e.g. "63 départements")
+  // into a single region example mentioned only in the summary.
+  if (base.precision === 'region' && titleBase.precision === 'unknown' && !titleCommune
+    && /\b(?:\d{2,}\s+départements|toute la France|balayer la France|traverse la France|plusieurs régions(?!\s+(?:(?:sont|restent|seront|demeurent)\s+)?(?:épargnée?s?|préservée?s?|à l['’]écart|hors\b)))/iu.test(title)) {
+    return { ...titleBase, countryCode: 'FR', label: 'Unspecified location in FR', redactedPersonalAddress: redacted };
+  }
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
   const commune = frenchLocality(evidence);
   if (commune) return { ...commune, redactedPersonalAddress: base.redactedPersonalAddress };
