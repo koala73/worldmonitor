@@ -127,8 +127,9 @@ export function buildDecisionAudit(observations: AuditObservation[], now: number
     };
     fields.push([`${kind}:${item.titleHash}`, JSON.stringify(row)]);
     // The row is written once, often before the headline ranks high enough to
-    // be served. This marks the first build that served it.
-    if (served && decision?.override) fields.push([`served:${item.titleHash}`, item.level]);
+    // be served. This marks the first build that served it. It carries the kind:
+    // two outlets can share a story hash and take different rules.
+    if (served && decision?.override) fields.push([`served:${kind}:${item.titleHash}`, item.level]);
   }
   return { at: now, fields, counts: freshCounts(observations, now) };
 }
@@ -149,14 +150,39 @@ end
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
 return added`;
 
-// Fields this instance has already sent today. Every build repeats most of them.
-let sent = { day: '', fields: new Set<string>() };
+// Fields Redis is known to hold for the day: what this instance sent, and what
+// it found stored when it first read the day. Every build repeats most of them.
+let sent = { day: '', fields: new Set<string>(), read: false };
+
+function progressFor(audit: DecisionAudit): typeof sent {
+  const day = utcDay(audit.at);
+  if (sent.day !== day) sent = { day, fields: new Set(), read: false };
+  return sent;
+}
+
+/**
+ * A fresh instance knows nothing of what other instances stored. Without this
+ * read it would spend its per-build limit on the same first fields as they
+ * did, and the fields past that limit would never be written.
+ */
+export function needsStoredDecisionFields(audit: DecisionAudit): boolean {
+  return !progressFor(audit).read;
+}
+
+export function storedDecisionFieldsCommand(audit: DecisionAudit): RedisPipelineCommand {
+  return ['HKEYS', decisionAuditRowsKey(utcDay(audit.at))];
+}
+
+export function rememberStoredDecisionFields(audit: DecisionAudit, stored: unknown[]): void {
+  const progress = progressFor(audit);
+  for (const field of stored) if (typeof field === 'string') progress.fields.add(field);
+  progress.read = true;
+}
 
 /** The fields of `audit` this instance has not sent yet, up to the per-build limit. */
 export function unsentDecisionFields(audit: DecisionAudit): Array<[string, string]> {
-  const day = utcDay(audit.at);
-  if (sent.day !== day) sent = { day, fields: new Set() };
-  return audit.fields.filter(([field]) => !sent.fields.has(field)).slice(0, DECISION_AUDIT_FIELDS_PER_BUILD);
+  const known = progressFor(audit).fields;
+  return audit.fields.filter(([field]) => !known.has(field)).slice(0, DECISION_AUDIT_FIELDS_PER_BUILD);
 }
 
 export function markDecisionFieldsSent(audit: DecisionAudit, fields: Array<[string, string]>): void {
@@ -190,4 +216,4 @@ export function decisionAuditCommands(audit: DecisionAudit, fields: Array<[strin
   return commands;
 }
 
-export const __testing__ = { resetSent: () => { sent = { day: '', fields: new Set() }; } };
+export const __testing__ = { resetSent: () => { sent = { day: '', fields: new Set(), read: false }; } };

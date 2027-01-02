@@ -77,7 +77,11 @@ import {
   decisionAuditCommands,
   decisionFieldsWritten,
   markDecisionFieldsSent,
+  needsStoredDecisionFields,
+  rememberStoredDecisionFields,
+  storedDecisionFieldsCommand,
   unsentDecisionFields,
+  __testing__ as decisionAuditTesting,
   type AuditObservation,
   type DecisionAudit,
   type LabelDecision,
@@ -847,6 +851,7 @@ export interface ParsedItem {
   // Internal to the decision audit (_decision-audit.ts). Never sent to clients.
   decision?: LabelDecision;
   promotedFrom?: ThreatLevel;
+  tier12SourceCount?: number;
   importanceScore: number;
   credibilityScore: number;
   corroborationCount: number;
@@ -5115,10 +5120,11 @@ async function buildDigest(
     for (const item of allItems) {
       const entitySignal = entityCorroborationSignals.get(item.titleHash!);
       item.entityCorroborationCount = entitySignal?.sourceCount ?? 0;
+      item.tier12SourceCount = entitySignal?.tier12SourceCount ?? 0;
       const promotedLevel = promoteDiplomacySeverity(
         item.level,
         item.title,
-        entitySignal?.tier12SourceCount ?? 0,
+        item.tier12SourceCount,
       );
       if (promotedLevel !== item.level) {
         item.promotedFrom = item.level;
@@ -5381,16 +5387,18 @@ const pendingDecisionAudits = new WeakMap<ListFeedDigestResponse, DecisionAudit>
  * LLM's level.
  */
 function observeDecisions(ranked: ParsedItem[], into: AuditObservation[]): void {
-  // The score the first headline outside the cap has, which a served one must beat.
-  const firstOut = ranked[MAX_ITEMS_PER_CATEGORY]?.importanceScore ?? -Infinity;
-  const lastIn = ranked[MAX_ITEMS_PER_CATEGORY - 1]?.importanceScore ?? -Infinity;
+  const firstOut = ranked[MAX_ITEMS_PER_CATEGORY];
+  const lastIn = ranked[MAX_ITEMS_PER_CATEGORY - 1];
+  // The category sort: higher score first, then newer first.
+  const ahead = (score: number, publishedAt: number, otherScore: number, otherPublishedAt: number) =>
+    score > otherScore || (score === otherScore && publishedAt > otherPublishedAt);
   ranked.forEach((item, rank) => {
     const served = rank < MAX_ITEMS_PER_CATEGORY;
     let servedAtLlmLevel: boolean | null = null;
     const llmRank = LEVEL_RANK[item.decision?.llmLevel as ThreatLevel];
     if (item.decision?.override && llmRank != null) {
-      // The diplomacy promotion would still apply to the LLM's level.
-      const level = item.promotedFrom && LEVEL_RANK[item.level] > llmRank ? item.level : RANK_TO_LEVEL[llmRank]!;
+      // Without the rule, the diplomacy promotion would have seen the LLM's level.
+      const level = promoteDiplomacySeverity(RANK_TO_LEVEL[llmRank]!, item.title, item.tier12SourceCount ?? 0);
       const score = computeImportanceScore(
         level,
         item.source,
@@ -5398,7 +5406,9 @@ function observeDecisions(ranked: ParsedItem[], into: AuditObservation[]): void 
         item.publishedAt,
         { title: item.title, classSource: 'llm', entityCorroborationCount: item.entityCorroborationCount },
       );
-      servedAtLlmLevel = served ? score >= firstOut : score > lastIn;
+      servedAtLlmLevel = served
+        ? !firstOut || !ahead(firstOut.importanceScore, firstOut.publishedAt, score, item.publishedAt)
+        : !!lastIn && ahead(score, item.publishedAt, lastIn.importanceScore, lastIn.publishedAt);
     }
     into.push({ item, served, servedAtLlmLevel });
   });
@@ -5411,8 +5421,15 @@ async function publishAcceptedDecisionAudit(response: ListFeedDigestResponse, de
   const timeoutMs = redisTimeoutForDeadline(deadlineAt);
   if (timeoutMs === undefined) return;
   try {
+    if (needsStoredDecisionFields(audit)) {
+      const [stored] = await runRedisPipeline([storedDecisionFieldsCommand(audit)], false, timeoutMs);
+      // A failed read leaves the day unread, so the next build asks again.
+      if (stored && !stored.error && Array.isArray(stored.result)) rememberStoredDecisionFields(audit, stored.result);
+    }
+    const writeTimeoutMs = redisTimeoutForDeadline(deadlineAt);
+    if (writeTimeoutMs === undefined) return;
     const fields = unsentDecisionFields(audit);
-    const replies = await runRedisPipeline(decisionAuditCommands(audit, fields), false, timeoutMs);
+    const replies = await runRedisPipeline(decisionAuditCommands(audit, fields), false, writeTimeoutMs);
     // Without Redis's confirmation the next build sends the fields again.
     if (decisionFieldsWritten(replies, fields)) markDecisionFieldsSent(audit, fields);
   } catch (err) {
@@ -5442,6 +5459,7 @@ export const __testing__ = {
   rememberDecisionAudit: (response: ListFeedDigestResponse, audit: DecisionAudit): void => {
     pendingDecisionAudits.set(response, audit);
   },
+  resetDecisionAudit: decisionAuditTesting.resetSent,
   withRefreshSlot,
   withDigestBuild,
   FEED_REFRESH_CONCURRENCY,

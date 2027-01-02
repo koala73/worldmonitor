@@ -17,15 +17,16 @@ const row = (k: string, t: string, over: Row = {}): Row => ({
 
 const MOAB = "US drops 'mother of bombs' on Iran";
 const HEZ = "Hezbollah confirms its top military commander was assassinated by Israel";
+const CHERNOBYL = "On this day in 1986: the Chernobyl reactor melts down";
 const MYANMAR = "Myanmar rings in new year with Rain, the biggest K-pop act to perform since the coup";
 
 const fields: Record<string, Row | string> = {
   "cap:h1": row("cap", MOAB, { cf: 1 }),
-  "served:h1": "medium",
+  "served:cap:h1": "medium",
   "cap:h2": row("cap", HEZ, { cf: 1 }),
   "cap:h3": row("cap", "Storm Eric cuts power to thousands", { l: "high", cf: 0 }),
   "lock:h4": row("lock", MYANMAR, { kw: "critical", kc: 0.9, l: "info", a: "critical", sv: 1, cf: 0 }),
-  "hist:h5": row("hist", "On this day in 1986: the Chernobyl reactor melts down", { l: "high", a: "info", cf: 0 }),
+  "hist:h5": row("hist", CHERNOBYL, { l: "high", a: "info", cf: 0 }),
   "promo:h6": row("promo", "Pope calls for urgent U.S.-Cuba talks", { kw: "low", l: "low", a: "high", sv: 1 }),
   "llm:h7": row("llm", "Blasts are reported across Iran", { kw: "high", kc: 0.8, a: "critical", sv: 1 }),
   "kw:h8": row("kw", "She spent 30 years rewilding Patagonia", { kw: "critical", kc: 0.85, l: null, lt: null, a: "critical", sv: 1, p: AT - 44 * 3_600_000 }),
@@ -48,6 +49,8 @@ interface World {
   counts?: Record<string, string>;
   scoreLog?: string[] | "down";
   pageShadow?: string[] | "down";
+  /** Length the trial log reports. More than the rows read means the read was cut short. */
+  pageShadowLength?: number;
   auditStatus?: number;
   previousSnapshot?: unknown;
   /** Field names each of the four earlier days already holds, newest day first. */
@@ -87,15 +90,20 @@ function context(world: World = {}) {
       }
       // The trial log: LRANGE pages, then LLEN and the counts hash.
       return Response.json(commands.map(([verb]) => ({
-        result: verb === "LRANGE" ? (side ?? [vote(MOAB, true), vote(HEZ, false), vote(MYANMAR, false)]) : verb === "LLEN" ? 3 : [],
+        result: verb === "LRANGE" ? (side ?? [vote(MOAB, true), vote(HEZ, false), vote(MYANMAR, false)]) : verb === "LLEN" ? (world.pageShadowLength ?? 3) : [],
       })));
     },
   };
 }
 
 const evaluate = (world?: World) => spec.evaluate(context(world));
+/** The fields these tests read from a fact list, a table or a headline list. */
+interface Slot {
+  rows: Array<string[] & { label: string; value: string }>;
+  items: Array<{ headline: string; meta: string }>;
+}
 const slot = (out: Awaited<ReturnType<typeof evaluate>>, title: RegExp) =>
-  out.detailSlots.find((s) => "title" in s && typeof s.title === "string" && title.test(s.title)) as any;
+  out.detailSlots.find((s) => "title" in s && typeof s.title === "string" && title.test(s.title)) as unknown as Slot;
 const fact = (out: Awaited<ReturnType<typeof evaluate>>, label: RegExp) =>
   slot(out, /^Full edition/).rows.find((r: { label: string }) => label.test(r.label)).value;
 const day = (out: Awaited<ReturnType<typeof evaluate>>) =>
@@ -116,20 +124,50 @@ describe("headline decisions daily readout", () => {
     expect(day(out)).toEqual({
       day: DAY, builds: 288, rows: 8, llmAlertLevel: 5,
       cap: 3, capCritical: 2, capServed: 1, capDropped: 1, capJudged: 2, capJudgedPage: 1,
-      lock: 1, lockJudgedPage: 0, hist: 1, promo: 1, keywordBadges: 1,
-      sentCritical: 2, sentHeld: 1, freshUnlabelled: 50, freshSeen: 200,
+      lock: 1, lockJudgedPage: 0, hist: 1, histJudgedPage: 0, promo: 1, keywordBadges: 1,
+      sentCritical: 2, sentHeld: 1, sentNotShown: 0, sidePartial: false, freshUnlabelled: 50, freshSeen: 200,
     });
   });
 
   test("a headline served in a later build counts as having reached the dashboard", async () => {
     expect(day(await evaluate()).capServed).toBe(1);
-    expect(day(await evaluate({ fields: { ...fields, "served:h2": "medium" } })).capServed).toBe(2);
+    expect(day(await evaluate({ fields: { ...fields, "served:cap:h2": "medium" } })).capServed).toBe(2);
   });
 
   test("counts an alert only when it was sent, and only from the full edition", async () => {
     const out = await evaluate();
     // HEZ matched rules but reached nobody; the oil headline went out from the finance edition.
-    expect(fact(out, /^Sent critical/)).toBe("1 of 2");
+    expect(fact(out, /^Sent critical/)).toBe("1 shown lower, 0 not shown, of 2 sent");
+  });
+
+  test("counts an alert for a headline the dashboard never showed apart from one it showed lower", async () => {
+    // HEZ is held by the cap and was never among the 20 served for its category.
+    const out = await evaluate({ scoreLog: [sentRow(MOAB, 81), sentRow(HEZ, 7)] });
+    expect(fact(out, /^Sent critical/)).toBe("1 shown lower, 1 not shown, of 2 sent");
+    expect(day(out)).toMatchObject({ sentHeld: 1, sentNotShown: 1 });
+    expect(slot(out, /^By day/).rows.at(-1).at(-1)).toBe("1 / 1 / 2");
+  });
+
+  test("says so when the alert log or the trial log was only partly read", async () => {
+    const clean = await evaluate();
+    expect(clean.guardrails.find((g) => g.id === "side_logs_partial")?.triggered).toBe(false);
+
+    const alerts = await evaluate({ scoreLog: [sentRow(MOAB, 81), "not json"] });
+    expect(fact(alerts, /^Sent critical/)).toBe("1 shown lower, 0 not shown, of 1 sent (alert log partly read)");
+    expect(alerts.needsAction).toBe(true);
+    expect(alerts.cause).toContain("alert log: 1 unreadable rows");
+    expect(alerts.nextAction).toBe("Find what wrote the unreadable rows named above");
+
+    // The trial log is newest first. Cut short before it reaches back to the start of the day, votes are missing.
+    const votes = await evaluate({ pageShadowLength: 9_000 });
+    expect(votes.cause).toMatch(/trial log: read \d+ of 9000 rows, none older than the day/);
+    expect(slot(votes, /^Held by the cap/).items[2].meta).toContain("decision models: no record (log partly read)");
+    expect(day(votes).sidePartial).toBe(true);
+    expect(votes.nextAction).toContain("TRIAL_LOG_PAGES for the trial log");
+
+    // Cut short after it passed the start of the day, the day is covered.
+    const covered = await evaluate({ pageShadowLength: 9_000, pageShadow: [vote(MOAB, true), vote(HEZ, false).replace(String(AT), String(AT - 2 * 86_400_000))] });
+    expect(covered.guardrails.find((g) => g.id === "side_logs_partial")?.triggered).toBe(false);
   });
 
   test("lists what the cap held, critical and served first, with the models' vote and the alert", async () => {
@@ -165,9 +203,10 @@ describe("headline decisions daily readout", () => {
     const review = slot(out, /^For the review: 2 of 14 days recorded/);
     expect(review.rows[0]).toEqual(["Keyword cap", "6 (2 reached the dashboard)", "2 of 4 LLM-critical cases judged: page"]);
     expect(review.rows[1]).toEqual(["Keyword 0.9 lock", "2", "0 voted to page"]);
+    expect(review.rows[2]).toEqual(["Retrospective regex", "2", "0 voted to page"]);
     expect(slot(out, /^By day/).rows).toEqual([
-      ["01-01", "5", "3", "1", "1", "1", "1 of 2"],
-      ["01-02", "5", "3", "1", "1", "1", "1 of 2"],
+      ["01-01", "5", "3", "1", "1", "1", "1 / 0 / 2"],
+      ["01-02", "5", "3", "1", "1", "1", "1 / 0 / 2"],
     ]);
   });
 
@@ -178,9 +217,23 @@ describe("headline decisions daily readout", () => {
     expect(slot(out, /^Held by the cap \(1\)/).items.map((i: { headline: string }) => i.headline)).toEqual([HEZ]);
     expect(slot(out, /^Critical or high badge with no LLM label/)).toBeUndefined();
     // MOAB was first recorded the day before and sent yesterday: still a sent alert shown below high.
-    expect(fact(out, /^Sent critical/)).toBe("1 of 2");
+    expect(fact(out, /^Sent critical/)).toBe("1 shown lower, 0 not shown, of 2 sent");
     // A different kind for the same headline is a new case.
     expect(day(await evaluate({ earlier: [["llm:h1"]] })).cap).toBe(3);
+  });
+
+  test("counts the retrospective cases the decision models voted to page", async () => {
+    const out = await evaluate({ pageShadow: [vote(MOAB, true), vote(CHERNOBYL, true)] });
+    expect(day(out).histJudgedPage).toBe(1);
+    expect(slot(out, /^For the review/).rows[2]).toEqual(["Retrospective regex", "1", "1 voted to page"]);
+  });
+
+  test("a served marker counts only for the rule it was written under", async () => {
+    // One story, two outlets: the locked headline was served, the capped one never was.
+    const out = await evaluate({
+      fields: { ...fields, "lock:h2": row("lock", HEZ, { kw: "critical", kc: 0.9, l: "info", a: "critical", sv: 0 }), "served:lock:h2": "critical" },
+    });
+    expect(day(out)).toMatchObject({ cap: 3, capServed: 1, lock: 2 });
   });
 
   test("re-running a day replaces that day instead of counting it twice", async () => {
@@ -221,6 +274,27 @@ describe("headline decisions daily readout", () => {
     expect(out.needsAction).toBe(true);
     expect(out.cause).toContain("The digest recorded no decisions yesterday");
     expect(out.windowProgress).toBe("day 1 of 14");
+  });
+
+  test("stays red through an outage longer than the days it keeps", async () => {
+    const first = await evaluate();
+    expect((first.snapshot as { firstRecordedDay?: string }).firstRecordedDay).toBe(DAY);
+
+    // 21 kept days with no build: the day that recorded has left the window.
+    const silent = Array.from({ length: 21 }, (_, i) => ({ ...day(first), builds: 0, day: `2026-12-${String(12 + i).padStart(2, "0")}` }));
+    const out = await evaluate({ fields: {}, counts: {}, previousSnapshot: { days: silent, firstRecordedDay: "2026-12-01" } });
+    expect(out.verdict).toBe("BROKEN");
+    expect(out.cause).toContain("The digest recorded no decisions yesterday");
+    expect((out.snapshot as { firstRecordedDay?: string }).firstRecordedDay).toBe("2026-12-01");
+
+    // Without the field, it is the first recorded day the snapshot holds.
+    const earlier = { ...day(first), day: "2027-01-01" };
+    const upgraded = await evaluate({ previousSnapshot: { days: [earlier] } });
+    expect((upgraded.snapshot as { firstRecordedDay?: string }).firstRecordedDay).toBe("2027-01-01");
+
+    // A failed read keeps it.
+    const failed = await evaluate({ auditStatus: 500, previousSnapshot: { days: silent, firstRecordedDay: "2026-12-01" } });
+    expect((failed.snapshot as { firstRecordedDay?: string }).firstRecordedDay).toBe("2026-12-01");
   });
 
   test("turns red when builds were counted and no headline was recorded", async () => {

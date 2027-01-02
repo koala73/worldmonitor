@@ -16,6 +16,8 @@ import {
   decisionAuditCommands,
   decisionFieldsWritten,
   markDecisionFieldsSent,
+  needsStoredDecisionFields,
+  rememberStoredDecisionFields,
   unsentDecisionFields,
   type AuditObservation,
   type DecisionAuditRow,
@@ -150,14 +152,14 @@ describe('buildDecisionAudit', () => {
       k: 'cap', t: capped.title, s: 'Reuters World', p: capped.publishedAt, at: NOW,
       kw: 'info', kc: 0.3, l: 'critical', lt: NOW - MIN, a: 'medium', sv: 1, cf: 1,
     });
-    assert.equal(rows.get('served:hash-a'), 'medium');
+    assert.equal(rows.get('served:cap:hash-a'), 'medium');
   });
 
   it('does not mark a changed headline as served while it is outside the cap', () => {
     const capped = item({ level: 'medium', classSource: 'llm', decision: decided('high', 'cap') });
     const rows = rowsOf([{ item: capped, served: false, servedAtLlmLevel: true }]);
     assert.equal((rows.get('cap:hash-a') as DecisionAuditRow).sv, 0);
-    assert.equal(rows.has('served:hash-a'), false);
+    assert.equal(rows.has('served:cap:hash-a'), false);
   });
 
   it('records every LLM critical or high, so overrides have a denominator', () => {
@@ -269,6 +271,25 @@ describe('what a build sends', () => {
     markDecisionFieldsSent(a, first);
     assert.equal(unsentDecisionFields(a).length, 0);
     assert.equal(unsentDecisionFields(auditOf(3, NOW + 24 * HOUR)).length, 3);
+  });
+
+  it('a cold instance skips what Redis already holds, so later fields are not starved', () => {
+    const a = auditOf(DECISION_AUDIT_FIELDS_PER_BUILD + 50);
+    const stored = new Set<string>();
+    const build = () => {
+      // What publishAcceptedDecisionAudit does on an instance that has not read the day yet.
+      if (needsStoredDecisionFields(a)) rememberStoredDecisionFields(a, [...stored]);
+      const fields = unsentDecisionFields(a);
+      for (const [field] of fields) stored.add(field);
+      markDecisionFieldsSent(a, fields);
+      return fields.length;
+    };
+    assert.equal(build(), DECISION_AUDIT_FIELDS_PER_BUILD);
+    audit.resetSent(); // the next build lands on a fresh instance
+    assert.equal(build(), 50, 'the second instance sends the fields the first could not');
+    assert.equal(stored.size, DECISION_AUDIT_FIELDS_PER_BUILD + 50);
+    assert.equal(needsStoredDecisionFields(a), false, 'the day is read once per instance');
+    assert.equal(needsStoredDecisionFields(auditOf(1, NOW + 24 * HOUR)), true, 'and again on the next UTC day');
   });
 
   it('treats the rows as written only when Redis confirms the script ran', () => {
@@ -390,6 +411,61 @@ describe('observeDecisions', () => {
     const out: AuditObservation[] = [];
     observeDecisions(items, out);
     assert.deepEqual({ served: out[3]!.served, at: out[3]!.servedAtLlmLevel }, { served: true, at: false });
+  });
+
+  it('applies the diplomacy promotion to the LLM level, as the build would without the rule', () => {
+    const at = Date.now() - 10 * MIN;
+    const title = 'US and Iran close deal to ease Hormuz tensions';
+    const score = (level: 'info' | 'high') =>
+      digest.computeImportanceScore(level, 'Reuters World', 0, at, { title, classSource: 'llm', entityCorroborationCount: 0 });
+    // Every other headline scores between what this one scores at info and at high.
+    const between = Math.floor((score('info') + score('high')) / 2);
+    assert.ok(score('info') < between && between < score('high'));
+    const atLlmLevel = (tier12SourceCount: number) => {
+      const items = ranked(25).map((it) => ({ ...it, importanceScore: between }));
+      items[3] = item({
+        titleHash: 'locked', title, importanceScore: 1_000, publishedAt: at, level: 'critical', confidence: 0.9, tier12SourceCount,
+        decision: { keywordLevel: 'critical', keywordConfidence: 0.9, llmLevel: 'info', labelAt: null, override: 'lock' },
+      });
+      const out: AuditObservation[] = [];
+      observeDecisions(items, out);
+      return out[3]!.servedAtLlmLevel;
+    };
+    assert.equal(atLlmLevel(3), true, 'three tier 1-2 sources: without the lock the promotion raises it to high');
+    assert.equal(atLlmLevel(2), false, 'two sources: it stays at info and drops out');
+  });
+
+  // computeImportanceScore rounds, so ties at the category limit are common. The
+  // category sort breaks them by publication time, newest first.
+  it('breaks a tied score by publication time, as the category sort does', () => {
+    const at = Date.now() - 10 * MIN;
+    const capped = item({ titleHash: 'capped', importanceScore: 10, publishedAt: at, corroborationCount: 1, classSource: 'llm', level: 'medium', decision: capDecision });
+    // What the capped headline scores at the LLM's level, so every other headline ties with it.
+    const score = digest.computeImportanceScore('critical', capped.source, 1, at, { title: capped.title, classSource: 'llm', entityCorroborationCount: 0 });
+    const tied = (publishedAt: number) => {
+      const items = ranked(25).map((it) => ({ ...it, importanceScore: score, publishedAt }));
+      items[22] = capped;
+      const out: AuditObservation[] = [];
+      observeDecisions(items, out);
+      return out[22]!.servedAtLlmLevel;
+    };
+    assert.equal(tied(at - MIN), true, 'newer than the 20th headline at the same score: it would be served');
+    assert.equal(tied(at + MIN), false, 'older than the 20th headline at the same score: it would not');
+  });
+
+  it('breaks the tie the same way for a headline that is being served', () => {
+    const at = Date.now() - 10 * MIN;
+    const capped = item({ titleHash: 'capped', importanceScore: 10_000, publishedAt: at, corroborationCount: 1, classSource: 'llm', level: 'medium', decision: capDecision });
+    const score = digest.computeImportanceScore('critical', capped.source, 1, at, { title: capped.title, classSource: 'llm', entityCorroborationCount: 0 });
+    const tied = (publishedAt: number) => {
+      const items = ranked(25).map((it) => ({ ...it, importanceScore: score, publishedAt }));
+      items[5] = capped;
+      const out: AuditObservation[] = [];
+      observeDecisions(items, out);
+      return { served: out[5]!.served, at: out[5]!.servedAtLlmLevel };
+    };
+    assert.deepEqual(tied(at - MIN), { served: true, at: true }, 'the 21st headline is older at the same score: it keeps its place');
+    assert.deepEqual(tied(at + MIN), { served: true, at: false }, 'the 21st headline is newer at the same score: it takes the place');
   });
 
   it('a category under the cap serves a changed headline at either level', () => {

@@ -39,13 +39,13 @@ Only the full English digest is recorded, and only for a build the digest gate a
 | `l`, `lt` | LLM level and the time the relay wrote the label; null without a label |
 | `a` | Level shown |
 | `sv` | 1 when the headline was among the 20 served for its category |
-| `cf` | For `cap`, `lock` and `hist`: 1 when the headline would have been served at the LLM's level |
+| `cf` | For `cap`, `lock` and `hist`: 1 when the headline would have been served at the LLM's level. The level it is scored at is the LLM's, raised by the diplomacy promotion where that would have applied. It is ranked as the category is: by score, then by publication time when scores tie. When both tie, the headline keeps the place it has |
 
-A row is often written before its headline ranks high enough to be served. A `served:<title hash>` field marks the first build that served an overridden headline, and the reader merges it into `sv`.
+A row is often written before its headline ranks high enough to be served. A `served:<kind>:<title hash>` field marks the first build that served an overridden headline, and the reader merges it into `sv`. The marker carries the kind because two outlets can share a story hash and take different rules.
 
 `news:decision-audit:v1:full:<UTC day>:counts` holds `builds`, and `fresh:<5|15|30|60>:<labelled|unlabelled>`: served headlines under an hour old, by age in minutes and by whether a label had landed. These are sightings, so a headline is counted once per build that served it.
 
-A day holds at most 8,000 fields. A day in January 2027 has about 2,000 headlines in scope. Each build sends at most 400 new fields, so a cold instance catches up over a few builds.
+A day holds at most 8,000 fields. A day in January 2027 has about 2,000 headlines in scope. Each build sends at most 400 new fields. An instance reads the day's field names once before its first write and skips the ones already stored, so a new instance adds the fields the others have not reached instead of sending the same first 400 again. If that read fails, the next build tries it again.
 
 ## What the daily readout shows
 
@@ -53,18 +53,18 @@ The `headline-decisions` section of the daily readout email (`convex/readouts/sp
 
 - Counts for each rule, how many cap cases reached the dashboard, and how many were left out of their category because of the cap.
 - Every cap, lock and retrospective case as a list with both levels, the source and the time. Ten per list, newest first; cap cases the LLM labelled critical come first.
-- How many headlines sent as a critical alert were shown below high on the dashboard. This joins to `shadow:score-log:v5` on the headline, counting only alerts that were delivered from the full edition.
+- How many headlines sent as a critical alert were shown below high on the dashboard, and separately how many a rule held below high that the dashboard never showed that day. This joins to `shadow:score-log:v5` on the headline, counting only alerts that were delivered from the full edition.
 - The vote of the two decision models from the page trial (`docs/research/critical-page-decision/README.md`) on the same headline, where the trial recorded one.
 - The share of served headlines under 15 minutes old that had no label yet.
 - A running total for each rule across the recorded days, and a table of the last 7 days.
 
-The section is marked for action after 14 recorded days, when the owner reviews the cases. It turns red if the digest stops recording after it had started, or if it counted builds and recorded no headline. It turns amber if a day reaches its row limit.
+The section is marked for action after 14 recorded days, when the owner reviews the cases. It turns red if the digest stops recording after it had started, or if it counted builds and recorded no headline. The first recorded day is kept for as long as the section runs, so an outage stays red however long it lasts. It turns amber if a day reaches its row limit, or if the alert log or the trial log was only partly read. A partly read log makes a sent alert look unsent and a vote look missing, so the email marks those figures and the running totals say how many days were affected. The alert log is partly read when it hits its row limit or holds unreadable rows. The trial log is read newest first, and is partly read when the read stops before reaching a row older than the day.
 
 ## Reading the numbers
 
 The counts compare deciders. They do not say which one was right. The lists are there so a person can read the headlines.
 
-The decision models see a headline only after the LLM labels it, and the trial keeps a row only when the LLM says critical, a model votes to page, or the headline falls in its 1 in 100 sample. A lock or retrospective case with no vote therefore has no record, and the readout counts only page votes for those two rules.
+The decision models see a headline only after the LLM labels it, and the trial keeps a row only when the LLM says critical, a model votes to page, or the headline falls in its 1 in 100 sample. A lock or retrospective case with no vote therefore has no record, and the review table counts only page votes for those two rules.
 
 A headline is counted once, on the first day it was recorded, in the state the first build saw. The digest serves a headline for up to 96 hours, so the same story is recorded on several days; the readout reads the field names of the four days before and leaves out a row that one of them already holds. The daily counts therefore add up to distinct headlines. A label that lands later does not change a row, and a headline first recorded one day and first served the next is counted as not served. A headline that moves from one kind to another, for example from `kw` to `cap` when its label lands, is counted once under each.
 

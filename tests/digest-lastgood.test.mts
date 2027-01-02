@@ -930,8 +930,46 @@ describe('durable last-good wiring (#7084)', () => {
     assert.equal(auditWrites().length, 0, 'a rejected build was never served, so it is not recorded');
 
     await runWithGate(1);
-    assert.deepEqual(auditWrites().map((cmd: any) => cmd[0]), ['HINCRBY', 'EXPIRE', 'EVAL']);
-    assert.deepEqual((auditWrites()[2] as string[]).slice(-2), ['cap:h1', '{"k":"cap"}']);
+    // A fresh instance first reads which rows Redis already holds for the day.
+    assert.deepEqual(auditWrites().map((cmd: any) => cmd[0]), ['HKEYS', 'HINCRBY', 'EXPIRE', 'EVAL']);
+    assert.deepEqual((auditWrites()[3] as string[]).slice(-2), ['cap:h1', '{"k":"cap"}']);
+  });
+
+  it('a fresh instance sends only the rows Redis does not hold yet', async () => {
+    reset();
+    mod.__testing__.resetDecisionAudit();
+    const at = Date.now();
+    const day = new Date(at).toISOString().slice(0, 10);
+    const data = body(['https://a/1'], COVERAGE, new Date().toISOString());
+    mod.__testing__.rememberDecisionAudit(data, {
+      at, fields: [['cap:stored', '{"k":"cap"}'], ['cap:new', '{"k":"cap"}']], counts: { builds: 1 },
+    });
+    stub.fetchMeta = { data, source: 'fresh', leader: true };
+    stub.pipeline = async (cmds) => cmds.map((c: any) => {
+      if (c[0] === 'HKEYS') return { result: c[1] === `news:decision-audit:v1:full:${day}` ? ['cap:stored'] : [] };
+      return { result: c[0] === 'EVAL' ? 1 : [] };
+    });
+    await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+    const rowWrite = stub.pipelineCalls.flat().find((cmd: any) => cmd[0] === 'EVAL' && cmd[3] === `news:decision-audit:v1:full:${day}`) as string[];
+    assert.deepEqual(rowWrite.slice(6), ['cap:new', '{"k":"cap"}']);
+  });
+
+  it('asks Redis again on the next build when the read of stored rows failed', async () => {
+    mod.__testing__.resetDecisionAudit();
+    const at = Date.now();
+    const build = async (stored: { result?: unknown; error?: string }) => {
+      reset();
+      const data = body(['https://a/1'], COVERAGE, new Date().toISOString());
+      mod.__testing__.rememberDecisionAudit(data, { at, fields: [['cap:h7', '{"k":"cap"}']], counts: { builds: 1 } });
+      stub.fetchMeta = { data, source: 'fresh', leader: true };
+      stub.pipeline = async (cmds) => cmds.map((c: any) => (c[0] === 'HKEYS' ? stored : { result: c[0] === 'EVAL' ? 1 : [] }));
+      await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+      return stub.pipelineCalls.flat().filter((cmd: any) => cmd[0] === 'HKEYS').length;
+    };
+
+    assert.equal(await build({ error: 'ERR timeout' }), 1, 'a fresh instance reads what the day already holds');
+    assert.equal(await build({ result: [] }), 1, 'the failed read is tried again');
+    assert.equal(await build({ result: [] }), 0, 'a read that worked is not repeated');
   });
 
   it('sends the rows again when Redis did not confirm them', async () => {

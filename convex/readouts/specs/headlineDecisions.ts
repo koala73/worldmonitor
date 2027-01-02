@@ -29,6 +29,10 @@ const JOIN_KEY_CHARS = 150;
 const NOT_RECORDING = { id: "audit_not_recording", label: "The digest recorded no decisions yesterday", severity: "red" } as const;
 const NO_ROWS = { id: "audit_no_rows", label: "Digest builds were counted but no headline was recorded", severity: "red" } as const;
 const TRUNCATED = { id: "audit_truncated", label: "Yesterday's record is incomplete", severity: "amber" } as const;
+// Trial log pages of 2,000 rows, newest first. On 2027-01-02 the trial kept about
+// 3,400 rows a day, and the readout needs the day plus the two hours after it.
+const TRIAL_LOG_PAGES = 5;
+const SIDE_PARTIAL = { id: "side_logs_partial", label: "The alert log or the trial log was only partly read", severity: "amber" } as const;
 
 /**
  * One recorded UTC day, carried between runs because the rows expire after
@@ -55,18 +59,26 @@ export interface HeadlineDecisionDay {
   lock: number;
   /** Lock cases the decision models voted to page. */
   lockJudgedPage: number;
+  histJudgedPage: number;
   hist: number;
   promo: number;
   keywordBadges: number;
   /** Null when the alert log could not be read. */
   sentCritical: number | null;
+  /** Sent as a critical alert and served below high. */
   sentHeld: number | null;
+  /** Sent as a critical alert, held below high, and left out of its category all day. */
+  sentNotShown: number | null;
+  /** The alert log or the trial log was only partly read, so the joined figures undercount. */
+  sidePartial: boolean;
   freshUnlabelled: number;
   freshSeen: number;
 }
 
 interface Snapshot {
   days: HeadlineDecisionDay[];
+  /** Kept apart from `days`, which drops a day after KEPT_DAYS: an outage longer than that is still an outage. */
+  firstRecordedDay?: string;
 }
 
 interface Joins {
@@ -74,6 +86,9 @@ interface Joins {
   sent: Set<string> | null;
   /** The decision models' vote by join key. Null when the trial log could not be read. */
   votes: Map<string, boolean> | null;
+  /** Why a log that was read is incomplete for the day. Empty when both are complete. */
+  partial: string[];
+  votesPartial: boolean;
 }
 
 const joinKey = (title: string) => title.toLowerCase().slice(0, JOIN_KEY_CHARS);
@@ -81,10 +96,11 @@ const belowHigh = (level: string) => level !== "critical" && level !== "high";
 const fmtTime = (ms: number) => (ms > 0 ? `${new Date(ms).toISOString().slice(5, 16).replace("T", " ")} UTC` : "no time");
 const share = (n: number, of: number) => (of > 0 ? `${Math.round((100 * n) / of)}%` : "n/a");
 
-function voteText(row: DecisionAuditRow, votes: Joins["votes"]): string {
-  if (!votes) return "decision models: log not read";
-  const vote = votes.get(joinKey(row.title));
-  return vote === undefined ? "decision models: no record" : `decision models: ${vote ? "page" : "no page"}`;
+function voteText(row: DecisionAuditRow, joins: Joins): string {
+  if (!joins.votes) return "decision models: log not read";
+  const vote = joins.votes.get(joinKey(row.title));
+  if (vote !== undefined) return `decision models: ${vote ? "page" : "no page"}`;
+  return joins.votesPartial ? "decision models: no record (log partly read)" : "decision models: no record";
 }
 
 export function summarizeDay(audit: DecisionAuditDay, joins: Joins): HeadlineDecisionDay {
@@ -94,11 +110,10 @@ export function summarizeDay(audit: DecisionAuditDay, joins: Joins): HeadlineDec
   const lock = of("lock");
   const capCritical = cap.filter((row) => row.llmLevel === "critical");
   const judged = capCritical.filter((row) => joins.votes?.has(joinKey(row.title)));
-  const held = new Set(
-    audit.rows
-      .filter((row) => (row.kind === "cap" || row.kind === "hist") && belowHigh(row.shownLevel))
-      .map((row) => joinKey(row.title)),
-  );
+  // Every row of the day, so an alert sent yesterday for a headline first recorded earlier still joins.
+  const held = audit.rows.filter((row) => (row.kind === "cap" || row.kind === "hist") && belowHigh(row.shownLevel));
+  const shownLower = new Set(held.filter((row) => row.served).map((row) => joinKey(row.title)));
+  const notShown = new Set(held.filter((row) => !row.served).map((row) => joinKey(row.title)).filter((key) => !shownLower.has(key)));
   const young = [audit.fresh["5"], audit.fresh["15"]].filter((bucket) => bucket !== undefined);
   const freshUnlabelled = young.reduce((n, bucket) => n + bucket.unlabelled, 0);
   return {
@@ -115,10 +130,13 @@ export function summarizeDay(audit: DecisionAuditDay, joins: Joins): HeadlineDec
     lock: lock.length,
     lockJudgedPage: lock.filter((row) => joins.votes?.get(joinKey(row.title))).length,
     hist: of("hist").length,
+    histJudgedPage: of("hist").filter((row) => joins.votes?.get(joinKey(row.title))).length,
     promo: of("promo").length,
     keywordBadges: of("kw").length,
     sentCritical: joins.sent ? joins.sent.size : null,
-    sentHeld: joins.sent ? [...joins.sent].filter((key) => held.has(key)).length : null,
+    sentHeld: joins.sent ? [...joins.sent].filter((key) => shownLower.has(key)).length : null,
+    sentNotShown: joins.sent ? [...joins.sent].filter((key) => notShown.has(key)).length : null,
+    sidePartial: joins.partial.length > 0,
     freshUnlabelled,
     freshSeen: freshUnlabelled + young.reduce((n, bucket) => n + bucket.labelled, 0),
   };
@@ -164,6 +182,8 @@ export function evaluateHeadlineDecisions(
     vsPassKill: `evidence for a review after ${REVIEW_AFTER_DAYS} recorded days; no pass line`,
   };
   const previousDays = keptDays(opts.previousSnapshot).filter((d) => d.day !== opts.day);
+  const previousFirst = (opts.previousSnapshot as Snapshot | undefined)?.firstRecordedDay;
+  const firstBefore = typeof previousFirst === "string" ? previousFirst : previousDays.find((d) => d.builds > 0)?.day;
   const audit = input.audit.value?.[0];
   if (!audit) {
     const cause = `Could not read the decision audit: ${input.audit.error?.message ?? "Redis read failed"}`;
@@ -179,7 +199,7 @@ export function evaluateHeadlineDecisions(
       guardrails: [],
       detailSlots: [{ kind: "alert_card", label: "Decision audit read failed", severity: "red", lines: [cause] }],
       immediateAlerts: [],
-      snapshot: { days: previousDays } satisfies Snapshot,
+      snapshot: { days: previousDays, firstRecordedDay: firstBefore } satisfies Snapshot,
     };
   }
 
@@ -197,11 +217,24 @@ export function evaluateHeadlineDecisions(
           .filter((entry): entry is readonly [string, boolean] => entry[1] !== null),
       )
     : null;
-  const joins: Joins = { sent, votes };
+  // A cut-short read makes a sent alert look unsent and a vote look missing.
+  const partial: string[] = [];
+  const alertLog = input.scoreLog.value;
+  if (alertLog && (alertLog.truncated || alertLog.malformedRows > 0)) {
+    partial.push(`alert log: ${[alertLog.truncated ? "row limit reached" : "", alertLog.malformedRows ? `${alertLog.malformedRows} unreadable rows` : ""].filter(Boolean).join(", ")}`);
+  }
+  const trialLog = input.pageShadow.value;
+  const dayStart = Date.parse(`${opts.day}T00:00:00Z`);
+  // The trial log is read newest first. It covers the day once a row older than the day has been read.
+  const votesCutShort = !!trialLog && trialLog.truncated && !trialLog.rows.some((row) => row.at < dayStart);
+  if (trialLog && votesCutShort) partial.push(`trial log: read ${trialLog.rows.length} of ${trialLog.listLength} rows, none older than the day`);
+  if (trialLog && trialLog.malformedRows > 0) partial.push(`trial log: ${trialLog.malformedRows} unreadable rows`);
+  const joins: Joins = { sent, votes, partial, votesPartial: partial.some((reason) => reason.startsWith("trial log")) };
 
   const today = summarizeDay(audit, joins);
-  const started = previousDays.some((d) => d.builds > 0);
+  const started = firstBefore !== undefined;
   const recording = today.builds > 0;
+  const firstRecordedDay = firstBefore ?? (recording ? today.day : undefined);
   const days = [...previousDays, ...(recording || started ? [today] : [])]
     .sort((a, b) => a.day.localeCompare(b.day))
     .slice(-KEPT_DAYS);
@@ -228,6 +261,7 @@ export function evaluateHeadlineDecisions(
         ? `${audit.truncated ? "the day reached its row limit" : ""}${audit.truncated && audit.malformedRows ? "; " : ""}${audit.malformedRows ? `${audit.malformedRows} unreadable rows` : ""}`
         : "complete",
     },
+    { ...SIDE_PARTIAL, triggered: partial.length > 0, summary: partial.join("; ") || "complete" },
   ];
 
   if (!started && !recording) {
@@ -245,7 +279,7 @@ export function evaluateHeadlineDecisions(
         lines: [`The digest wrote nothing to news:decision-audit:v1:full:${opts.day}. Recording starts with the first accepted digest build after the deploy.`],
       }],
       immediateAlerts: [],
-      snapshot: { days } satisfies Snapshot,
+      snapshot: { days, firstRecordedDay } satisfies Snapshot,
     };
   }
 
@@ -274,7 +308,9 @@ export function evaluateHeadlineDecisions(
         { label: "Badges with no label", value: String(today.keywordBadges) },
         {
           label: "Sent critical, shown lower",
-          value: today.sentCritical === null ? "alert log not read" : `${today.sentHeld} of ${today.sentCritical}`,
+          value: today.sentCritical === null
+            ? "alert log not read"
+            : `${today.sentHeld} shown lower, ${today.sentNotShown} not shown, of ${today.sentCritical} sent${partial.some((reason) => reason.startsWith("alert log")) ? " (alert log partly read)" : ""}`,
         },
         {
           label: "Under 15 min, no label",
@@ -282,7 +318,7 @@ export function evaluateHeadlineDecisions(
         },
         { label: "Digest builds", value: String(today.builds) },
       ],
-      note: "Headlines, each counted once, on the day it was first recorded. Held by the cap: the LLM gave a higher level than the cap allowed. Badges with no label: shown critical or high more than 6 hours after publication on the keyword level alone. Sent critical, shown lower: delivered as a critical alert while the dashboard showed it below high. Under 15 min: served headlines with no LLM label yet. Counts compare deciders; they do not say which was right.",
+      note: "Headlines, each counted once, on the day it was first recorded. Held by the cap: the LLM gave a higher level than the cap allowed. Badges with no label: shown critical or high more than 6 hours after publication on the keyword level alone. Sent critical, shown lower: delivered as a critical alert while the dashboard showed it below high; not shown means a rule held it below high and it was left out of its category. Under 15 min: served headlines with no LLM label yet. Counts compare deciders; they do not say which was right.",
     },
     {
       kind: "table",
@@ -295,25 +331,25 @@ export function evaluateHeadlineDecisions(
           `${sum((d) => d.capJudgedPage)} of ${sum((d) => d.capJudged)} LLM-critical cases judged: page`,
         ],
         ["Keyword 0.9 lock", String(sum((d) => d.lock)), `${sum((d) => d.lockJudgedPage)} voted to page`],
-        ["Retrospective regex", String(sum((d) => d.hist)), "not compared"],
+        ["Retrospective regex", String(sum((d) => d.hist)), `${sum((d) => d.histJudgedPage)} voted to page`],
         ["Keyword badge, no label", String(sum((d) => d.keywordBadges)), "not judged: the models see a headline only when the LLM labels it"],
       ],
-      note: "The decision models judge a headline only once the LLM has labelled it. A lock or retrospective case they did not vote to page has no record, so only page votes are counted there.",
+      note: `The decision models judge a headline only once the LLM has labelled it. A lock or retrospective case they did not vote to page has no record, so only page votes are counted there.${recorded.some((d) => d.sidePartial) ? ` On ${recorded.filter((d) => d.sidePartial).length} of these days the alert log or the trial log was only partly read, so the joined figures undercount.` : ""}`,
     },
     ...listSlot(
       "Held by the cap",
       byKind("cap").sort(capOrder),
-      (row) => `LLM ${row.llmLevel} → shown ${row.shownLevel} · keyword ${row.keywordLevel} · ${where(row)} · ${voteText(row, votes)}${sentNote(row)} · ${row.source} · ${fmtTime(row.recordedAt)}`,
+      (row) => `LLM ${row.llmLevel} → shown ${row.shownLevel} · keyword ${row.keywordLevel} · ${where(row)} · ${voteText(row, joins)}${sentNote(row)} · ${row.source} · ${fmtTime(row.recordedAt)}`,
     ),
     ...listSlot(
       "Kept by the 0.9 keyword lock",
       byKind("lock"),
-      (row) => `keyword ${row.keywordLevel} shown · LLM ${row.llmLevel} · ${where(row)} · ${voteText(row, votes)} · ${row.source} · ${fmtTime(row.recordedAt)}`,
+      (row) => `keyword ${row.keywordLevel} shown · LLM ${row.llmLevel} · ${where(row)} · ${voteText(row, joins)} · ${row.source} · ${fmtTime(row.recordedAt)}`,
     ),
     ...listSlot(
       "Forced to info as a retrospective",
       byKind("hist"),
-      (row) => `LLM ${row.llmLevel} → shown ${row.shownLevel} · ${voteText(row, votes)}${sentNote(row)} · ${row.source} · ${fmtTime(row.recordedAt)}`,
+      (row) => `LLM ${row.llmLevel} → shown ${row.shownLevel} · ${voteText(row, joins)}${sentNote(row)} · ${row.source} · ${fmtTime(row.recordedAt)}`,
     ),
     ...listSlot(
       "Critical or high badge with no LLM label",
@@ -324,7 +360,7 @@ export function evaluateHeadlineDecisions(
     {
       kind: "table",
       title: "By day",
-      headers: ["Day", "LLM crit/high", "Cap", "Lock", "Retro", "Badges", "Sent crit, held"],
+      headers: ["Day", "LLM crit/high", "Cap", "Lock", "Retro", "Badges", "Sent crit: lower / absent / all"],
       rows: recorded.slice(-TABLE_DAYS).map((d) => [
         d.day.slice(5),
         String(d.llmAlertLevel),
@@ -332,7 +368,7 @@ export function evaluateHeadlineDecisions(
         String(d.lock),
         String(d.hist),
         String(d.keywordBadges),
-        d.sentCritical === null ? "n/a" : `${d.sentHeld} of ${d.sentCritical}`,
+        d.sentCritical === null ? "n/a" : `${d.sentHeld} / ${d.sentNotShown ?? 0} / ${d.sentCritical}`,
       ]),
     },
   ];
@@ -345,8 +381,12 @@ export function evaluateHeadlineDecisions(
     cause: triggered.map((g) => `${g.label}: ${g.summary}`).join(" · ") || undefined,
     nextAction: triggered.some((g) => g.severity === "red")
       ? "Check the digest function logs on Vercel for \"[redis] runRedisPipeline\" and \"decision audit write failed\""
-      : triggered.length > 0
+      : triggered.some((g) => g.id === TRUNCATED.id)
         ? "Raise DECISION_AUDIT_MAX_FIELDS in both files that pin it"
+        : triggered.length > 0
+          ? alertLog?.truncated || votesCutShort
+            ? "Raise the read limit that was reached: maxRowsPerDay for the alert log, TRIAL_LOG_PAGES for the trial log"
+            : "Find what wrote the unreadable rows named above"
         : reviewDue
           ? "Review the cases and decide each rule: keep, or remove (#13302, #13303)"
           : undefined,
@@ -356,7 +396,7 @@ export function evaluateHeadlineDecisions(
     guardrails,
     detailSlots: recording ? detailSlots : [{ kind: "alert_card", label: NOT_RECORDING.label, severity: "red", lines: [`No digest build wrote to news:decision-audit:v1:full:${opts.day}.`] }],
     immediateAlerts: [],
-    snapshot: { days } satisfies Snapshot,
+    snapshot: { days, firstRecordedDay } satisfies Snapshot,
   };
 }
 
@@ -367,7 +407,7 @@ export const headlineDecisionsSpec: ReadoutSpecDefinition = {
   hypothesis:
     "A daily record of every headline a keyword rule moved off the LLM's level shows, within two weeks, whether each rule can be removed.",
   primaryMetric: { id: "overridden_headlines_day", label: "Headlines a text rule moved off the LLM's level yesterday", unit: "headlines" },
-  guardrails: [NOT_RECORDING, NO_ROWS, TRUNCATED],
+  guardrails: [NOT_RECORDING, NO_ROWS, TRUNCATED, SIDE_PARTIAL],
   passLine: "None. This reports evidence for the owner's review of the cap, the 0.9 lock and the retrospective rule",
   killLine: "The digest stops recording",
   window: { kind: "rolling", days: REVIEW_AFTER_DAYS },
@@ -391,7 +431,7 @@ export const headlineDecisionsSpec: ReadoutSpecDefinition = {
       fetchDecisionAuditDays({ ...redis, days: [day] }),
       fetchScoreLogWindow({ ...redis, windowStartMs: dayStart, windowEndMs: dayStart + DAY_MS, now: ctx.now }),
       // The newest rows cover yesterday; the trial's own readout reads the whole log.
-      fetchPageShadowSnapshot({ ...redis, maxPages: 3, now: ctx.now }),
+      fetchPageShadowSnapshot({ ...redis, maxPages: TRIAL_LOG_PAGES, now: ctx.now }),
     ]);
     return evaluateHeadlineDecisions(
       { audit, scoreLog, pageShadow },

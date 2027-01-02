@@ -1063,7 +1063,7 @@ export async function fetchDecisionAuditDays(params: {
         }
         rows.push({
           ...row,
-          served: row.served || servedLater.has(field.slice(field.indexOf(":") + 1)),
+          served: row.served || servedLater.has(field),
           carriedOver: earlier.has(field),
         });
       }
