@@ -337,7 +337,7 @@ function locateReport(report) {
   if (titleBase.precision === 'unknown' && !titleCommune
     && /\b(?:incendie|feu|drame|explosion|accident|avalanche)\s+(?:du\s+Nouvel\s+[Aa]n\s+à\s+|de\s+|à\s+)Crans[- ]Montana\b/iu.test(title)
     && !separateIncidentAfterCrans) {
-    return { ...titleBase, redactedPersonalAddress: redacted };
+    return { ...titleBase, countryCode: 'CH', label: 'Unspecified location in CH', redactedPersonalAddress: redacted };
   }
   const base = geolocateReport({ ...report, title, summary });
   // Do not collapse a nationwide/multi-region alert headline (e.g. "63 départements")
@@ -350,27 +350,50 @@ function locateReport(report) {
   const commune = frenchLocality(evidence);
   if (commune) return { ...commune, redactedPersonalAddress: base.redactedPersonalAddress };
   // Fall back to French department or region (region / multi_area precision) when no
-  // commune resolved and the report is not foreign.
+  // commune resolved. Explicit French area evidence takes precedence over secondary foreign
+  // mentions, while a >3-area headline stays broad instead of narrowing from the summary.
   const sanitizedTitle = redactPersonalAddress(title).sanitized;
   const titleForeign = frenchForeignCountry(sanitizedTitle);
-  const titleAreas = !titleForeign ? frenchAreaLocation(sanitizedTitle, evidence) : undefined;
-  const areas = titleAreas ?? (!titleForeign && !nationwideAlert ? frenchAreaLocation(sanitizedSummary, evidence) : undefined);
-  if (areas) {
-    if (areas.length === 1) {
-      return { ...areas[0], redactedPersonalAddress: base.redactedPersonalAddress };
+  const titleAreaResult = titleForeign?.isHeading ? null : frenchAreaLocation(sanitizedTitle, evidence);
+  if (titleAreaResult && !titleAreaResult.tooBroad) {
+    if (titleAreaResult.areas.length === 1) {
+      return { ...titleAreaResult.areas[0], redactedPersonalAddress: base.redactedPersonalAddress };
     }
-    const multi = areas.map(({ label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }) =>
+    const multi = titleAreaResult.areas.map(({ label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }) =>
       ({ name: label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }));
     return buildMultiAreaLocation(multi, base.redactedPersonalAddress);
   }
-  // Tag clear foreign-country reports with their ISO2 code so FR / EU queries and
-  // France LLM consensus exclude them without manufacturing a map pin.
-  const foreign = titleForeign ?? frenchForeignCountry(evidence);
-  if (foreign) {
-    return { ...base, countryCode: foreign.countryCode, label: `Unspecified location in ${foreign.countryCode}` };
+  if (titleAreaResult?.tooBroad) {
+    return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  }
+  const titleExplicitFrance = /\ben France\b/u.test(sanitizedTitle) || nationwideAlert;
+  if (!titleForeign && !titleExplicitFrance) {
+    const summaryAreaResult = frenchAreaLocation(sanitizedSummary, evidence);
+    if (summaryAreaResult && !summaryAreaResult.tooBroad) {
+      if (summaryAreaResult.areas.length === 1) {
+        return { ...summaryAreaResult.areas[0], redactedPersonalAddress: base.redactedPersonalAddress };
+      }
+      const multi = summaryAreaResult.areas.map(({ label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }) =>
+        ({ name: label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }));
+      return buildMultiAreaLocation(multi, base.redactedPersonalAddress);
+    }
+    if (summaryAreaResult?.tooBroad) {
+      return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+    }
+  }
+  // Preserve explicit French headline scope before checking summary-only foreign mentions.
+  if (titleForeign && !titleExplicitFrance) {
+    return { ...base, countryCode: titleForeign.countryCode, label: `Unspecified location in ${titleForeign.countryCode}` };
+  }
+  if (titleExplicitFrance) {
+    return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  }
+  const summaryForeign = frenchForeignCountry(sanitizedSummary, { ignoreComparisons: true });
+  if (summaryForeign && !/\ben France\b/u.test(sanitizedSummary)) {
+    return { ...base, countryCode: summaryForeign.countryCode, label: `Unspecified location in ${summaryForeign.countryCode}` };
   }
   // Keep explicit national scope searchable without manufacturing a map pin.
-  if (/\ben France\b/u.test(evidence) || nationwideAlert) {
+  if (/\ben France\b/u.test(evidence)) {
     return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
   }
   return base;

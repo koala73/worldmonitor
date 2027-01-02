@@ -1534,7 +1534,11 @@ test('French department and region fallback resolves regional alerts while quara
   for (const [id, title, summary, expectedLabel, expectedAdmin1, expectedAdmin2] of [
     ['alpes-maritimes-vigilance', 'Les Alpes-Maritimes en vigilance orange avalanches et jaune neige-verglas', '', 'Alpes-Maritimes', "Provence-Alpes-Côte d'Azur", 'Alpes-Maritimes'],
     ['alpes-maritimes-lowercase-second', 'Tempête Eric : les Alpes-maritimes placés en vigilance neige-verglas', '', 'Alpes-Maritimes', "Provence-Alpes-Côte d'Azur", 'Alpes-Maritimes'],
+    ['alpes-maritimes-space', 'Tempête : les Alpes Maritimes en vigilance orange', '', 'Alpes-Maritimes', "Provence-Alpes-Côte d'Azur", 'Alpes-Maritimes'],
     ['var-vigilance', 'Tempête Éric : le Var placé en vigilance jaune vagues-submersion', '', 'Var', "Provence-Alpes-Côte d'Azur", 'Var'],
+    ['var-suspect-fled-spain', 'Un homme tué par balle dans le Var, le suspect en fuite en Espagne', '', 'Var', "Provence-Alpes-Côte d'Azur", 'Var'],
+    ['var-and-italy-floods', 'Inondations dans le Var et en Italie : des routes coupées', '', 'Var', "Provence-Alpes-Côte d'Azur", 'Var'],
+    ['jura-francais', 'Tempête dans le Jura français : des routes coupées', '', 'Jura', 'Bourgogne-Franche-Comté', 'Jura'],
     ['bas-rhin-heading', 'Bas-Rhin. Tempête Éric : plus de 150 sorties des pompiers et des vents à plus de 100km/h', '', 'Bas-Rhin', 'Grand Est', 'Bas-Rhin'],
     ['haut-rhin-a36', "Haut-Rhin. A36 : un piéton tué par un camion à hauteur de l'aire de la Porte d'Alsace, l'autoroute coupée", '', 'Haut-Rhin', 'Grand Est', 'Haut-Rhin'],
     ['sarthe-outage', 'Tempête Éric. 39 000 foyers privés d’électricité en Sarthe', '', 'Sarthe', 'Pays de la Loire', 'Sarthe'],
@@ -1566,12 +1570,31 @@ test('French department and region fallback resolves regional alerts while quara
     ['gironde-landes-fin', 'DIRECT. Tempête Éric : fin de la vigilance rouge en Gironde et dans les Landes, 13 départements toujours en vigilance orange', ['Gironde', 'Landes']],
     ['savoie-haute-savoie', 'La Savoie et la Haute-Savoie placées en vigilance orange neige-verglas, vent et avalanches', ['Haute-Savoie', 'Savoie']],
     ['loire-haute-loire', 'Météo. La tempête Éric balaie la Loire et la Haute-Loire : des rafales à 117 km/h', ['Haute-Loire', 'Loire']],
+    ['alpes-maritimes-endash-var', 'Tempête : inondations dans les Alpes–Maritimes et dans le Var', ['Alpes-Maritimes', 'Var']],
+    ['alsace-et-moselle', 'Tempête : des milliers de foyers privés d’électricité en Alsace et en Moselle', ['Alsace', 'Moselle']],
   ]) {
     const loc = await locate(id, title);
     assert.equal(loc.precision, 'multi_area', id);
     assert.deepEqual(loc.countryCodes, ['FR'], id);
     assert.equal(loc.eligibleForPreciseMapQuery, false, id);
     assert.deepEqual(loc.areas.map(a => a.name).sort(), expectedAreas, id);
+  }
+
+  // Broad >3-area headlines and explicit France scope stay unspecified FR without summary narrowing
+  // or secondary foreign mentions hijacking the country code.
+  for (const [id, title, summary] of [
+    ['four-dept-vigilance', 'Tempête : la Gironde, les Landes, la Dordogne et le Lot en vigilance orange', ''],
+    ['four-dept-space-vigilance', 'Tempête : le Var, les Alpes Maritimes, la Gironde et le Lot en vigilance orange', ''],
+    ['four-dept-no-summary-narrowing', 'Tempête : inondations en Gironde, dans les Landes, en Dordogne et dans le Lot', 'De nombreux habitants sont évacués en Gironde.'],
+    ['france-summary-comparison', 'Incendie en France : 20 habitants évacués', 'Un incendie similaire avait fait dix morts en Espagne en 2024.'],
+    ['france-shipment-turkey', 'Incendie dans un entrepôt en France : des véhicules destinés à la Turquie détruits', ''],
+    ['france-born-1980-belgium', 'Un homme né en 1980 en Belgique poignardé en France', ''],
+    ['france-born-leading-belgium', 'Né en Belgique, un homme poignardé en France', ''],
+    ['france-after-belgium-catastrophe', 'Après la catastrophe en Belgique, un bar évacué en France', ''],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'unknown', id);
+    assert.equal(loc.countryCode, 'FR', id);
   }
 
   // Cross-border medical transfer ("Hospitalisé en Belgique") must not veto a French commune ("Longwy").
@@ -1594,13 +1617,16 @@ test('French department and region fallback resolves regional alerts while quara
   assert.equal(nationalRoundup.precision, 'unknown');
   assert.equal(nationalRoundup.countryCode, 'FR');
 
-  // Lowercase common words and non-department idioms must not resolve to French departments.
+  // Lowercase common words, non-department idioms, and secondary foreign arrest/shipment mentions
+  // must neither resolve to French departments nor quarantine an unlocated French incident abroad.
   for (const [id, title] of [
     ['tunnel-manche', 'Trafic ferroviaire interrompu dans le tunnel sous la Manche après un incident technique'],
     ['a-l-aube', 'Incendie dans un entrepôt à l’aube : 20 habitants évacués'],
+    ['suspect-arrested-belgium', 'Incendie dans un immeuble : le suspect a été interpellé en Belgique'],
   ]) {
     const loc = await locate(id, title);
     assert.equal(loc.precision, 'unknown', id);
+    assert.equal(loc.countryCode, undefined, id);
   }
 
   // Foreign world-news reports from FR regional feeds get tagged with their foreign ISO2 code (quarantined from FR).
@@ -1610,7 +1636,12 @@ test('French department and region fallback resolves regional alerts while quara
     ['cachemire-indien', 'Avalanches dans le Cachemire indien : au moins 43 morts et 26 disparus', '', 'IN'],
     ['californie-storm', 'La Californie passe le jour de l’An sous une puissante tempête, alimentée par El Niño', '', 'US'],
     ['allemagne-storm', 'Allemagne. Tempête Éric : une blessée grave à Freiburg, un train évacué dans le Bade-Wurtemberg', '', 'DE'],
+    ['bade-wurtemberg-space', 'Tempête : routes coupées dans le Bade Wurtemberg', '', 'DE'],
+    ['belgique-heading-nord', 'Belgique. Tempête : des routes coupées dans le Nord', '', 'BE'],
     ['swiss-jura', 'Jura. Tempête : 500 foyers privés d’électricité ce matin', 'Les coupures touchent le canton du Jura en Suisse.', 'CH'],
+    ['jura-suisse', 'Tempête dans le Jura suisse : des routes coupées', '', 'CH'],
+    ['ardennes-belges', 'Tempête dans les Ardennes belges : des routes coupées', '', 'BE'],
+    ['crans-montana-ch', 'Incendie de Crans-Montana : un immeuble évacué, trois blessés', '', 'CH'],
     ['cuba-onu', 'Opposant arrêté, réunion d’urgence à l’ONU : la situation à Cuba menacée de nouvelles frappes américaines', 'Au lendemain du bombardement du port de La Havane, réunion à 16 heures, heure de Paris.', 'CU'],
   ]) {
     const loc = await locate(id, title, summary);

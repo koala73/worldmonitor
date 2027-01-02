@@ -56,10 +56,10 @@ const FRENCH_MONTH = /(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septem
 const FRENCH_MONTH_NAMES = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'] as const;
 const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.source}\s+((?:19|20)\d{2})\b`);
 const FRENCH_TRIAL_MONTH_RE = new RegExp(
-  String.raw`\b(?:ser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)|bientot jugee?s?|va comparaitre|doit comparaitre|comparait(?:ra|ront)? (?:devant|au tribunal|en correctionnelle)|confrontee?s? a ses manquements au tribunal|les grands proces)\b`,
+  String.raw`\b(?:ser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)|bientot jugee?s?|va comparaitre|doit comparaitre|comparait(?:ra|ront)? (?:devant|au tribunal|en correctionnelle)|confrontee?s? a ses manquements au tribunal|les grands proces(?: et (?:les )?decisions de justice)? attendue?s? en 20\d{2})\b`,
 );
 const FRENCH_COURTHOUSE_EMERGENCY_RE =
-  /\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|(?:ouvre|ouvrent|ouvert) le feu|fusillade|coups? de feu|coups? de couteau|poignardee?s?|incendie)\b.{0,25}\b(?:au|du|dans le|devant le) tribunal\b|\btribunal(?:\s+(?:judiciaire|correctionnel|administratif|de commerce|de grande instance))?(?:\s+(?:de|du|des|d')\s*(?:(?:la|le|les)\s+)?[a-z'-]+){0,2}\s+(?:(?:est|a ete|en cours d')\s*)?(?:evacuee?s?|evacuation|en flammes|en feu|sous alerte(?: a la bombe)?|visee? par|frappee? par|touchee? par)\b/;
+  /\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|(?:ouvre|ouvrent|ouvert) le feu|fusillade|coups? de feu|coups? de couteau|poignardee?s?|incendie)\b.{0,25}\b(?:au|du|dans le|devant le) (?:tribunal|palais de justice)\b|\b(?:tribunal|palais de justice)(?:\s+(?:judiciaire|correctionnel|administratif|de commerce|de grande instance))?(?:\s+(?:de|du|des|d')\s*(?:(?:la|le|les)\s+)?[a-z'-]+){0,2}\s+(?:(?:est|a ete|en cours d')\s*)?(?:evacuee?s?|evacuation|en flammes|en feu|sous alerte(?: a la bombe)?|visee? par|frappee? par|touchee? par)\b/;
 const FRENCH_MONTHS_AFTER_RE =
   /\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|[2-9]|\d{2,})\s+mois(?:\s+a la rue)?\s+apres\b/;
 const FRENCH_NEW_INCIDENT_AFTER_PAST_RE =
@@ -88,7 +88,9 @@ const FRENCH_TRIBUTE_EMERGENCY_RE =
 // Foreign armed-conflict and military-operation dispatches belong to geopolitical conflict feeds,
 // not civil public-safety incident reporting.
 const FRENCH_ARMED_CONFLICT_TITLE_RE =
-  /(?:^\s*guerre (?:en|au|aux|dans)\b|\b(?:(?<!pour un )cessez-le-feu|frappes? (?:aeriennes?|israeliennes?|russes?|iraniennes?|de drones?)|bombardements? (?:de l'armee|aeriens?|russes?|israeliens?)|(?:les etats-unis|israel|la russie|l'iran) (?:et (?:israel|les etats-unis) )?frappe(?:nt)?\b|\d+\s+combattants? (?:ont ete )?tues?|combattants? tues? (?:par|d'apres) l'armee|contre des (?:rebelles|insurges|djihadistes))\b)/;
+  /(?:^\s*guerre (?:en ukraine|au moyen-orient|a gaza|dans la bande de gaza|au liban|au soudan|en syrie|en iran|en israel|entre )\b|\b(?:(?<!pour (?:un|le) )cessez-le-feu|frappes? (?:aeriennes?|israeliennes?|russes?|iraniennes?|de drones?)|bombardements? (?:de l'armee|aeriens?|russes?|israeliens?)|(?:les etats-unis|israel|la russie|l'iran) (?:et (?:israel|les etats-unis) )?frappe(?:nt)?\b|\d+\s+combattants? (?:ont ete )?tues?|combattants? tues? (?:par|d'apres) l'armee)\b)/;
+const FRENCH_DOMESTIC_CIVIL_EMERGENCY_RE =
+  /\b(?:manifestations?|rassemblements?|corteges?|blocages?|greves?|heurts|affrontements|alerte a la bombe|colis suspect|evacuation|evacuee?s?|fuite de gaz|fuite chimique|operation de police|policiers?|gendarmes?|pompiers?|braquage|prise d'otage|coups? de couteau|poignardee?s?|fusillade|incendie)\b/;
 
 const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
 const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
@@ -855,8 +857,7 @@ export function classifyReport(
   } else if (
     !targetedLifecycle && (
       FRENCH_NON_INCIDENT_TITLE_RE.test(title) ||
-      (FRENCH_ARMED_CONFLICT_TITLE_RE.test(title) &&
-        !/\b(?:manifestation|rassemblement|cortege|blocage|heurts|affrontements)\b/.test(title)) ||
+      (FRENCH_ARMED_CONFLICT_TITLE_RE.test(title) && !FRENCH_DOMESTIC_CIVIL_EMERGENCY_RE.test(title)) ||
       (FRENCH_TESTIMONY_OR_APPEAL_TITLE_RE.test(title) &&
         !RECENT_EVENT_RE.test(title) &&
         !FRENCH_ONGOING_EMERGENCY_RE.test(title)) ||

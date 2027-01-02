@@ -497,8 +497,14 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['Travaux : la route sera coupée dès lundi jusqu’en mars 2027', ''],
     ['Travaux : la ligne sera coupée jusqu’en mars 2027', ''],
     ['Manifestation pour un cessez-le-feu à Paris : heurts avec la police', ''],
+    ['Manifestations pour le cessez-le-feu à Paris : affrontements avec la police', ''],
+    ['Grève pour le cessez-le-feu à Paris : trafic ferroviaire interrompu', ''],
+    ['Alerte à la bombe à Lyon lors d’une conférence sur les frappes israéliennes', ''],
+    ['Les grands procès interrompus par une alerte à la bombe au palais de justice de Paris', ''],
     ['Guerre des gangs à Marseille : un homme blessé par balle', ''],
+    ['Guerre dans les quartiers nord de Marseille : un homme blessé par balle', ''],
     ['Opération de police contre des narcotrafiquants à Marseille : des coups de feu échangés', ''],
+    ['Opération de police contre des djihadistes à Marseille : des coups de feu échangés', ''],
   ] as const) {
     assert.equal(classify(title, summary).inclusion.included, true, title);
   }

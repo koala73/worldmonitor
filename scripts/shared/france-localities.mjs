@@ -4,6 +4,7 @@ import departments from './france-communes.json' with { type: 'json' };
 import { haversineKm } from './geo-distance.js';
 
 const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae');
+const normalizeKey = text => normalize(text).replace(/[-–\s]+/g, ' ').trim();
 // These French names also denote prominent foreign places. Require evidence
 // of the French department even if there is just one domestic match.
 const internationalNames = new Set([
@@ -72,30 +73,35 @@ function computeAreaStats(communes) {
 
 const areaByKey = new Map();
 const communesByRegion = new Map();
+const deptKeysByRegion = new Map();
 const alsaceCommunes = [];
 for (const { name, region, communes } of departments) {
+  const deptKey = normalizeKey(name);
   if (name === 'Bas-Rhin' || name === 'Haut-Rhin') alsaceCommunes.push(...communes);
   if (region !== name) {
     const list = communesByRegion.get(region) ?? [];
     list.push(...communes);
     communesByRegion.set(region, list);
+    const dk = deptKeysByRegion.get(region) ?? new Set();
+    dk.add(deptKey);
+    deptKeysByRegion.set(region, dk);
   }
   if (name === 'Paris') continue;
   const { coordinates, maxDist } = computeAreaStats(communes);
-  const key = normalize(name);
-  areaByKey.set(key, {
-    key,
+  areaByKey.set(deptKey, {
+    key: deptKey,
     label: name,
     region,
     department: name,
     kind: 'department',
+    containsDepartments: new Set([deptKey]),
     coordinates,
     uncertaintyRadiusKm: Math.max(20, Math.round(maxDist)),
   });
 }
 for (const [region, communes] of communesByRegion) {
   const { coordinates, maxDist } = computeAreaStats(communes);
-  const key = normalize(region);
+  const key = normalizeKey(region);
   if (!areaByKey.has(key)) {
     areaByKey.set(key, {
       key,
@@ -103,6 +109,7 @@ for (const [region, communes] of communesByRegion) {
       region,
       department: undefined,
       kind: 'region',
+      containsDepartments: deptKeysByRegion.get(region) ?? new Set(),
       coordinates,
       uncertaintyRadiusKm: Math.max(30, Math.round(maxDist)),
     });
@@ -116,6 +123,7 @@ if (alsaceCommunes.length > 0) {
     region: 'Grand Est',
     department: undefined,
     kind: 'region',
+    containsDepartments: new Set(['bas rhin', 'haut rhin']),
     coordinates,
     uncertaintyRadiusKm: Math.max(30, Math.round(maxDist)),
   });
@@ -135,7 +143,8 @@ const FOREIGN_EXTRA_ALIASES = [
   ['new jersey', 'US'], ['new york', 'US'], ['vermont', 'US'], ['los angeles', 'US'], ['chicago', 'US'], ['miami', 'US'],
   ['etats-unis', 'US'], ['etats unis', 'US'],
   ['quebec', 'CA'], ['ontario', 'CA'], ['montreal', 'CA'],
-  ['crans-montana', 'CH'], ['crans montana', 'CH'], ['valais', 'CH'], ['montreux', 'CH'], ['lausanne', 'CH'], ['zurich', 'CH'], ['geneve', 'CH'], ['berne', 'CH'],
+  ['crans-montana', 'CH'], ['crans montana', 'CH'], ['jura suisse', 'CH'], ['valais', 'CH'], ['montreux', 'CH'], ['lausanne', 'CH'], ['zurich', 'CH'], ['geneve', 'CH'], ['berne', 'CH'],
+  ['ardennes belges', 'BE'],
   ['bade-wurtemberg', 'DE'], ['baviere', 'DE'], ['freiburg', 'DE'], ['fribourg-en-brisgau', 'DE'], ['berlin', 'DE'], ['munich', 'DE'], ['francfort', 'DE'], ['hambourg', 'DE'],
   ['belarus', 'BY'], ['bielorussie', 'BY'],
   ['kiev', 'UA'], ['kyiv', 'UA'], ['donbass', 'UA'], ['crimee', 'UA'], ['kharkiv', 'UA'], ['odessa', 'UA'],
@@ -158,17 +167,24 @@ const FOREIGN_EXTRA_ALIASES = [
   ['sydney', 'AU'], ['melbourne', 'AU'],
 ];
 const foreignCodeByKey = new Map();
+const foreignPatternLabels = [];
 for (const code of Object.keys(centroids)) {
   if (domestic.has(code) || foreignCountrySkip.has(code)) continue;
-  const key = normalize(regionNames.of(code)).replace(/[^a-z'-]+/g, ' ').trim();
-  if (key && !foreignCodeByKey.has(key)) foreignCodeByKey.set(key, code);
+  const rawName = regionNames.of(code);
+  const key = normalizeKey(rawName.replace(/[^a-zA-ZÀ-ÿ'’\-\s]+/g, ' '));
+  if (key && !foreignCodeByKey.has(key)) {
+    foreignCodeByKey.set(key, code);
+    foreignPatternLabels.push(rawName.replace(/[^a-zA-ZÀ-ÿ'’\-\s]+/g, ' ').trim());
+  }
 }
 for (const [alias, code] of FOREIGN_EXTRA_ALIASES) {
-  foreignCodeByKey.set(alias, code);
+  const key = normalizeKey(alias);
+  foreignCodeByKey.set(key, code);
+  foreignPatternLabels.push(alias);
 }
-const foreignKeysSorted = [...foreignCodeByKey.keys()].sort((a, b) => b.length - a.length);
+const foreignLabelsSorted = [...new Set(foreignPatternLabels)].sort((a, b) => b.length - a.length);
 const FOREIGN_NAME_RE = new RegExp(
-  `(?<![\\p{L}-])(${foreignKeysSorted.map(key => toFrenchCaseAwarePattern(key, true)).join('|')})(?![\\p{L}-])`,
+  `(?<![\\p{L}-])(${foreignLabelsSorted.map(label => toFrenchCaseAwarePattern(label, true)).join('|')})(?![\\p{L}-])`,
   'gu',
 );
 const departmentNames = new Set(departments.map(d => d.name.toLowerCase()));
@@ -408,25 +424,40 @@ export function frenchLocality(text, fullEvidence = text) {
   };
 }
 
-const PLACE_NP = String.raw`(?:(?:le|la|les)\s+|l['’])?\p{Lu}[\p{L}’'-]*(?:\s+(?:(?:de(?:\s+la)?|du|des|la|le|les|et|sur|sous)\s+|d['’])?\p{Lu}[\p{L}’'-]*)*`;
+const PLACE_NP = String.raw`(?:(?:[Ll]e|[Ll]a|[Ll]es)\s+|[Ll]['’])?\p{Lu}[\p{L}’'-]*(?:\s+(?:(?:de(?:\s+la)?|du|des|la|le|les|et|sur|sous)\s+|d['’])?\p{Lu}[\p{L}’'-]*)*`;
+const BIRTH_DATE_OPT = String.raw`(?:\s+(?:en\s+\d{4}|le\s+\d{1,2}(?:er)?\s+[\p{L}]+(?:\s+\d{4})?),?)?`;
 const BIOGRAPHICAL_OR_REFUGE_FOREIGN_RE = new RegExp(
-  `\\b(?:originaires?|n[ée]e?s?|r[ée]sidant|domicili[ée]e?s?|demeurant|habitant|vivant|qui\\s+(?:r[ée]side(?:nt)?|habite(?:nt)?|vit|vivent)|de\\s+nationalit[ée])\\s+(?:(?:en|au|aux|de\\s+(?:la\\s+|l['’])?|du|des|dans\\s+(?:le|la|les|l['’]))\\s+|d['’])?${PLACE_NP}|\\b(?:sa\\s+famille|ses\\s+enfants|sa\\s+femme|sa\\s+fille|son\\s+fils|ses\\s+proches)\\s+(?:est\\s+|sont\\s+)?[àa]\\s+l['’]abri\\s+(?:en|au|aux|[àa]|dans)\\s+${PLACE_NP}`,
+  `\\b(?:[Oo]riginaires?|[Nn][ée]e?s?${BIRTH_DATE_OPT}|[Rr][ée]sidant|[Dd]omicili[ée]e?s?|[Dd]emeurant|[Hh]abitant|[Vv]ivant|[Qq]ui\\s+(?:r[ée]side(?:nt)?|habite(?:nt)?|vit|vivent)|[Dd]e\\s+nationalit[ée])\\s+(?:(?:en|au|aux|de\\s+(?:la\\s+|l['’])?|du|des|dans\\s+(?:le|la|les|l['’]))\\s+|d['’])?${PLACE_NP}|` +
+  `\\b(?:[Ss]a\\s+famille|[Ss]es\\s+enfants|[Ss]a\\s+femme|[Ss]a\\s+fille|[Ss]on\\s+fils|[Ss]es\\s+proches)\\s+(?:est\\s+|sont\\s+)?[àa]\\s+l['’]abri\\s+(?:en|au|aux|[àa]|dans)\\s+${PLACE_NP}`,
   'gu',
 );
 const FOREIGN_BACKGROUND_REFERENCE_RE = new RegExp(
-  `\\b(?:apr[èe]s|suite\\s+[àa]|depuis|comme)\\s+(?:l['’]|le\\s+|la\\s+)?(?:incendie|feu|drame|explosion|accident|avalanche|trag[ée]die|catastrophe)\\s+(?:du\\s+Nouvel\\s+[Aa]n\\s+[àa]\\s+|de\\s+(?:la\\s+|l['’])?|[àa]\\s+|en\\s+|au\\s+|aux\\s+)${PLACE_NP}`,
+  `\\b(?:[Aa]pr[èe]s|[Ss]uite\\s+[àa]|[Dd]epuis|[Cc]omme)\\s+(?:l['’]|le\\s+|la\\s+)?(?:incendie|feu|drame|explosion|accident|avalanche|trag[ée]die|catastrophe)\\s+(?:du\\s+Nouvel\\s+[Aa]n\\s+[àa]\\s+|de\\s+(?:la\\s+|l['’])?|[àa]\\s+|en\\s+|au\\s+|aux\\s+)${PLACE_NP}`,
   'gu',
 );
+const FOREIGN_SECONDARY_FOLLOWUP_RE = new RegExp(
+  `\\b(?:[Ee]n\\s+fuite|[Ff]uit|[Ss]['’]est\\s+enfui(?:e)?|[Aa]\\s+fui|[Rr]echerch[ée]e?s?|[Ii]nterpell[ée]e?s?|[Aa]rr[êe]t[ée]e?s?|[Éé]crou[ée]e?s?|[Ii]ncarc[ée]r[ée]e?s?|[Ee]xtrad[ée]e?s?|[Dd][ée]tenu(?:e|es|s)?|[Pp]lac[ée]e?s?\\s+en\\s+(?:garde\\s+[àa]\\s+vue|d[ée]tention)|[Jj]ug[ée]e?s?|[Cc]ondamn[ée]e?s?|[Dd]estin[ée]e?s?|[Àà]\\s+destination|[Ee]n\\s+direction|[Ee]n\\s+provenance|[Ee]xport[ée]e?s?|[Ii]mport[ée]e?s?|[Ee]nvoy[ée]e?s?|[Ll]ivr[ée]e?s?|[Ee]n\\s+partance\\s+pour)\\s+(?:(?:[àa]|en|au|aux|pour|vers|de|du|des|dans\\s+(?:le|la|les|l['’]))\\s+|d['’])?${PLACE_NP}`,
+  'gu',
+);
+const FOREIGN_COMPARISON_SENTENCE_RE =
+  /\b(?:similaire|comparable|analogue|comme\s+(?:celui|celle|en|au|aux)|avait\s+(?:fait|frappe|touche|cause)|en\s+(?:19|20)\d{2})\b/;
 
 // Detect clear foreign event locations in French reports (country, foreign state/region,
-// or unambiguous foreign city) while ignoring biographical origin, refuge, or comparisons.
-export function frenchForeignCountry(text) {
+// or unambiguous foreign city) while ignoring biographical origin, refuge, suspect flight/arrest,
+// shipment destinations, and historical comparisons.
+export function frenchForeignCountry(text, { ignoreComparisons = false } = {}) {
   if (!text) return undefined;
-  const cleaned = text
+  const segments = ignoreComparisons
+    ? text.split(/(?<=[.!?;])\s+/).filter(s => !FOREIGN_COMPARISON_SENTENCE_RE.test(normalize(s)))
+    : [text];
+  const joined = segments.join(' ');
+  if (!joined.trim()) return undefined;
+  const cleaned = joined
     .replace(BIOGRAPHICAL_OR_REFUGE_FOREIGN_RE, ' ')
-    .replace(FOREIGN_BACKGROUND_REFERENCE_RE, ' ');
+    .replace(FOREIGN_BACKGROUND_REFERENCE_RE, ' ')
+    .replace(FOREIGN_SECONDARY_FOLLOWUP_RE, ' ');
   for (const m of cleaned.matchAll(FOREIGN_NAME_RE)) {
-    const key = normalize(m[1]).replace(/\s+/g, ' ').trim();
+    const key = normalizeKey(m[1]);
     const code = foreignCodeByKey.get(key);
     if (!code) continue;
     const rawBefore = cleaned.slice(0, m.index);
@@ -448,23 +479,25 @@ export function frenchForeignCountry(text) {
     const isSubject = /(?:^|[:.!?;]\s+)(?:(?:le|la|les)\s+|l')?$/.test(normBefore)
       && /^(?:\s+et\s+(?:(?:le|la|les)\s+|l')?[\p{L}'-]+)?\s+(?:passe(?:nt)?|frappe(?:nt)?|touchee?s?|frappee?s?|balayee?s?|menacee?s?|deplore(?:nt)?|riposte(?:nt)?|subit|subissent|affronte(?:nt)?|en\s+alerte)\b/u.test(normAfter);
     if (isHeading || isParenthetical || isLocative || isSubject) {
-      return { countryCode: code, label: m[1] };
+      return { countryCode: code, label: m[1], isHeading };
     }
   }
   return undefined;
 }
 
 const AREA_RESPONDER_OR_NON_SITE_RE = new RegExp(
-  `\\b(?:renforts|pompiers|sapeurs-pompiers|secours|policiers|gendarmes|militaires|[ée]quipes)\\s+(?:venus|venue?s?|envoy[ée]e?s?|d[ée]p[êe]ch[ée]e?s?|en\\s+provenance)\\s+(?:de\\s+(?:la\\s+|l['’])?|du\\s+|des\\s+|d['’])${PLACE_NP}|` +
-  `\\b(?:signal[ée]e?s?|alert[ée]e?s?)\\s+par\\s+les\\s+(?:secours|pompiers|gendarmes|policiers)\\s+(?:en|dans\\s+(?:le|la|les|l['’]))\\s*${PLACE_NP}|` +
-  `\\b(?:originaires?|n[ée]e?s?|r[ée]sidant|domicili[ée]e?s?|demeurant|habitant|vivant|qui\\s+(?:r[ée]side(?:nt)?|habite(?:nt)?|vit|vivent))\\s+(?:(?:en|dans\\s+(?:le|la|les|l['’])|de\\s+(?:la\\s+|l['’])?|du\\s+|des\\s+)\\s*|d['’])${PLACE_NP}|` +
-  `\\b(?:sous|travers[ée]e?\\s+de|c[ôo]tes?\\s+de|d[ée]troit\\s+de)\\s+la\\s+Manche\\b|\\bPorte\\s+d['’]Alsace\\b`,
+  `\\b(?:[Rr]enforts|[Pp]ompiers|[Ss]apeurs-pompiers|[Ss]ecours|[Pp]oliciers|[Gg]endarmes|[Mm]ilitaires|[Éé]quipes)\\s+(?:venus|venue?s?|envoy[ée]e?s?|d[ée]p[êe]ch[ée]e?s?|en\\s+provenance)\\s+(?:de\\s+(?:la\\s+|l['’])?|du\\s+|des\\s+|d['’])${PLACE_NP}|` +
+  `\\b(?:[Ss]ignal[ée]e?s?|[Aa]lert[ée]e?s?)\\s+par\\s+les\\s+(?:secours|pompiers|gendarmes|policiers)\\s+(?:en|dans\\s+(?:le|la|les|l['’]))\\s*${PLACE_NP}|` +
+  `\\b(?:[Oo]riginaires?|[Nn][ée]e?s?${BIRTH_DATE_OPT}|[Rr][ée]sidant|[Dd]omicili[ée]e?s?|[Dd]emeurant|[Hh]abitant|[Vv]ivant|[Qq]ui\\s+(?:r[ée]side(?:nt)?|habite(?:nt)?|vit|vivent))\\s+(?:(?:en|dans\\s+(?:le|la|les|l['’])|de\\s+(?:la\\s+|l['’])?|du\\s+|des\\s+)\\s*|d['’])${PLACE_NP}|` +
+  `\\b(?:[Ss]ous|[Tt]ravers[ée]e?\\s+de|[Cc][ôo]tes?\\s+de|[Dd][ée]troit\\s+de)\\s+la\\s+Manche\\b|\\bPorte\\s+d['’]Alsace\\b`,
   'gu',
 );
 const AREA_ALERT_CONTEXT_RE = /\b(?:vigilance|alerte|tempete|pluie|vent|neige|inondation|crues?|verglas|orages?|avalanches?|vagues-submersion)\b/;
 const AREA_QUALIFYING_COMMUNE_RE = /(?:^|[\s,:.;!?])(?:a|au|aux)\s+((?:(?:le|la|les)\s+|l')?[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2})(?:,\s*|\s+)(?:en|dans\s+(?:le|la|les|l'))\s*$/;
-// Departments whose name also exists as a foreign sub-national area (Canton du Jura, Vienna).
-const CROSS_BORDER_AREA_KEYS = new Set(['jura', 'vienne']);
+// Departments whose name also exists as a foreign sub-national area (Canton du Jura, Vienna, Ardennes belges).
+const CROSS_BORDER_AREA_KEYS = new Set(['jura', 'vienne', 'ardennes']);
+const FOREIGN_ADJECTIVE_AFTER_RE =
+  /^\s+(?:suisses?|belges?|allemand(?:e|es|s)?|italien(?:ne|nes|s)?|espagnol(?:e|es|s)?|luxembourgeois(?:e|es)?|britanniques?|anglais(?:e|es)?|americain(?:e|es|s)?|canadien(?:ne|nes|s)?|autrichien(?:ne|nes|s)?)\b/;
 
 function isConflictingCommuneDepartment(normBefore, area) {
   const m = normBefore.match(AREA_QUALIFYING_COMMUNE_RE);
@@ -472,15 +505,15 @@ function isConflictingCommuneDepartment(normBefore, area) {
   const communeKey = m[1].trim();
   const choices = index.get(communeKey);
   if (!choices) return false;
-  return !choices.some(c => normalize(c.department) === area.key || normalize(c.region) === area.key);
+  return !choices.some(c => normalizeKey(c.department) === area.key || normalizeKey(c.region) === area.key);
 }
 
 // Resolve explicit French department or administrative region mentions to `region`-precision
-// areas (returning 1-3 unique areas, or undefined when foreign/ambiguous/too broad).
+// areas. Returns `{ areas, tooBroad }` when French areas are detected (`tooBroad: true` when
+// >3 areas are named so callers do not narrow a broad headline from the summary), or `null`.
 export function frenchAreaLocation(text, fullEvidence = text) {
-  if (!text) return undefined;
-  if (frenchForeignCountry(text)) return undefined;
-  const foreignInFullEvidence = fullEvidence !== text && Boolean(frenchForeignCountry(fullEvidence));
+  if (!text) return null;
+  const foreignInFullEvidence = Boolean(frenchForeignCountry(fullEvidence));
   const cleaned = stripNearbyCities(text).replace(AREA_RESPONDER_OR_NON_SITE_RE, ' ');
   const normCleaned = normalize(cleaned);
   const hasAlertContext = AREA_ALERT_CONTEXT_RE.test(normCleaned);
@@ -489,16 +522,17 @@ export function frenchAreaLocation(text, fullEvidence = text) {
   let prevEnd = -1;
 
   for (const m of cleaned.matchAll(AREA_NAME_RE)) {
-    const rawKey = normalize(m[1]).replace(/\s+/g, ' ').trim();
+    const rawKey = normalizeKey(m[1]);
     const key = rawKey === 'reunion' ? 'la reunion' : rawKey;
     const area = areaByKey.get(key);
     if (!area) continue;
-    if (foreignInFullEvidence && CROSS_BORDER_AREA_KEYS.has(area.key)) continue;
     const rawBefore = cleaned.slice(0, m.index);
     const normBefore = normalize(rawBefore);
     const rawAfter = cleaned.slice(m.index + m[0].length);
     const normAfter = normalize(rawAfter);
 
+    if (FOREIGN_ADJECTIVE_AFTER_RE.test(normAfter)) continue;
+    if (foreignInFullEvidence && CROSS_BORDER_AREA_KEYS.has(area.key)) continue;
     if (/\b(?:canton|province|comte|etat|royaume|duche)\s+(?:du|de\s+la|des|de|d')\s*$/.test(normBefore)) continue;
     if (area.key === 'nord' && /^(?:\s+(?:de\s+(?:la|l'|le)|du|des|d')|-(?:est|ouest))\b/.test(normAfter)) continue;
     if (area.key === 'vienne' && /(?:^|[.:!?]\s+|\s)(?:a|au)\s+$/.test(normBefore)) continue;
@@ -514,7 +548,7 @@ export function frenchAreaLocation(text, fullEvidence = text) {
       || (hasAlertContext && /(?:^|[\s,(:\-–—])pour\s+(?:(?:le|la|les)\s+|l')$/.test(normBefore))
       || /\b(?:routes|departement|prefet|prefete|prefecture|stations?|massif)\s+(?:de\s+la\s+|de\s+l'|du\s+|des\s+|de\s+|d')$/.test(normBefore);
     const isAlertSubject = /(?:^|[\s,:(\-–—])(?:(?:le|la|les)\s+|l')$/.test(normBefore)
-      && /^(?:(?:,\s*|\s+et\s+)(?:(?:le|la|les)\s+|l')?[\p{L}'-]+){0,2}\s+(?:(?:desormais|toujours|encore|de\s+nouveau)\s+)?(?:placee?s?\s+en\s+vigilance|en\s+vigilance|passe(?:nt)?\s+en\s+vigilance|en\s+alerte|touchee?s?|frappee?s?|balayee?s?|sous\s+les\s+eaux|privee?s?\s+(?:d'electricite|de\s+courant))\b/u.test(normAfter);
+      && /^(?:(?:,\s*|\s+et\s+)(?:(?:le|la|les)\s+|l')?[a-z'-]+(?:\s+(?!et\b|en\b|place|passe|touche|frappe|balaye|sous\b|prive|desormais\b|toujours\b|encore\b|de\s+nouveau\b)[a-z'-]+){0,2}){0,8}\s+(?:(?:desormais|toujours|encore|de\s+nouveau)\s+)?(?:placee?s?\s+en\s+vigilance|en\s+vigilance|passe(?:nt)?\s+en\s+vigilance|en\s+alerte|touchee?s?|frappee?s?|balayee?s?|sous\s+les\s+eaux|privee?s?\s+(?:d'electricite|de\s+courant))\b/.test(normAfter);
     const isEventObject = /\b(?:balaie(?:nt)?|frappe(?:nt)?|touche(?:nt)?|traverse(?:nt)?|balayee?s?\s+par)\s+(?:(?:le|la|les)\s+|l')$/.test(normBefore);
     const isCoordinated = prevEnd >= 0
       && /^\s*(?:et|,)\s*(?:(?:en|dans)\s+)?(?:(?:le|la|les)\s+|l')?$/i.test(normalize(cleaned.slice(prevEnd, m.index)));
@@ -526,26 +560,30 @@ export function frenchAreaLocation(text, fullEvidence = text) {
     found.push(area);
   }
 
-  if (found.length === 0) return undefined;
-  // Drop a parent region if a child department in that region was explicitly matched.
-  const deptRegions = new Set(found.filter(a => a.kind === 'department').map(a => normalize(a.region)));
-  const filtered = deptRegions.size > 0
-    ? found.filter(a => a.kind === 'department' || !deptRegions.has(normalize(a.region)))
+  if (found.length === 0) return null;
+  // Drop a parent region only when one of its actual child departments was explicitly matched.
+  const deptKeys = new Set(found.filter(a => a.kind === 'department').map(a => a.key));
+  const filtered = deptKeys.size > 0
+    ? found.filter(a => a.kind === 'department' || ![...a.containsDepartments].some(dk => deptKeys.has(dk)))
     : found;
-  if (filtered.length === 0 || filtered.length > 3) return undefined;
-  return filtered.map(area => ({
-    precision: 'region',
-    label: area.label,
-    countryCode: 'FR',
-    coordinates: area.coordinates,
-    adminCodes: {
+  if (filtered.length === 0) return null;
+  if (filtered.length > 3) return { areas: [], tooBroad: true };
+  return {
+    tooBroad: false,
+    areas: filtered.map(area => ({
+      precision: 'region',
+      label: area.label,
       countryCode: 'FR',
-      admin1: area.region,
-      ...(area.department ? { admin2: area.department } : {}),
-    },
-    uncertaintyRadiusKm: area.uncertaintyRadiusKm,
-    provenance: 'gazetteer_disambiguated',
-    approximate: true,
-    eligibleForPreciseMapQuery: false,
-  }));
+      coordinates: area.coordinates,
+      adminCodes: {
+        countryCode: 'FR',
+        admin1: area.region,
+        ...(area.department ? { admin2: area.department } : {}),
+      },
+      uncertaintyRadiusKm: area.uncertaintyRadiusKm,
+      provenance: 'gazetteer_disambiguated',
+      approximate: true,
+      eligibleForPreciseMapQuery: false,
+    })),
+  };
 }
