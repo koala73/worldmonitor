@@ -2393,7 +2393,7 @@
     },
     {
       "name": "Mada Masr",
-      "url": "https://news.google.com/rss/search?q=site%3Amadamasr.com%20when%3A30d&hl=en-US&gl=US&ceid=US:en",
+      "url": "https://www.madamasr.com/en/feed/",
       "placements": [
         {
           "edition": "full",
@@ -2405,9 +2405,9 @@
     },
     {
       "name": "Times of Israel",
-      "url": "https://news.google.com/rss/search?q=site%3Atimesofisrael.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+      "url": "https://www.timesofisrael.com/news-sitemap.xml",
       "notes": [
-        "Direct Times of Israel RSS returns 403 to cloud IPs; Google News does not."
+        "Direct Times of Israel /feed/ returns 403 to cloud IPs; server digest reads news-sitemap.xml directly while browser fallback keeps Google News RSS."
       ],
       "placements": [
         {
@@ -2416,7 +2416,10 @@
           "serverOrder": 26,
           "browserOrder": 30
         }
-      ]
+      ],
+      "browser": {
+        "url": "https://news.google.com/rss/search?q=site%3Atimesofisrael.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
+      }
     },
     {
       "name": "Middle East Eye",
@@ -10875,7 +10878,7 @@
     },
     {
       "name": "Arab Times Kuwait",
-      "url": "https://news.google.com/rss/search?q=site%3Aarabtimesonline.com+when%3A7d&hl=en&gl=US&ceid=US%3Aen",
+      "url": "https://www.arabtimesonline.com/sitemaps/newsSitemap.xml",
       "lang": "en",
       "fetchInAllLanguages": true,
       "placements": [
@@ -10885,7 +10888,10 @@
           "browserOrder": 43,
           "serverOrder": 43
         }
-      ]
+      ],
+      "browser": {
+        "url": "https://news.google.com/rss/search?q=site%3Aarabtimesonline.com+when%3A7d&hl=en&gl=US&ceid=US%3Aen"
+      }
     },
     {
       "name": "Asia-Plus",
@@ -16742,7 +16748,7 @@
     },
     {
       "name": "Saudi Gazette",
-      "url": "https://news.google.com/rss/search?q=site%3Asaudigazette.com.sa+when%3A7d&hl=en&gl=US&ceid=US%3Aen",
+      "url": "https://saudigazette.com.sa/sitemaps/news_sitemap.xml",
       "lang": "en",
       "fetchInAllLanguages": true,
       "placements": [
@@ -16752,7 +16758,10 @@
           "browserOrder": 83,
           "serverOrder": 83
         }
-      ]
+      ],
+      "browser": {
+        "url": "https://news.google.com/rss/search?q=site%3Asaudigazette.com.sa+when%3A7d&hl=en&gl=US&ceid=US%3Aen"
+      }
     },
     {
       "name": "Schweizer Radio und Fernsehen (SRF)",
@@ -18131,7 +18140,7 @@
     },
     {
       "name": "Times of Oman",
-      "url": "https://news.google.com/rss/search?q=site%3Atimesofoman.com+when%3A7d&hl=en-US&gl=US&ceid=US%3Aen",
+      "url": "https://timesofoman.com/feed",
       "lang": "en",
       "fetchInAllLanguages": true,
       "placements": [
