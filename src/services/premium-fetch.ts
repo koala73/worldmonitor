@@ -204,11 +204,17 @@ function isOptionalAuthRpcTarget(input: RequestInfo | URL): boolean {
   try {
     const href = input instanceof Request ? input.url : String(input);
     const path = new URL(href, globalThis.location?.href ?? 'https://worldmonitor.app').pathname;
-    return (
-      PRO_FRESH_CACHE_RPC_PATHS.has(path)
-      || path === '/api/intelligence/v1/get-country-history'
-      || path === '/api/aviation/v1/search-google-flights'
-    );
+    return PRO_FRESH_CACHE_RPC_PATHS.has(path) || path === '/api/intelligence/v1/get-country-history';
+  } catch {
+    return false;
+  }
+}
+
+function isOptionalFlightSearchTarget(input: RequestInfo | URL): boolean {
+  try {
+    const href = input instanceof Request ? input.url : String(input);
+    const path = new URL(href, globalThis.location?.href ?? 'https://worldmonitor.app').pathname;
+    return path === '/api/aviation/v1/search-google-flights';
   } catch {
     return false;
   }
@@ -395,7 +401,7 @@ export async function premiumFetch(
   //    interceptor's wms_ attach and produce a 401 (see the file-level
   //    comment for the full chain). Falling through to step 3 instead lets
   //    the interceptor attach wms_ and the gateway accept it.
-  if (isPremiumRpcTarget(input, forcePremium)) {
+  if (isPremiumRpcTarget(input, forcePremium) || isOptionalFlightSearchTarget(input)) {
     try {
       let token = await resolveClerkToken();
       // Boot-window auth race: while Clerk/Convex bootstrap the session,
