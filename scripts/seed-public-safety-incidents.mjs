@@ -475,8 +475,8 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
   const batches = [];
   if (live?.apiKey) {
     const markets = [];
-    if (live.france !== false) markets.push(['FR', 'franceConsensusV1']);
-    if (live.us) markets.push(['US', 'usConsensusV1']);
+    if (live.france !== false) markets.push(['FR', 'franceConsensusV2']);
+    if (live.us) markets.push(['US', 'usConsensusV2']);
     await Promise.all(markets.map(async ([country, key]) => {
       const consensus = await incidentConsensus({
         ...live, country, reports, previous: previousReconcile?.[key], locate: locateReport,

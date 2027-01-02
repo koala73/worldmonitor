@@ -13,14 +13,16 @@ const DEFAULT_LIMIT = 4_000;
 const criteria = {
   none: 'No current public safety incident. Includes politics, routine crime reports without serious danger, court or investigation follow-ups, profiles, economic closures, retrospective coverage and hypothetical plans.',
   security_threat: 'New or ongoing serious violence, assault, armed robbery, attack or credible immediate threat.',
-  transport_disruption: 'Actual disruption to road, rail, air or public transport, including crash queues, blockages and major delays.',
-  industrial_accident: 'Building, vehicle or industrial fire, explosion, chemical or gas leak, industrial accident.',
+  transport_disruption: 'Actual disruption to road, rail, air or public transport, including highway or road closures, crash queues, blockages and major delays.',
+  traffic_accident: 'Serious road or vehicle crash, collision, rollover, or pedestrian or cyclist strike without reported major corridor closure.',
+  fire: 'Building, house, apartment, residential, commercial, school, or vehicle fire (excluding wildfires and industrial, factory or hazmat incidents).',
+  industrial_accident: 'Factory, plant, refinery, warehouse, or industrial fire, explosion, chemical, gas or carbon-monoxide leak, oil spill, or hazmat incident.',
   civil_unrest: 'Active or imminent protest, riot, strike or blockade affecting the public.',
   hazard_weather: 'Active dangerous weather, flood, wildfire or natural disaster.',
   infrastructure_outage: 'Utility disruption or significant cyber incident.',
   public_health: 'Public health emergency or outbreak.',
   official_advisory: 'Official public safety notice or protective instruction.',
-  unknown: 'Other current safety incident with concrete harm or public impact, including serious road crashes without reported traffic disruption.',
+  unknown: 'Other current safety incident with concrete harm or public impact not covered by a more specific class.',
 };
 const COUNTRY_ITEM_LABEL = {
   FR: 'French news item',
@@ -49,7 +51,7 @@ export function shadowTrial(startUtc, geminiForTrialUtc, extendForTrialUtc) {
   return {
     start, end: start + (extended ? 14 : 7) * DAY,
     limit: extended ? 10_000 : DEFAULT_LIMIT,
-    gemini: geminiForTrialUtc === startUtc, key: 'incidents:fr:jev-shadow:v1:' + start,
+    gemini: geminiForTrialUtc === startUtc, key: 'incidents:fr:jev-shadow:v2:' + start,
   };
 }
 

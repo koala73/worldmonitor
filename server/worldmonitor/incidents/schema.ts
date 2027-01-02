@@ -24,6 +24,8 @@ export type IncidentClass =
   | 'civil_unrest'
   | 'security_threat'
   | 'transport_disruption'
+  | 'traffic_accident'
+  | 'fire'
   | 'infrastructure_outage'
   | 'hazard_weather'
   | 'public_health'
