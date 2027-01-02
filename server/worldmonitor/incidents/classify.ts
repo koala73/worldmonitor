@@ -59,7 +59,7 @@ const FRENCH_TRIAL_MONTH_RE = new RegExp(
   String.raw`\b(?:ser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)|bientot jugee?s?|va comparaitre|doit comparaitre|comparait(?:ra|ront)? (?:devant|au tribunal|en correctionnelle)|confrontee?s? a ses manquements au tribunal)\b`,
 );
 const FRENCH_COURTHOUSE_EMERGENCY_RE =
-  /\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|(?:ouvre|ouvrent|ouvert) le feu|fusillade|coups? de feu|coups? de couteau|poignardee?s?|incendie)\b.{0,25}\b(?:au|du|dans le|devant le) tribunal\b|\btribunal(?:\s+(?:judiciaire|correctionnel|administratif|de commerce|de grande instance))?(?:\s+(?:de|du|des|d')\s*(?:(?:la|le|les)\s+)?[a-z'-]+){0,2}\s+(?:(?:est|a ete|en cours d')\s*)?(?:evacuee?s?|evacuation|en flammes|en feu|visee? par|frappee? par|touchee? par)\b/;
+  /\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|(?:ouvre|ouvrent|ouvert) le feu|fusillade|coups? de feu|coups? de couteau|poignardee?s?|incendie)\b.{0,25}\b(?:au|du|dans le|devant le) tribunal\b|\btribunal(?:\s+(?:judiciaire|correctionnel|administratif|de commerce|de grande instance))?(?:\s+(?:de|du|des|d')\s*(?:(?:la|le|les)\s+)?[a-z'-]+){0,2}\s+(?:(?:est|a ete|en cours d')\s*)?(?:evacuee?s?|evacuation|en flammes|en feu|sous alerte(?: a la bombe)?|visee? par|frappee? par|touchee? par)\b/;
 const FRENCH_MONTHS_AFTER_RE =
   /\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|[2-9]|\d{2,})\s+mois(?:\s+a la rue)?\s+apres\b/;
 const FRENCH_NEW_INCIDENT_AFTER_PAST_RE =
@@ -98,14 +98,14 @@ const RECENT_EVENT_RE = new RegExp(
   `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:(?:une? |des |l')?${EVENT_NOUN_RE.source}|(?:[a-z'-]+ ){0,2}${EVENT_ACTION_RE.source})`,
 );
 const FRENCH_ONGOING_EMERGENCY_RE = new RegExp(
-  `${FRENCH_ONGOING_EMERGENCY_NOUN.source}${FRENCH_EMERGENCY_SITE} (?:de |d'|survenue?s? )?${RECENT_TIME_RE.source}|` +
+  `${FRENCH_ONGOING_EMERGENCY_NOUN.source}${FRENCH_EMERGENCY_SITE} (?:de |d'|(?:(?:est |a ete |sont |ont ete )?(?:survenue?s?|detectee?s?|signalee?s?|declaree?s?|declenchee?s?|constatee?s?|ordonnee?s?)|a eclate|se declare|se poursuit) )?${RECENT_TIME_RE.source}|` +
   `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:(?:un|une|des|le|la|l') )?${FRENCH_ONGOING_EMERGENCY_NOUN.source}`,
 );
 const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant))\b/;
 const SERVICE_CLOSURE_RE = new RegExp(
   /\b(?:ecoles?|lycees?|colleges?|hopital|hopitaux|gares?|routes?|mairies?|tribunaux|tribunal)/.source +
   `(?: (?:de |du |des |d')${PLACE_RE.source})? ` +
-  /(?:est|sont|reste|restent) (?:fermee?s?|inaccessibles?)\b/.source,
+  /(?:(?:est|sont|reste|restent) (?:fermee?s?|inaccessibles?)|(?:a|ont) ferme(?: (?:ses|leurs) portes)?|ferme(?:nt)? (?:ses|leurs) portes)\b/.source,
 );
 
 function isFrenchTrialFollowup(title: string): boolean {
