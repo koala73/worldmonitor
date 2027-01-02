@@ -134,20 +134,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "Abu Ali Express": {
-    "country": "IL",
-    "audience": "domestic",
-    "language": "he",
-    "ownershipClass": "private",
-    "note": "Individually run Israeli Telegram channel."
-  },
-  "Abu Ali Express EN": {
-    "country": "IL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "private",
-    "note": "Israeli-run military OSINT channel operated by an individual blogger."
-  },
   "Acquired Episodes": {
     "country": "INTL",
     "audience": "international",
@@ -349,12 +335,6 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
-  "Air Force of the Armed Forces of Ukraine": {
-    "country": "UA",
-    "audience": "domestic",
-    "language": "uk",
-    "ownershipClass": "state"
-  },
   "Aïr Info": {
     "country": "NE",
     "audience": "domestic",
@@ -428,13 +408,6 @@
     "language": "ar",
     "ownershipClass": "private"
   },
-  "Al-Saa EN": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Ownership and base of this Telegram desk are not identifiable."
-  },
   "Al-Sumaria": {
     "country": "IQ",
     "audience": "domestic",
@@ -502,6 +475,12 @@
     "language": "en",
     "ownershipClass": "private",
     "note": "Afghan exile newsroom operating from abroad (US-registered) with reporters inside Afghanistan."
+  },
+  "Anadolu Agency": {
+    "country": "TR",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "state"
   },
   "AngelList News": {
     "country": "US",
@@ -1256,13 +1235,6 @@
     "ownershipClass": "private",
     "note": "First-party Binance channel; Binance has no single home jurisdiction."
   },
-  "Bint Jbeil News": {
-    "country": "LB",
-    "audience": "domestic",
-    "language": "ar",
-    "ownershipClass": "unreviewed",
-    "note": "Local southern Lebanon Telegram desk; ownership not verifiable."
-  },
   "BioBioChile": {
     "country": "CL",
     "audience": "domestic",
@@ -1323,12 +1295,6 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "BMKG InaTEWS": {
-    "country": "ID",
-    "audience": "domestic",
-    "language": "id",
-    "ownershipClass": "state"
   },
   "BNO News": {
     "country": "NL",
@@ -1537,6 +1503,12 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "CEEnergynews": {
+    "country": "HU",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Central Bank Rates": {
     "country": "INTL",
@@ -1984,27 +1956,6 @@
     "language": "tr",
     "ownershipClass": "private"
   },
-  "CyberDetective": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Telegram OSINT channel with no disclosed operator."
-  },
-  "Cybersecurity Boardroom": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram aggregator; operator unknown."
-  },
-  "CYBERWAR.COM": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous cyber aggregator channel; ownership not public."
-  },
   "Cyprus Mail": {
     "country": "CY",
     "audience": "domestic",
@@ -2129,13 +2080,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "DD Geopolitics": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram aggregator with no disclosed operator."
-  },
   "De Standaard": {
     "country": "BE",
     "audience": "domestic",
@@ -2196,12 +2140,6 @@
     "audience": "domestic",
     "language": "uk",
     "ownershipClass": "private"
-  },
-  "DefaPress (Iran MOD)": {
-    "country": "IR",
-    "audience": "domestic",
-    "language": "fa",
-    "ownershipClass": "state"
   },
   "Defense News": {
     "country": "US",
@@ -2616,12 +2554,6 @@
     "language": "es",
     "ownershipClass": "private"
   },
-  "Emirates News Agency (WAM)": {
-    "country": "AE",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "state"
-  },
   "Emonews": {
     "country": "DM",
     "audience": "domestic",
@@ -2845,13 +2777,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "FalconFeeds.io": {
-    "country": "IN",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "private",
-    "note": "Commercial threat-intel service run by an India-based company."
-  },
   "Falter": {
     "country": "AT",
     "audience": "domestic",
@@ -2996,6 +2921,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Forex.com": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Foroyaa": {
     "country": "GM",
     "audience": "domestic",
@@ -3008,13 +2939,6 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
-  },
-  "Fotros Resistance": {
-    "country": "INTL",
-    "audience": "diaspora",
-    "language": "fa",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Iranian opposition Telegram channel; operator and base unknown."
   },
   "Fox Business": {
     "country": "US",
@@ -3054,13 +2978,6 @@
     "language": "en",
     "ownershipClass": "public-service",
     "note": "State-funded France Médias Monde broadcaster with statutory editorial independence."
-  },
-  "France 24 EN": {
-    "country": "FR",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "public-service",
-    "note": "State-funded France Medias Monde broadcaster with a statutory independence charter."
   },
   "France 24 Français": {
     "country": "FR",
@@ -3197,20 +3114,6 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "GeoPol Watch": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous geopolitical aggregator; ownership not public."
-  },
-  "Geopolitics Prime": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram aggregator with no disclosed operator."
   },
   "Ghana Business News": {
     "country": "GH",
@@ -3790,12 +3693,6 @@
     "language": "en",
     "ownershipClass": "state"
   },
-  "IDF Official": {
-    "country": "IL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "state"
-  },
   "IDL-Reporteros": {
     "country": "PE",
     "audience": "domestic",
@@ -4000,11 +3897,11 @@
     "ownershipClass": "state",
     "note": "London-based Iranian exile broadcaster, Saudi-funded per repo state affiliation."
   },
-  "IRGC Official": {
-    "country": "IR",
-    "audience": "domestic",
-    "language": "fa",
-    "ownershipClass": "state"
+  "IraqiNews": {
+    "country": "IQ",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Irish Independent": {
     "country": "IE",
@@ -4056,12 +3953,6 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "Israel Home Front Command": {
-    "country": "IL",
-    "audience": "domestic",
-    "language": "he",
-    "ownershipClass": "state"
   },
   "ISW": {
     "country": "US",
@@ -4700,13 +4591,6 @@
     "language": "fr",
     "ownershipClass": "private"
   },
-  "Lebanon Update": {
-    "country": "LB",
-    "audience": "domestic",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Telegram breaking-news aggregator; operator unknown."
-  },
   "leFaso.net": {
     "country": "BF",
     "audience": "domestic",
@@ -4801,6 +4685,12 @@
   "Live Science": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Livemint": {
+    "country": "IN",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4951,13 +4841,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "Market News Feed": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram market-headline aggregator; owner not identifiable."
-  },
   "Market Outlook": {
     "country": "INTL",
     "audience": "international",
@@ -5098,20 +4981,6 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
-  "Middle East Now Breaking": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram aggregator; owner not identifiable."
-  },
-  "Middle East Spectator": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram OSINT aggregator; operator unknown."
-  },
   "Midi Madagasikara": {
     "country": "MG",
     "audience": "domestic",
@@ -5240,18 +5109,17 @@
     "ownershipClass": "private",
     "note": "Monaco edition published by French regional group Nice-Matin (nicematin.com)."
   },
+  "Moneycontrol": {
+    "country": "IN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Mongabay": {
     "country": "US",
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
-  },
-  "monitor": {
-    "country": "UA",
-    "audience": "domestic",
-    "language": "uk",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Ukrainian Telegram monitor channel; owner not identifiable."
   },
   "Montreal Gazette": {
     "country": "CA",
@@ -5360,6 +5228,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Nasdaq": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Nasdaq-100 & QQQ": {
     "country": "INTL",
     "audience": "international",
@@ -5410,13 +5284,6 @@
     "audience": "domestic",
     "language": "ar",
     "ownershipClass": "nonprofit"
-  },
-  "Naya for Iraq": {
-    "country": "IQ",
-    "audience": "domestic",
-    "language": "ar",
-    "ownershipClass": "unreviewed",
-    "note": "Iraq-focused Telegram desk with no disclosed owner."
   },
   "NBC News": {
     "country": "US",
@@ -5570,13 +5437,6 @@
     "audience": "domestic",
     "language": "pt",
     "ownershipClass": "private"
-  },
-  "NEXTA": {
-    "country": "PL",
-    "audience": "diaspora",
-    "language": "ru",
-    "ownershipClass": "private",
-    "note": "Belarusian exile outlet operating from Warsaw."
   },
   "NFT News": {
     "country": "INTL",
@@ -5780,6 +5640,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic search aggregating many publishers; no single owner."
   },
+  "Oil & Gas Middle East": {
+    "country": "AE",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "OilPrice.com": {
     "country": "GB",
     "audience": "international",
@@ -5878,19 +5744,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "OSINT Industries": {
-    "country": "GB",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "private"
-  },
-  "OSINT Live": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram aggregator; owner not identifiable."
-  },
   "OSINT Technical": {
     "country": "INTL",
     "audience": "international",
@@ -5904,13 +5757,6 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Individually run OSINT aggregator; ownership not public."
-  },
-  "OSIntOps News": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram aggregator; owner not identifiable."
   },
   "Oslobođenje": {
     "country": "BA",
@@ -6158,12 +6004,6 @@
     "language": "fr",
     "ownershipClass": "private"
   },
-  "PressTV (Iran State)": {
-    "country": "IR",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "state"
-  },
   "Primicias": {
     "country": "EC",
     "audience": "domestic",
@@ -6212,13 +6052,6 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "Quds News": {
-    "country": "PS",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Palestinian news network Telegram channel; ownership opaque."
   },
   "Radio Azatlyk": {
     "country": "CZ",
@@ -6368,13 +6201,6 @@
     "audience": "domestic",
     "language": "it",
     "ownershipClass": "private"
-  },
-  "Resistance Trench": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous advocacy Telegram channel; owner and base not identifiable."
   },
   "Resource World": {
     "country": "INTL",
@@ -6971,24 +6797,11 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
-  "RN Intel": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram OSINT aggregator."
-  },
   "RNZ": {
     "country": "NZ",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "public-service"
-  },
-  "Rocket Alert": {
-    "country": "IL",
-    "audience": "domestic",
-    "language": "en",
-    "ownershipClass": "state"
   },
   "RPP Noticias": {
     "country": "PE",
@@ -7075,24 +6888,11 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
-  "Russian Ministry of Defence": {
-    "country": "RU",
-    "audience": "domestic",
-    "language": "ru",
-    "ownershipClass": "state"
-  },
   "RÚV (Ríkisútvarpið)": {
     "country": "IS",
     "audience": "domestic",
     "language": "is",
     "ownershipClass": "public-service"
-  },
-  "Rybar": {
-    "country": "RU",
-    "audience": "domestic",
-    "language": "ru",
-    "ownershipClass": "state",
-    "note": "Pro-Kremlin military blog; US Rewards for Justice cites Prigozhin funding and Rostec contracts."
   },
   "Rzeczpospolita": {
     "country": "PL",
@@ -7117,12 +6917,6 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "Saberin (IRGC Intel)": {
-    "country": "IR",
-    "audience": "domestic",
-    "language": "fa",
-    "ownershipClass": "state"
   },
   "SAFE (China)": {
     "country": "CN",
@@ -7185,12 +6979,6 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
-  "Saudi Civil Defense": {
-    "country": "SA",
-    "audience": "domestic",
-    "language": "ar",
-    "ownershipClass": "state"
-  },
   "Saudi Gazette": {
     "country": "SA",
     "audience": "domestic",
@@ -7246,13 +7034,6 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
-  },
-  "Securelist by Kaspersky": {
-    "country": "RU",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "private",
-    "note": "Kaspersky research blog; company is Moscow-headquartered with a UK holding entity."
   },
   "Seed & Pre-Seed": {
     "country": "INTL",
@@ -7410,12 +7191,6 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "Singapore Government": {
-    "country": "SG",
-    "audience": "domestic",
-    "language": "en",
-    "ownershipClass": "state"
   },
   "Singularity Hub": {
     "country": "US",
@@ -7772,12 +7547,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "Tasnim News EN": {
-    "country": "IR",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "state"
-  },
   "TASS": {
     "country": "RU",
     "audience": "international",
@@ -8012,13 +7781,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "The Cradle": {
-    "country": "LB",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "private",
-    "note": "Beirut-based outlet; ownership not publicly disclosed."
-  },
   "The CyberWire": {
     "country": "US",
     "audience": "international",
@@ -8030,13 +7792,6 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
-  },
-  "The Defender Dome": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram conflict aggregator."
   },
   "The Defiant": {
     "country": "US",
@@ -8053,6 +7808,12 @@
   "The Diplomat": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Economic Times": {
+    "country": "IN",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -8653,6 +8414,12 @@
     "language": "az",
     "ownershipClass": "private"
   },
+  "Türkiye Today": {
+    "country": "TR",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Turkmen.news": {
     "country": "NL",
     "audience": "diaspora",
@@ -8739,18 +8506,6 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
-  "Ukraine General Staff": {
-    "country": "UA",
-    "audience": "domestic",
-    "language": "uk",
-    "ownershipClass": "state"
-  },
-  "Ukraine State Emergency Service": {
-    "country": "UA",
-    "audience": "domestic",
-    "language": "uk",
-    "ownershipClass": "state"
-  },
   "Ukrainska Pravda": {
     "country": "UA",
     "audience": "domestic",
@@ -8825,13 +8580,6 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
-  },
-  "Vahid Online": {
-    "country": "US",
-    "audience": "diaspora",
-    "language": "fa",
-    "ownershipClass": "private",
-    "note": "Independent Iranian journalist publishing from exile."
   },
   "Vancouver Sun": {
     "country": "CA",
@@ -8990,13 +8738,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "Warfare Analysis": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous analysis channel; ownership not public."
-  },
   "Washington Post": {
     "country": "US",
     "audience": "domestic",
@@ -9063,13 +8804,6 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "Witness": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous conflict aggregator; ownership not public."
-  },
   "World Gold Council": {
     "country": "INTL",
     "audience": "international",
@@ -9131,12 +8865,6 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search with no site: filter; its rows come from many publishers."
-  },
-  "Yedioth News": {
-    "country": "IL",
-    "audience": "domestic",
-    "language": "he",
-    "ownershipClass": "private"
   },
   "Yemen Online": {
     "country": "YE",

@@ -72,6 +72,7 @@ import { scheduleOrbitalShareLink, takeOrbitalShareLink } from '@/app/orbital-sh
 import { openStockDeepLink } from '@/app/stock-deep-link';
 import { connectOrbitalLookupMap } from '@/services/orbital/lookup-host';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
+import type { SearchScope } from '@/components/search-scope';
 import type { ParsedMapUrlState } from '@/utils';
 import { markLcpDebug } from '@/utils/lcp-debug';
 import { safeStorageGet, safeStorageSet, safeStorageSetChecked, safeStorageRemoveChecked } from '@/utils/safe-storage';
@@ -2295,6 +2296,7 @@ export class App {
     historyPending?: boolean;
     signal?: AbortSignal;
     initialQuery?: string;
+    scope?: SearchScope;
   } = {}): Promise<boolean> {
     // Concurrency model: each press registers its intent, then claims a
     // monotonic epoch. After the lazy load resolves, only the latest epoch acts
@@ -2346,6 +2348,8 @@ export class App {
       if (!modal) throw new Error('Search modal is not initialised');
       throwIfWebMcpAborted(options.signal);
       modal.open(pendingGate ? pendingId : options.replaceOverlayId);
+      // open() starts on the first tab; Cmd+J asks for Flights.
+      if (options.scope) modal.setScope(options.scope);
       if (options.initialQuery) modal.applyQuery(options.initialQuery);
       return modal.isOpen();
     } catch (error) {

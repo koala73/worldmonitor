@@ -45,8 +45,8 @@ The top-level `status` describes user-visible platform availability, not perfect
   "status": "HEALTHY | WARNING | DEGRADED | UNHEALTHY | REDIS_DOWN | REFRESH_PENDING",
   "dataStatus": "OK | DEGRADED | CRITICAL",
   "summary": {
-    "total": 459,
-    "ok": 457,
+    "total": 458,
+    "ok": 456,
     "warn": 0,
     "containedWarn": 0,
     "onDemandWarn": 2,
@@ -73,6 +73,10 @@ Containment checks all required diagnostics independently of the selected status
 `humanitarianSummary` needs more than its aggregate marker for containment. Health reads every country in the producer's required-country contract and checks each summary's identity, fields, timestamp, and finite Redis TTL. `containmentUntil` is the earliest country expiry or six hours after its original data timestamp. Failed refreshes do not renew country TTLs or advance `lastSuccessAt`. `seedAgeMin` continues to increase from that success. `lastSourceAttemptAt` and `retryAt` describe the failed refresh separately. The source warning and error code remain visible. During HAPI API cooldown, the worker permits one bounded HDX-only recovery probe per 15-minute interval; the API cooldown deadline stays fixed.
 
 With `?compact=1`, `problems` contains every actionable failure and on-demand empty entry, including warnings contained from the availability verdict. `pending` contains diagnostics inside an active grace period. Empty maps are omitted. Full `checks` retain the same diagnosis. Cached verdicts still expire at active grace deadlines, and the scheduled monitor rechecks them before suppressing an alert. Strict data-quality monitoring must inspect `summary.warn` and `problems`; it must not use the top-level availability status alone.
+
+A refused upstream account is an operator action, not a transient fault. A check whose `errorCode` is in the closed `OPERATOR_ACTION_CODES` map (used-up X credits, a rejected or missing X token, or a mismatched X List) carries an `operatorAction` string naming the fix. The response publishes them under a top-level `operatorActions` array (`source`, `action`, `errorCode`), present only when at least one exists in both the full and compact forms. Its Sentry incident uses level `error`, tag `health_action_required: "true"`, and a fingerprint ending in `action-required` and the error code. It is also recorded separately from an ordinary warning for the same source, so an earlier warning does not suppress it. Repeats of the same cause stay quiet until the source recovers or the cause changes.
+
+The curated X feed `GET /x/feed` response now includes `lastHealthyAt` beside `updatedAt`, so the panel can tell a fresh incomplete page from an outage. When the feed is degraded and its last accepted page is older than the 45-minute freshness limit, `XIntelPanel` shows that updates are paused and names the last update time instead of "Some results may be incomplete".
 
 ### Sanctions source failures
 

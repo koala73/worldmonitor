@@ -92,6 +92,7 @@ const {
 } = require('./lib/x-post-budget.cjs');
 const {
   buildClassifyCandidateMap,
+  effectiveCandidateRecencyAt,
   isStaleDigestReplay,
   POOL_CLASSIFIED_TTL_SECONDS,
   poolClassifiedDayKey,
@@ -114,8 +115,12 @@ const {
   classifyDigestRetryDecision,
   DIGEST_BUILD_WATCH_INTERVAL_MS,
   DIGEST_BUILD_RETRY_MS,
+  DIGEST_BUILD_STALE_RETRY_MS,
+  DIGEST_BUILD_STALE_MAX_RETRIES,
   digestBuildStampKey,
   digestBuildStampMs,
+  isDigestBodyOlderThanStamp,
+  prioritizeCrossWordingCandidates,
   editionsWithUnclassifiedBuild,
   buildPassEditions,
   alertLatency,
@@ -246,6 +251,13 @@ const RSS_ALLOWED_DOMAINS = new Set(requireShared('rss-allowed-domains.cjs'));
 // rebound feed hostname cannot read Railway-internal endpoints through us.
 const rssGuardedLookup = createGuardedLookup();
 const RSS_ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
+
+function isRelayRssAllowedDomain(hostname) {
+  if (typeof hostname !== 'string' || hostname.length === 0) return false;
+  if (RSS_ALLOWED_DOMAINS.has(hostname)) return true;
+  const alt = hostname.startsWith('www.') ? hostname.slice(4) : `www.${hostname}`;
+  return RSS_ALLOWED_DOMAINS.has(alt);
+}
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
 // Extra request headers for hosts whose edge refuses the default set. The
 // feed validator applies the same table (#12339).
@@ -5609,7 +5621,7 @@ async function startCyberThreatsSeedLoop() {
 // its digest is rebuilt.
 const CLASSIFY_SEED_INTERVAL_MS = 15 * 60 * 1000;
 const CLASSIFY_CACHE_TTL = 86400;
-const CLASSIFY_SKIP_TTL = 1800;
+const CLASSIFY_SKIP_TTL = 180;
 const CLASSIFY_BATCH_SIZE = 50;
 // Every edition the news digest serves, generated from shared/news-catalog.json
 // (scripts/generate-browser-news-catalog.mjs), so a new edition is classified
@@ -5630,7 +5642,7 @@ const CLASSIFY_VARIANT_STAGGER_MS = RELAY_TEST_MODE
 // When the flag is set the relay becomes the sole authoritative source of rss_alert events and
 // the client /api/notify path is suppressed via VITE_RELAY_GATES_READY on the Vercel side.
 const RELAY_GATES_READY = process.env.RELAY_GATES_READY === '1';
-const RELAY_RECENCY_MS = 15 * 60 * 1000; // 15 min — matches client-side recency gate
+const RELAY_RECENCY_MS = 45 * 60 * 1000;
 
 // ── Importance score parity with digest ──────────────────────────────────────
 // Source-tier data loaded via requireShared('source-tiers.json'), which resolves
@@ -5640,7 +5652,7 @@ const RELAY_RECENCY_MS = 15 * 60 * 1000; // 15 min — matches client-side recen
 // tier there, and the relay must score it on that tier (#10977).
 const RELAY_SOURCE_TIERS = {
   ...requireShared('source-tiers.json'),
-  ...requireShared('telegram-source-tiers.json'),
+  ...Object.fromEntries(requireShared('telegram-channel-trust.json').map((entry) => [entry.name, entry.tier])),
   ...requireShared('x-account-source-tiers.json'),
 };
 const {
@@ -5925,35 +5937,170 @@ const THREAT_COUNTRY_NAME_ENTRIES = Object.entries(THREAT_COUNTRY_NAME_TO_ISO2)
   .sort((a, b) => b[0].length - a[0].length)
   .map(([name, iso2]) => ({ name, iso2, regex: new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i') }));
 
-// Returns the single primary affected country — the country appearing immediately after a
-// locative preposition or attack verb, which marks the grammatical object/affected entity.
-// Returns [] when no such pattern fires (no attribution is better than wrong attribution).
-// "UK and US launch strikes on Yemen" → ['YE']
-// "US strikes on Yemen condemned by Iran" → ['YE'] (Iran is a reactor, not affected)
-// "Yemen says UK and US strikes hit Hodeidah" → [] (Hodeidah is a city, skip)
-// "Russia invades Ukraine" → ['UA']
-const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?/gi;
-function matchCountryNamesInText(text) {
-  const lower = text.toLowerCase();
-  let match;
-  AFFECTED_PREFIX_RE.lastIndex = 0;
-  while ((match = AFFECTED_PREFIX_RE.exec(lower)) !== null) {
-    const afterPfx = lower.slice(match.index + match[0].length);
-    for (const { name, iso2 } of THREAT_COUNTRY_NAME_ENTRIES) {
-      if (afterPfx.startsWith(name) && (afterPfx.length === name.length || /\W/.test(afterPfx[name.length]))) {
-        return [iso2];
-      }
-    }
-  }
-  return [];
-}
-
 // City and region names -> ISO2 (scripts/build-news-places.mjs), longest phrase first.
 const NEWS_PLACES = require('./shared/news-places.json');
 const NEWS_PLACE_MAX_WORDS = 4;
 // Mirrors stripPublisherSuffix in scripts/shared/geo-extract.mjs.
 const THREAT_PUBLISHER_CREDIT_WORDS = /\b(?:post|times|news|journal|herald|tribune|guardian|telegraph|gazette|press|reuters|bloomberg|jazeera|bbc|cnn|nbc|cbs|npr|afp|tv|television|radio|daily|weekly|observer|independent|monitor|chronicle|express|mail|standard|insider|magazine|media|network|wire|agency|today|online)\b|\.(?:com|org|net|gov)\b/i;
 const THREAT_CREDIT_TAIL_CHARS = 120;
+
+// Uppercase US/UK are the countries; lowercase "us" stays the pronoun.
+function normalizeHeadlineCountryText(text) {
+  return text.replace(/\bU\.S\.(?:A\.)?/g, 'United States ').replace(/\bU\.K\./g, 'United Kingdom ')
+    .replace(/\bUS\b/g, 'United States').replace(/\bUK\b/g, 'United Kingdom')
+    .normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+}
+
+// Returns affected countries — countries or places appearing immediately after a
+// locative preposition or attack verb, which marks the grammatical object/affected entity.
+// Returns [] when no such pattern fires (no attribution is better than wrong attribution).
+// "UK and US launch strikes on Yemen" → ['YE']
+// "US strikes on Yemen condemned by Iran" → ['YE'] (Iran is a reactor, not affected)
+// "US strikes on Yemen, Iran says" → ['YE'] (Iran starts a new clause, not a target)
+// "Yemen says UK and US strikes hit Hodeidah" → [] (Hodeidah is not in NEWS_PLACES, skip)
+// "Russia invades Ukraine" → ['UA']
+const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?/gi;
+const COORDINATED_TARGET_SEP_RE = /^(?:(\s*,\s*)(?:(and)\s+)?|\s+(and|&)\s+)(?:the\s+)?/i;
+const CARDINAL_MODIFIER_RE = /^(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+/i;
+const GENERIC_CARDINAL_REGION_RE = /^(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+(?:district|region|province|state|governorate|territory|borders?(?:\s+region)?|coast|peninsula|highlands?(?:\s+province)?)$/i;
+const HYPHENATED_ATTACKER_MODIFIER_RE = /^-(?:backed|led|linked|aligned|sponsored|funded|made|built|supplied|trained|armed|launched|fired|directed)\b/i;
+const ATTACKER_NOUN_AFTER_IN_RE = /^\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)\b/i;
+const PUBLISHER_MASTHEAD_AFTER_PLACE_RE = /^\s+(?:times|post(?!-|\s+office\b)|journal|herald|tribune|globe|chronicle|inquirer|examiner|gazette|telegraph|guardian|observer|independent|news(?!\s+(?:agency|bureau|office|headquarters|hq|building|room|studio|station)\b))\b/i;
+const COORDINATED_TARGET_END_RE = /^(?:$|\s*[:;|)\]"?.!]|\s+[-–—]|[—–]|['’]s\s+(?:(?:military|nuclear|oil|energy)\s+)?(?:targets?|sites?|bases?|cities|ports?|airports?|facilities|infrastructure|positions|territory|airspace|border|capital|oil|energy|nuclear|houthis?|hezbollah|hamas|irgc|depots?|refineries)(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+[a-z]+ly(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|for|from|near|by|into|against|across|under|through|overnight|today|tonight|again|earlier|late|early|monday|tuesday|wednesday|thursday|friday|saturday|sunday|killing|injuring|wounding|leaving|sparking|triggering|causing|prompting|damaging|destroying|hitting|striking|targeting|targets?|sites?|bases?|cities|towns|villages|ports?|airports?|facilities|infrastructure|positions|forces|troops|soil|territory|airspace|border|capital|oil|energy|nuclear|military|missiles?|drones?|radars?|depots?|refineries|shipping|vessels?|tankers?|camps?|compounds?|kill|leave|wound|injure|damage|destroy|spark|trigger|prompt|rock|shake|draw|force|escalate|widen|deepen|raise|disrupt|halt|hit|strike|claim|cost)\b)/i;
+function matchDirectTargetAtStart(text) {
+  // Check NEWS_PLACES (longest 1..NEWS_PLACE_MAX_WORDS phrase) first so multi-word
+  // places like "new mexico" and "northern ireland" resolve before shorter country names.
+  const lead = text.match(/^[a-z]+(?:\s+[a-z]+){0,3}/);
+  if (lead) {
+    const words = lead[0].split(/\s+/);
+    const maxN = Math.min(NEWS_PLACE_MAX_WORDS, words.length);
+    for (let n = maxN; n >= 1; n--) {
+      const phrase = words.slice(0, n).join(' ');
+      const iso2 = NEWS_PLACES[phrase];
+      if (!iso2) continue;
+      let end = 0;
+      for (let k = 0; k < n; k++) {
+        if (k > 0) end += text.slice(end).match(/^\s+/)[0].length;
+        end += words[k].length;
+      }
+      if (end === text.length || /\W/.test(text[end])) {
+        return { name: text.slice(0, end), iso2 };
+      }
+    }
+  }
+  for (const entry of THREAT_COUNTRY_NAME_ENTRIES) {
+    if (text.startsWith(entry.name) && (text.length === entry.name.length || /\W/.test(text[entry.name.length]))) {
+      return entry;
+    }
+  }
+  return null;
+}
+function matchTargetAtStart(text) {
+  // Try the unmodified phrase first so "Northern Ireland" (GB) or "Central African Republic" (CF)
+  // stays intact before stripping directional modifiers like "southern Iran" (IR).
+  // Generic cardinal+admin phrases ("northern district", "southern region") exist in NEWS_PLACES
+  // for specific countries (IL, MW) but are ambiguous in prose: resolve "northern district of Kyiv"
+  // via the explicit location after "of", and leave bare generic phrases unattributed.
+  const direct = matchDirectTargetAtStart(text);
+  if (direct) {
+    if (GENERIC_CARDINAL_REGION_RE.test(direct.name)) {
+      const ofMatch = /^\s+of\s+(?:the\s+)?/i.exec(text.slice(direct.name.length));
+      if (!ofMatch) return null;
+      const offset = direct.name.length + ofMatch[0].length;
+      const explicit = matchTargetAtStart(text.slice(offset));
+      if (!explicit) return null;
+      return { name: text.slice(0, offset + explicit.name.length), iso2: explicit.iso2 };
+    }
+    return direct;
+  }
+  const mod = CARDINAL_MODIFIER_RE.exec(text);
+  if (!mod) return null;
+  const inner = matchDirectTargetAtStart(text.slice(mod[0].length));
+  if (!inner) return null;
+  return { name: text.slice(0, mod[0].length + inner.name.length), iso2: inner.iso2 };
+}
+function matchCountryNamesInText(text) {
+  const lower = normalizeHeadlineCountryText(text);
+  const found = [];
+  let match;
+  AFFECTED_PREFIX_RE.lastIndex = 0;
+  while ((match = AFFECTED_PREFIX_RE.exec(lower)) !== null) {
+    const preposition = match[1].toLowerCase();
+    let rest = lower.slice(match.index + match[0].length);
+    let entry = matchTargetAtStart(rest);
+    if (!entry) continue;
+    // Skip hyphenated sponsor/attacker modifiers ("on Iran-backed militias",
+    // "strikes Iran-backed Hezbollah", "in Iran-backed missile attack") after any
+    // preposition/verb, and check whether a real target immediately follows them.
+    const hyphenMod = HYPHENATED_ATTACKER_MODIFIER_RE.exec(rest.slice(entry.name.length));
+    if (hyphenMod) {
+      rest = rest.slice(entry.name.length + hyphenMod[0].length).replace(/^\s+/, '');
+      entry = matchTargetAtStart(rest);
+      if (!entry) continue;
+    }
+    // "in Saudi airstrike on Yemen" names the attacker, and "in New York Times report"
+    // names a publication masthead rather than an affected location.
+    const afterEntry = rest.slice(entry.name.length);
+    if (preposition === 'in' && (ATTACKER_NOUN_AFTER_IN_RE.test(afterEntry) || PUBLISHER_MASTHEAD_AFTER_PLACE_RE.test(afterEntry))) {
+      continue;
+    }
+    if (!found.includes(entry.iso2)) found.push(entry.iso2);
+    // Collect coordinated targets sharing one preposition/verb ("on Iran and Iraq",
+    // "on Israel and the UK", "on Iran, Syria and southern Lebanon") while rejecting
+    // countries that start a new clause ("on Yemen, Iran says", "on Lebanon and Iran vows").
+    rest = rest.slice(entry.name.length);
+    let pending = [];
+    let pendingStartedWithBareComma = false;
+    const commitPending = () => {
+      for (const code of pending) {
+        if (!found.includes(code)) found.push(code);
+      }
+      pending = [];
+      pendingStartedWithBareComma = false;
+    };
+    while (true) {
+      const sep = COORDINATED_TARGET_SEP_RE.exec(rest);
+      if (!sep) break;
+      const hasConjunction = Boolean(sep[2] || sep[3]);
+      rest = rest.slice(sep[0].length);
+      entry = matchTargetAtStart(rest);
+      if (!entry) break;
+      const coordHyphenMod = HYPHENATED_ATTACKER_MODIFIER_RE.exec(rest.slice(entry.name.length));
+      if (coordHyphenMod) {
+        rest = rest.slice(entry.name.length + coordHyphenMod[0].length).replace(/^\s+/, '');
+        entry = matchTargetAtStart(rest);
+        if (!entry) break;
+      }
+      if (pending.length === 0) pendingStartedWithBareComma = !hasConjunction;
+      pending.push(entry.iso2);
+      rest = rest.slice(entry.name.length);
+      if (COORDINATED_TARGET_END_RE.test(rest)) {
+        commitPending();
+        break;
+      }
+      // A conjunction-closed target list followed by a comma ("on Iran and Iraq, Turkey condemns")
+      // ends the list cleanly before the next clause; commit it so a rejected trailing clause
+      // cannot drop the valid coordinated targets before the comma.
+      if (hasConjunction && /^\s*,/.test(rest)) {
+        commitPending();
+        continue;
+      }
+      // Otherwise keep scanning only if another list separator immediately follows
+      // ("on Iran, Syria and southern Lebanon", "on Iran, Syria, Iraq"); a bare-comma
+      // candidate followed by a verb ("on Yemen, Iran says") breaks without committing.
+      if (!COORDINATED_TARGET_SEP_RE.test(rest)) {
+        break;
+      }
+      // If a bare-comma prefix like ", Iran and Iraq condemn" ends in a verb, pending stays
+      // uncommitted until the tail satisfies COORDINATED_TARGET_END_RE.
+      if (!pendingStartedWithBareComma && hasConjunction) {
+        commitPending();
+      }
+    }
+  }
+  return found;
+}
+
 // Every country a lowercased, diacritic-free text names. Place phrases resolve first and are
 // blanked, so "new mexico" is US, not MX; country names are then blanked as they match, so
 // "sudan" cannot also fire inside "south sudan".
@@ -5993,10 +6140,7 @@ function threatSummaryCountries(text) {
 // Every country a raw headline names, after US/UK expansion, diacritic folding
 // and dropping a trailing outlet credit.
 function countriesNamedInHeadline(text) {
-  // Uppercase US/UK are the countries; lowercase "us" stays the pronoun.
-  let lower = text.replace(/\bU\.S\.(?:A\.)?/g, 'United States ').replace(/\bU\.K\./g, 'United Kingdom ')
-    .replace(/\bUS\b/g, 'United States').replace(/\bUK\b/g, 'United Kingdom')
-    .normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  let lower = normalizeHeadlineCountryText(text);
   // Drop a trailing " - The Washington Post" credit so the outlet's country is not counted.
   const tailStart = Math.max(0, lower.length - THREAT_CREDIT_TAIL_CHARS);
   const credit = /\s[-–—|]\s+([^-–—|]+)$/.exec(lower.slice(tailStart));
@@ -6172,7 +6316,9 @@ const classifiedDigestBuildAt = new Map();
 // Edition -> earliest time the build watch may read it again after a failed
 // read. Short under RELAY_TEST_MODE so the retry is testable.
 const digestBuildRetryAt = new Map();
+const digestBuildStaleRetries = new Map();
 const DIGEST_BUILD_RETRY_DELAY_MS = RELAY_TEST_MODE ? 300 : DIGEST_BUILD_RETRY_MS;
+const DIGEST_BUILD_STALE_RETRY_DELAY_MS = RELAY_TEST_MODE ? 150 : DIGEST_BUILD_STALE_RETRY_MS;
 function noteClassifiedDigestBuild(variant, builtAt) {
   if (Number.isFinite(builtAt) && builtAt > (classifiedDigestBuildAt.get(variant) ?? 0)) {
     classifiedDigestBuildAt.set(variant, builtAt);
@@ -6229,7 +6375,7 @@ const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
 
 // Embedding and model checks per classify cycle, so a story that floods every
 // feed cannot add minutes. A copy left unchecked gets no boost.
-const CROSS_WORDING_MAX_CHECKS = 8;
+const CROSS_WORDING_MAX_CHECKS = 20;
 let crossWordingChecksLeft = CROSS_WORDING_MAX_CHECKS;
 // Check outcomes since the classify cycle last wrote the matcher's health (#11426).
 const crossWordingOutcomes = [];
@@ -6250,18 +6396,22 @@ async function crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPu
     sightings.push({ title, source: meta.source, level, families });
     if (level !== 'critical') return;
     if (shouldDropRelaySourceForTier(RELAY_GATES_READY, meta.source, RELAY_TIER4_SOURCES)) return;
-    if (RELAY_GATES_READY && meta.publishedAt && Date.now() - meta.publishedAt > RELAY_RECENCY_MS) return;
+    const recencyAt = effectiveCandidateRecencyAt(meta.publishedAt, meta.firstSeen);
+    if (RELAY_GATES_READY && recencyAt > 0 && Date.now() - recencyAt > RELAY_RECENCY_MS) return;
     const count = Math.max(meta.corroborationCount ?? 1, families?.length ?? 0);
-    const score = relayComputeImportanceScore(level, meta.source, count, meta.publishedAt ?? Date.now(), {
+    const score = relayComputeImportanceScore(level, meta.source, count, recencyAt || Date.now(), {
       title, classSource: 'llm', entityCorroborationCount: 0,
     });
-    if (!reachesRealtimeRules(level, score)) candidates.push({ title, source: meta.source, families });
+    if (!reachesRealtimeRules(level, score)) {
+      candidates.push({ title, source: meta.source, families, score, publishedAt: recencyAt });
+    }
   });
   const corroboration = await newsCorroborationPromise;
   if (!corroboration || sightings.length === 0) return new Map();
   // Recorded first, so two wordings in one batch can match each other.
   await corroboration.recordSightings(sightings);
-  const checked = candidates.slice(0, Math.max(0, crossWordingChecksLeft));
+  const prioritized = prioritizeCrossWordingCandidates(candidates);
+  const checked = prioritized.slice(0, Math.max(0, crossWordingChecksLeft));
   crossWordingChecksLeft -= checked.length;
   if (checked.length < candidates.length) {
     console.log(`[news-corroboration] ${JSON.stringify({ unchecked: candidates.length - checked.length, reason: 'budget' })}`);
@@ -6399,6 +6549,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
   // pass has finished. A stale replay or an unavailable digest is not a build:
   // the next real one must still trigger the watch.
   const digestBuildAt = staleReplay ? Number.NaN : Date.parse(digest.generatedAt ?? '');
+  const alertPoolBuildAt = Number.isFinite(Number(alertPool?.generatedAt)) && Number(alertPool.generatedAt) > 0
+    ? Number(alertPool.generatedAt)
+    : Number.NaN;
   if (allTitles.size === 0) return { total: 0, classified: 0, skipped: 0, staleReplay, digestBuildAt };
 
   const titleArr = [...allTitles.keys()];
@@ -6466,8 +6619,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
       return;
     }
     if (RELAY_GATES_READY) {
-      const ageMs = Date.now() - (meta.publishedAt ?? 0);
-      if (meta.publishedAt && ageMs > RELAY_RECENCY_MS) {
+      const recencyAt = effectiveCandidateRecencyAt(meta.publishedAt, meta.firstSeen);
+      const ageMs = Date.now() - recencyAt;
+      if (recencyAt > 0 && ageMs > RELAY_RECENCY_MS) {
         if (!cached) alertGateDrops.recency++;
         return;
       }
@@ -6501,9 +6655,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
       },
     );
     const titleCountryCodes = matchCountryNamesInText(title);
-    // The one country the title names anywhere, not the affected target
-    // countryCodes keeps ("Russia attacks Ukraine" names two).
-    const primaryCountryCode = notifyPolicy.primaryNewsCountryCode(countriesNamedInHeadline(title));
+    // Single-country headlines keep that country; multi-country cross-border
+    // strikes fall back to their single affected target country for local-tier
+    // delivery (78-84) without changing global (>=85) delivery.
+    const primaryCountryCode = notifyPolicy.resolvePrimaryNewsCountryCode(title, countriesNamedInHeadline(title), titleCountryCodes);
     // One alert per story per day, not per title string: a second
     // publisher carrying an alerted headline is the same story.
     // A headline too short for a story key claims its exact title for the day.
@@ -6519,8 +6674,13 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // have been dropped by the tier or recency gate. It never re-sends a
     // claimed story to webhook subscribers.
     const onlyIfUnclaimed = cached && !deliverable;
-    // An X post has no digest build behind it.
-    const alertBuildAt = meta.fromX ? undefined : digestBuildAt;
+    // An X post has no digest build behind it; a pool item read beside an older
+    // cached digest body carries the pool's own fresher build timestamp.
+    const alertBuildAt = meta.fromX
+      ? undefined
+      : (meta.fromPool && Number.isFinite(alertPoolBuildAt) && (!Number.isFinite(digestBuildAt) || alertPoolBuildAt > digestBuildAt)
+        ? alertPoolBuildAt
+        : digestBuildAt);
     publishNotificationEvent({
       onQueued: (queuedAt) => recordAlertLatency(
         alertLatency({ publishedAt: meta.publishedAt, firstSeen: meta.firstSeen, buildAt: alertBuildAt, queuedAt }),
@@ -6604,7 +6764,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
   }
   // The newest copy is asked, so the cross-wording check runs on a copy the
   // recency gate keeps; its matches count for every copy.
-  const newestFirst = (a, b) => (allTitles.get(b)?.publishedAt ?? 0) - (allTitles.get(a)?.publishedAt ?? 0);
+  const recencyOf = (m) => effectiveCandidateRecencyAt(m?.publishedAt, m?.firstSeen);
+  const newestFirst = (a, b) => recencyOf(allTitles.get(b)) - recencyOf(allTitles.get(a));
   const askTitles = [...missStories.values()].map((copies) => [...copies].sort(newestFirst)[0]);
   const copiesOf = (title) => missStories.get(classifyKeyFor(title));
 
@@ -6796,7 +6957,10 @@ async function seedClassify() {
         const stats = await runClassifyExclusive(() => seedClassifyForVariant(CLASSIFY_VARIANTS[v], seenTitles));
         noteClassifiedDigestBuild(CLASSIFY_VARIANTS[v], stats.digestBuildAt);
         // The cycle just read this edition, so the watch need not keep waiting.
-        if (!stats.fetchFailed) digestBuildRetryAt.delete(CLASSIFY_VARIANTS[v]);
+        if (!stats.fetchFailed) {
+          digestBuildRetryAt.delete(CLASSIFY_VARIANTS[v]);
+          digestBuildStaleRetries.delete(CLASSIFY_VARIANTS[v]);
+        }
         if (stats.fetchFailed) fetchFailed += 1;
         else fetchOk += 1;
         if (stats.staleReplay) staleReplays += 1;
@@ -6896,7 +7060,23 @@ async function checkDigestBuilds() {
         // the build behind the stamp was not published, so reading again
         // before the next build would serve the same replay.
         noteClassifiedDigestBuild(variant, stats.digestBuildAt);
-        if (rebuilt.includes(variant)) noteClassifiedDigestBuild(variant, stamps.get(variant));
+        const stamp = stamps.get(variant);
+        const staleBody = rebuilt.includes(variant)
+          && !stats.staleReplay
+          && isDigestBodyOlderThanStamp(stats.digestBuildAt, stamp);
+        if (staleBody) {
+          const prev = digestBuildStaleRetries.get(variant);
+          const count = prev && prev.stamp === stamp ? prev.count + 1 : 1;
+          if (count <= DIGEST_BUILD_STALE_MAX_RETRIES) {
+            digestBuildStaleRetries.set(variant, { stamp, count });
+            digestBuildRetryAt.set(variant, Date.now() + DIGEST_BUILD_STALE_RETRY_DELAY_MS);
+            console.log(`[Classify] build pass ${variant} read older digest (${new Date(stats.digestBuildAt).toISOString()}) than stamp (${new Date(stamp).toISOString()}); retrying (${count}/${DIGEST_BUILD_STALE_MAX_RETRIES})`);
+            if (variant === CLASSIFY_VARIANTS[0]) break;
+            continue;
+          }
+        }
+        if (rebuilt.includes(variant)) noteClassifiedDigestBuild(variant, stamp);
+        digestBuildStaleRetries.delete(variant);
         digestBuildRetryAt.delete(variant);
       } else {
         // The read failed or the pass threw: a rebuilt edition's build stays
@@ -15267,6 +15447,7 @@ async function handleRelayRequest(req, res) {
         enabled: X_ENABLED,
         count: filtered.length,
         updatedAt: xState.lastPollAt ? new Date(xState.lastPollAt).toISOString() : null,
+        lastHealthyAt: xState.lastHealthyAt ? new Date(xState.lastHealthyAt).toISOString() : null,
         coverage: xState.lastCoverage,
         items: filtered,
       }));
@@ -15297,7 +15478,7 @@ async function handleRelayRequest(req, res) {
         return res.end(JSON.stringify({ error: 'Feed deprecated' }));
       }
       // The allowlist names hosts, not services: only their default ports.
-      if (!RSS_ALLOWED_DOMAINS.has(parsed.hostname) || parsed.port !== '') {
+      if (!isRelayRssAllowedDomain(parsed.hostname) || parsed.port !== '') {
         recordRelayOutcome('rss', 'terminalFailure');
         res.writeHead(403, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ error: 'Domain not allowed on Railway proxy' }));
@@ -15521,7 +15702,7 @@ async function handleRelayRequest(req, res) {
               return sendError(502, 'Malformed redirect');
             }
             const redirectUrl = redirectTarget.href;
-            if (!RSS_ALLOWED_DOMAINS.has(redirectTarget.hostname) || !RSS_ALLOWED_PROTOCOLS.has(redirectTarget.protocol) || redirectTarget.port !== '') {
+            if (!isRelayRssAllowedDomain(redirectTarget.hostname) || !RSS_ALLOWED_PROTOCOLS.has(redirectTarget.protocol) || redirectTarget.port !== '') {
               return sendError(403, 'Redirect to disallowed domain');
             }
             logThrottled('log', `rss-redirect:${feedUrl}:${redirectUrl}`, `[Relay] Following redirect to: ${redirectUrl}`);

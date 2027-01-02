@@ -10,7 +10,7 @@ import { LOCAL_BY_SOURCE } from './shared/us-local-feeds.js';
 import { isUsMedia, isUsSource, NWS, USGS, usIncidentSources } from './shared/us-public-safety-sources.js';
 import { usLocality, nwsLocation } from './shared/us-incident-evidence.mjs';
 import { incidentConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
-import { citedSites, frenchLocality, mentionsCommune, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
+import { citedSites, frenchAreaLocation, frenchForeignCountry, frenchLocality, mentionsCommune, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
 const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
@@ -183,6 +183,9 @@ function eligibleReports(latest, sources, revoked, now) {
       authority,
       title: row.title, summary, url: row.canonicalUrl,
       publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
+      ...(Number.isFinite(row.firstPublishedAt) && row.firstPublishedAt < row.sourcePublishedAt
+        && row.sourcePublishedAt - row.firstPublishedAt <= 36 * 3_600_000
+        ? { firstPublishedAt: row.firstPublishedAt } : {}),
       expiresAt: row.sourceId === USGS ? row.sourcePublishedAt + DAY : expiresAt,
       ...(row.sourceId === USGS ? {
         occurredAt: row.sourcePublishedAt,
@@ -284,23 +287,117 @@ function locateReport(report) {
       if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
     }
   }
+  const sanitizedSummary = redactPersonalAddress(summary).sanitized;
+  const hasExplicitSummarySite = commune => !mentionsCommune(summary, commune.label)
+    && citedSites(sanitizedSummary).some(s =>
+      geolocateReport({ ...report, title: '', summary: s }).precision !== 'unknown' || frenchLocality(s, evidence));
+  // A leading commune desk heading ("Ostheim. Accident sur la RD83 entre Strasbourg et Colmar")
+  // identifies the incident site when route context names real corridor endpoints distinct from
+  // the heading commune and the summary does not explicitly cite another incident site.
+  const headingRoute = title.match(/^([^.:!?]{2,60})[.:]\s+([^.!?\n]*?)\bentre\s+([^.;!?\n]{2,120})/u);
+  if (headingRoute
+    && /\b(?:route|autoroute|ligne|voie|trafic|circulation|trains?|tgv|ter|rer|axe|tunnel|pont|rocade|périphérique|(?:rd|rn|[adn])\d+)\b/iu.test(headingRoute[2])) {
+    const endpointMatch = headingRoute[3].match(/^((?:[Ll]es?\s+|[Ll]a\s+|[Ll]['’])?\p{Lu}[\p{L}’'-]+(?:\s+[\p{L}’'-]+){0,3})\s+et\s+((?:[Ll]es?\s+|[Ll]a\s+|[Ll]['’])?\p{Lu}[\p{L}’'-]+(?:\s+[\p{L}’'-]+){0,3})/u);
+    if (endpointMatch) {
+      const isRoutePlace = name =>
+        geolocateReport({ ...report, title: '', summary: 'à ' + name }).precision !== 'unknown'
+        || Boolean(frenchLocality('à ' + name, evidence));
+      if (isRoutePlace(endpointMatch[1]) || isRoutePlace(endpointMatch[2])) {
+        const trailingAfterEndpoints = headingRoute[3].slice(endpointMatch[0].length);
+        const hasBodySite = [headingRoute[2], trailingAfterEndpoints].some(part =>
+          citedSites(redactPersonalAddress(part).sanitized).some(s =>
+            geolocateReport({ ...report, title: '', summary: s }).precision !== 'unknown' || frenchLocality(s, evidence)));
+        const headingCommune = !hasBodySite
+          ? frenchLocality(redactPersonalAddress(headingRoute[1] + '.').sanitized, evidence)
+          : undefined;
+        if (headingCommune && !mentionsCommune(headingRoute[3], headingCommune.label) && !hasExplicitSummarySite(headingCommune)) {
+          return { ...headingCommune, redactedPersonalAddress: redacted };
+        }
+      }
+    }
+  }
   // Prefer an unambiguous French commune named in the headline to a city the
   // summary merely mentions (e.g. a train destination), unless the summary puts
   // something "à/au <city>" elsewhere and never names the headline commune.
   const titleBase = geolocateReport({ ...report, title, summary: '' });
-  if (titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence') {
-    const titleCommune = frenchLocality(redactPersonalAddress(title).sanitized, evidence);
-    const elsewhere = titleCommune && !mentionsCommune(summary, titleCommune.label)
-      && citedSites(redactPersonalAddress(summary).sanitized).some(site =>
-        geolocateReport({ ...report, title: '', summary: site }).precision !== 'unknown' || frenchLocality(site, evidence));
-    if (titleCommune && !elsewhere) return { ...titleCommune, redactedPersonalAddress: redacted };
+  const titleCommune = titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence'
+    ? frenchLocality(redactPersonalAddress(title).sanitized, evidence)
+    : undefined;
+  if (titleCommune && !hasExplicitSummarySite(titleCommune)) {
+    return { ...titleCommune, redactedPersonalAddress: redacted };
+  }
+  // Do not let a foreign resort headline (e.g. "Incendie de Crans-Montana") pin to a French
+  // commune mentioned only in a historical comparison in the summary, unless the headline
+  // only references Crans-Montana as background to a separate current incident ("Après l'incendie de Crans-Montana, un bar évacué...").
+  const cransBackground = title.match(/(?:après|suite\s+à|depuis|comme)\s+(?:l['’]|le\s+|la\s+)?(?:incendie|feu|drame|explosion|accident|avalanche)\s+(?:du\s+Nouvel\s+[Aa]n\s+à\s+|de\s+|à\s+)Crans[- ]Montana\b/iu);
+  const separateIncidentAfterCrans = cransBackground
+    && /(?<!\p{L})(?:évacu(?:é|e|és|ées|ation)|ferm(?:é|e|és|ées|eture)|départ\s+de\s+feu|incendie|alerte|explosion|fuite|accident|collision|fusillade|agression|attaque)(?!\p{L})/iu.test(
+      title.slice(cransBackground.index + cransBackground[0].length),
+    );
+  if (titleBase.precision === 'unknown' && !titleCommune
+    && /\b(?:incendie|feu|drame|explosion|accident|avalanche)\s+(?:du\s+Nouvel\s+[Aa]n\s+à\s+|de\s+|à\s+)Crans[- ]Montana\b/iu.test(title)
+    && !separateIncidentAfterCrans) {
+    return { ...titleBase, countryCode: 'CH', label: 'Unspecified location in CH', redactedPersonalAddress: redacted };
   }
   const base = geolocateReport({ ...report, title, summary });
+  // Do not collapse a nationwide/multi-region alert headline (e.g. "63 départements")
+  // into a single region example mentioned only in the summary.
+  const nationwideAlert = /\b(?:(?:\d{2,}|dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|quatre-vingts?)\s+départements|toute la France|balayer la France|traverse la France|les régions les plus touchées|plusieurs régions(?!\s+(?:(?:sont|restent|seront|demeurent)\s+)?(?:épargnée?s?|préservée?s?|à l['’]écart|hors\b)))/iu.test(title);
+  if (base.precision === 'region' && titleBase.precision === 'unknown' && !titleCommune && nationwideAlert) {
+    return { ...titleBase, countryCode: 'FR', label: 'Unspecified location in FR', redactedPersonalAddress: redacted };
+  }
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
   const commune = frenchLocality(evidence);
   if (commune) return { ...commune, redactedPersonalAddress: base.redactedPersonalAddress };
+  // Fall back to French department or region (region / multi_area precision) when no
+  // commune resolved. Explicit French area evidence takes precedence over secondary foreign
+  // mentions, while a >3-area headline stays broad instead of narrowing from the summary.
+  const sanitizedTitle = redactPersonalAddress(title).sanitized;
+  const titleForeign = frenchForeignCountry(sanitizedTitle);
+  const titleAreaResult = titleForeign?.isHeading ? null : frenchAreaLocation(sanitizedTitle, evidence);
+  if (titleAreaResult && !titleAreaResult.tooBroad) {
+    if (titleAreaResult.areas.length === 1) {
+      return { ...titleAreaResult.areas[0], redactedPersonalAddress: base.redactedPersonalAddress };
+    }
+    const multi = titleAreaResult.areas.map(({ label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }) =>
+      ({ name: label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }));
+    return buildMultiAreaLocation(multi, base.redactedPersonalAddress);
+  }
+  if (titleAreaResult?.tooBroad) {
+    return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  }
+  const titleExplicitFrance =
+    /\b(?:en France|toute la France|traverse la France|sur (?:toute )?la France|à travers la France|a travers la France|dans l['’]Hexagone|en Hexagone)\b/iu.test(sanitizedTitle);
+  if (!titleForeign && !titleExplicitFrance && !nationwideAlert) {
+    const summaryAreaResult = frenchAreaLocation(sanitizedSummary, evidence);
+    if (summaryAreaResult && !summaryAreaResult.tooBroad) {
+      if (summaryAreaResult.areas.length === 1) {
+        return { ...summaryAreaResult.areas[0], redactedPersonalAddress: base.redactedPersonalAddress };
+      }
+      const multi = summaryAreaResult.areas.map(({ label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }) =>
+        ({ name: label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }));
+      return buildMultiAreaLocation(multi, base.redactedPersonalAddress);
+    }
+    if (summaryAreaResult?.tooBroad) {
+      return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+    }
+  }
+  // Preserve explicit French headline scope before checking foreign mentions, while letting
+  // explicit foreign headlines win over country-neutral nationwide wording.
+  if (titleForeign && !titleExplicitFrance) {
+    return { ...base, countryCode: titleForeign.countryCode, label: `Unspecified location in ${titleForeign.countryCode}` };
+  }
+  if (titleExplicitFrance) {
+    return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  }
+  const summaryForeign = frenchForeignCountry(sanitizedSummary, { ignoreComparisons: true });
+  if (summaryForeign && !/\ben France\b/u.test(sanitizedSummary)) {
+    return { ...base, countryCode: summaryForeign.countryCode, label: `Unspecified location in ${summaryForeign.countryCode}` };
+  }
   // Keep explicit national scope searchable without manufacturing a map pin.
-  if (/\ben France\b/u.test(evidence)) return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  if (nationwideAlert || /\ben France\b/u.test(evidence)) {
+    return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  }
   return base;
 }
 
@@ -378,8 +475,8 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
   const batches = [];
   if (live?.apiKey) {
     const markets = [];
-    if (live.france !== false) markets.push(['FR', 'franceConsensusV1']);
-    if (live.us) markets.push(['US', 'usConsensusV1']);
+    if (live.france !== false) markets.push(['FR', 'franceConsensusV2']);
+    if (live.us) markets.push(['US', 'usConsensusV2']);
     await Promise.all(markets.map(async ([country, key]) => {
       const consensus = await incidentConsensus({
         ...live, country, reports, previous: previousReconcile?.[key], locate: locateReport,

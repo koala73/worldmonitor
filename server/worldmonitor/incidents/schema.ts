@@ -24,6 +24,8 @@ export type IncidentClass =
   | 'civil_unrest'
   | 'security_threat'
   | 'transport_disruption'
+  | 'traffic_accident'
+  | 'fire'
   | 'infrastructure_outage'
   | 'hazard_weather'
   | 'public_health'
@@ -268,6 +270,7 @@ export interface SourceLineageEntry {
   readonly translatedSummary?: string;
   readonly originalUrl?: string;
   readonly publishedAt: number;
+  readonly firstPublishedAt?: number;
   readonly ingestedAt: number;
   readonly reportKind: ReportKind;
   readonly isLowConfidenceSignal: boolean;
@@ -348,6 +351,7 @@ export interface RawIncidentReport {
   readonly translatedSummary?: string;
   readonly url?: string;
   readonly publishedAt: number;
+  readonly firstPublishedAt?: number;
   readonly occurredAt?: number | null;
   readonly ingestedAt?: number;
   readonly expiresAt?: number | null;

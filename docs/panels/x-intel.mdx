@@ -15,6 +15,7 @@ A row of topic tabs at the top with a feed list below:
 - **Feed items** — `XItem[]` for the active topic, each showing account, timestamp, API-fresh post text, and a permalink.
 - **Live distinction** — items newer than 10 minutes (`LIVE_THRESHOLD_MS = 600_000`) are flagged as live.
 - **Relay state** — when the X poller isn't configured or reachable (`relayEnabled = false`), the panel indicates degraded mode rather than showing an empty list.
+- **Outage notice** — when the last accepted page is past the 45-minute freshness limit, the notice says updates are paused and names the last update time. If that time is unknown, for example after a relay restart during an outage, it says only that updates are paused; an ordinary incomplete page keeps the shared degraded copy.
 
 Panel id is `x-intel`; canonical component is `src/components/XIntelPanel.ts`. Title from i18n (`panels.xIntel`); config name: "X News Accounts". Default row span is 2.
 

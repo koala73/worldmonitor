@@ -2787,9 +2787,36 @@ describe('SearchManager programmatic dashboard search (#6212)', () => {
       ]);
       assert.deepEqual(news.map(({ title, subtitle }) => ({ title, subtitle })), [
         { title: 'OpenAI launches new coding model', subtitle: 'TechCrunch · 1h ago' },
-        { title: 'Undated story', subtitle: 'TechCrunch' },
         { title: 'Rates held', subtitle: 'Reuters World · 1h ago' },
+        { title: 'Undated story', subtitle: 'TechCrunch' },
       ]);
+    });
+
+    it('lists one row per story, newest first, and indexes the newest 500', () => {
+      const quake = (source: string, title: string, slug: string, time: string) =>
+        ({ link: `https://example.com/${slug}`, title, source, publisher: '', pubDate: new Date(time) });
+      const { news, find } = indexNews([
+        ...Array.from({ length: 500 }, (_, i) => quake('AP News', `Filler item ${i}`, `f${i}`, '2026-12-20T00:00:00Z')),
+        quake('Khaleej Times', "Earthquake of magnitude 2.4 hits Abu Dhabi's Ghuwaifat, NCM reports", 'khaleej', '2026-12-31T03:27:00Z'),
+        quake('Gulf News', "UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'gulf', '2026-12-31T03:51:00Z'),
+        quake('The National', "Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat", 'national', '2026-12-31T06:35:00Z'),
+        quake('The National', 'Earthquake of 2.2 magnitude recorded in Abu Dhabi, third tremor felt in a week', 'tremor', '2027-01-01T03:37:00Z'),
+      ]);
+      assert.equal(news.length, 500);
+      assert.deepEqual(find('abu dhabi'), ['https://example.com/tremor', 'https://example.com/national']);
+      const second = indexNews([
+        quake('Gulf News', "UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'gulf', '2026-12-31T03:51:00Z'),
+        quake('Gulf News', "UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat today", 'gulf-2', '2026-12-31T03:40:00Z'),
+        quake('The National', "Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat", 'national', '2026-12-31T06:35:00Z'),
+      ]);
+      assert.deepEqual(second.find('abu dhabi'), ['https://example.com/national', 'https://example.com/gulf-2'], 'one article per publisher joins a row');
+      const counts = indexNews([
+        quake('The National', 'Falling debris injures residents in Abu Dhabi tower block', 'none', '2026-12-31T06:35:00Z'),
+        quake('Gulf News', 'Falling debris injures 3 residents in Abu Dhabi tower block', 'three', '2026-12-31T06:30:00Z'),
+        quake('Khaleej Times', 'Falling debris injures 8 residents in Abu Dhabi tower block', 'eight', '2026-12-31T06:20:00Z'),
+      ]);
+      assert.deepEqual(counts.find('abu dhabi'), ['https://example.com/none', 'https://example.com/eight'], 'contradicting counts never share a row');
+      assert.deepEqual(find("uae records 2.4-magnitude earthquake in abu dhabi's ghuwaifat"), ['https://example.com/gulf'], 'a pasted title finds its own row');
     });
 
     it('matches a query on the title or the outlet, never on the age', () => {

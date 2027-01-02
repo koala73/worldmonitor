@@ -36,7 +36,19 @@ export interface SearchResult {
   id: string;
   title: string;
   subtitle?: string;
+  /** Outlets carrying the story this row stands for, its own included. Set when there is more than one. */
+  storySources?: string[];
   data: unknown;
+}
+
+export interface SearchableHeadlineOutlet {
+  title: string;
+  source: string;
+  publishedAt: number;
+  /** Present when this outlet is openable and not already loaded, so it can stand alone if split from a story. */
+  link?: string;
+  subtitle?: string;
+  data?: unknown;
 }
 
 export interface SearchableSource {
@@ -48,6 +60,14 @@ export interface SearchableSource {
     /** What a query matches in place of `subtitle`, when that shows text nobody searches for, such as an age. */
     matchSubtitle?: string;
     searchText?: string;
+    /** Publication time (Unix ms). Newest first within a rank, and what lets copies of one story share a row. */
+    publishedAt?: number;
+    /** Other outlets already folded into this row by the server. */
+    otherSources?: readonly string[];
+    /** Full metadata for server-folded outlets so the client can revalidate or split them when leads change. */
+    otherHeadlines?: readonly SearchableHeadlineOutlet[];
+    /** Not a row: its outlets belong to the listed headline with this id or title. */
+    joinOnly?: boolean;
     data: unknown;
   }[];
 }

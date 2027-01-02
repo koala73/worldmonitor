@@ -1198,6 +1198,40 @@ test('handleHealth holds a late government release back from Sentry, then report
   assert.deepEqual(gone.mit, [{ health_source: 'foodPricesMit', health_status: 'STALE_CONTENT' }], 'a month past the limit, it reports');
 });
 
+test('a source that starts needing the owner alerts again, once per cause', async () => {
+  // #13287: the accepted record held only `xFeed:SEED_ERROR`, so a transient
+  // failure, or an outage older than the deploy, hid the billing alert.
+  let incidentAlerts = null;
+  const sweep = async (errorCode) => {
+    const captures = [];
+    globalThis.fetch = sweepFetch({
+      incidentAlerts,
+      onCommands: (commands) => {
+        for (const [op, key, value] of commands) {
+          if (op === 'SET' && String(key).endsWith(__testing__.HEALTH_INCIDENT_ALERTS_KEY)) incidentAlerts = value;
+        }
+      },
+      seedMeta: {
+        'seed-meta:intelligence:x-feed:v1': {
+          fetchedAt: Date.now() - 60_000, recordCount: 200,
+          sourceState: errorCode ? 'degraded' : 'ok', ...(errorCode ? { errorCode } : {}),
+        },
+      },
+    });
+    await handleHealth(new Request('https://api.worldmonitor.app/api/health?compact=1'), undefined, {
+      captureIncident: async (_error, opts) => { captures.push(opts); return true; },
+    });
+    return captures.filter((c) => c.tags.health_source === 'xFeed').map((c) => c.level);
+  };
+
+  assert.deepEqual(await sweep('X_HTTP_TRANSIENT'), ['warning']);
+  assert.deepEqual(await sweep('X_CREDITS_EXHAUSTED'), ['error'], 'an accepted warning must not hide the billing alert');
+  assert.deepEqual(await sweep('X_CREDITS_EXHAUSTED'), [], 'the same cause stays quiet');
+  assert.deepEqual(await sweep('X_AUTH_FAILED'), ['error'], 'a different cause needs a different action');
+  assert.deepEqual(await sweep(null), []);
+  assert.deepEqual(await sweep('X_AUTH_FAILED'), ['error'], 'a recurrence after recovery alerts again');
+});
+
 test('wildfire incidents distinguish retained source data from unavailable source data', async () => {
   const now = Date.now();
   const lastSuccessAt = now - 40 * 60_000;

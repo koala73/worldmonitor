@@ -2235,7 +2235,9 @@
       "live": "ÉLŐ",
       "viewSource": "Forrás megtekintése",
       "filterGeopolitics": "Geopolitika",
-      "filterCyber": "Kiber"
+      "filterCyber": "Kiber",
+      "updatesPaused": "Az X-frissítések szünetelnek",
+      "updatesPausedWithTime": "Az X-frissítések szünetelnek · utolsó frissítés {{time}}"
     },
     "investments": {
       "infoTooltip": "Szaúd-Arábia és az Egyesült Arab Emírségek külföldi közvetlen beruházásainak adatbázisa a globális kritikus infrastruktúrában. Kattintson egy sorra a beruházás térképen való megtekintéséhez.",
@@ -5203,10 +5205,9 @@
         },
         "related": {
           "0": "panel Légitársasági intelligencia",
-          "1": "Légi parancssáv",
-          "2": "Légi jelek a hírszerzési összefoglalóban",
-          "3": "Légi vészhelyzetek",
-          "4": "Navigációs zavarok"
+          "1": "Légi jelek a hírszerzési összefoglalóban",
+          "2": "Légi vészhelyzetek",
+          "3": "Navigációs zavarok"
         }
       },
       "ucdpEvents": {

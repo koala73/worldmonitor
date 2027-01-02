@@ -2071,7 +2071,9 @@
       "live": "直播",
       "viewSource": "檢視來源",
       "filterGeopolitics": "地緣政治",
-      "filterCyber": "網路"
+      "filterCyber": "網路",
+      "updatesPaused": "X 更新已暫停",
+      "updatesPausedWithTime": "X 更新已暫停 · 上次更新 {{time}}"
     },
     "investments": {
       "infoTooltip": "沙烏地阿拉伯和阿聯酋在全球關鍵基礎設施領域的對外直接投資資料庫。點選某行可在地圖上飛到該投資所在位置。",
@@ -5170,10 +5172,9 @@
         },
         "related": {
           "0": "航空公司情報面板",
-          "1": "航空指揮欄",
-          "2": "國家簡報的航空訊號",
-          "3": "航空器緊急情況",
-          "4": "導航干擾"
+          "1": "國家簡報的航空訊號",
+          "2": "航空器緊急情況",
+          "3": "導航干擾"
         }
       },
       "ucdpEvents": {

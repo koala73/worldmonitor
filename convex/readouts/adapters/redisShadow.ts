@@ -923,3 +923,171 @@ export async function fetchLiveVideoAudit(params: {
     return errorAdapterResult("redis-shadow", toAdapterError(err, "redis-shadow"));
   }
 }
+
+export const DECISION_AUDIT_PREFIX = "news:decision-audit:v1:full:";
+/** Pinned to DECISION_AUDIT_MAX_FIELDS in server/worldmonitor/news/v1/_decision-audit.ts. */
+export const DECISION_AUDIT_MAX_FIELDS = 8_000;
+
+export type DecisionAuditKind = "cap" | "lock" | "hist" | "promo" | "llm" | "kw";
+
+/** One headline of one UTC day, as the digest first recorded it. */
+export interface DecisionAuditRow {
+  kind: DecisionAuditKind;
+  title: string;
+  source: string;
+  publishedAt: number;
+  recordedAt: number;
+  keywordLevel: string;
+  keywordConfidence: number;
+  /** Null when the headline had no LLM label. */
+  llmLevel: string | null;
+  labelAt: number | null;
+  shownLevel: string;
+  /** Served in the build that recorded it, or in a later build that day. */
+  served: boolean;
+  /** The level in the first build that served it. Null when it was not served. */
+  servedLevel: string | null;
+  /** Whether it would be served at the LLM's level. Null when no rule changed the level. */
+  servedAtLlmLevel: boolean | null;
+  /** The same headline was recorded under the same kind on an earlier day that was read. */
+  carriedOver: boolean;
+}
+
+/** The digest serves a headline for up to 96 hours, so it can be recorded on five UTC days. */
+export const DECISION_AUDIT_CARRY_DAYS = 4;
+
+export interface DecisionAuditDay {
+  day: string;
+  rows: DecisionAuditRow[];
+  /** Digest builds recorded. Zero means the digest wrote nothing that day. */
+  builds: number;
+  /** Served headlines under an hour old, by upper age bound in minutes. */
+  fresh: Record<string, { labelled: number; unlabelled: number }>;
+  /** The day reached the field limit, so later headlines are missing. */
+  truncated: boolean;
+  malformedRows: number;
+}
+
+const DECISION_KINDS = new Set(["cap", "lock", "hist", "promo", "llm", "kw"]);
+const DECISION_LEVELS = new Set(["critical", "high", "medium", "low", "info"]);
+
+/** Upstash answers HGETALL with a flat [field, value, ...] list. */
+function hashPairs(raw: unknown): Array<[string, string]> {
+  if (!Array.isArray(raw)) return [];
+  const pairs: Array<[string, string]> = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    if (typeof raw[i] === "string" && typeof raw[i + 1] === "string") pairs.push([raw[i], raw[i + 1]]);
+  }
+  return pairs;
+}
+
+export function parseDecisionAuditRow(raw: string): Omit<DecisionAuditRow, "carriedOver" | "servedLevel"> | null {
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const level = (x: unknown) => (typeof x === "string" && DECISION_LEVELS.has(x) ? x : null);
+    const time = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null);
+    const shown = level(v.a);
+    const keyword = level(v.kw);
+    if (typeof v.k !== "string" || !DECISION_KINDS.has(v.k) || typeof v.t !== "string" || !shown || !keyword) return null;
+    return {
+      kind: v.k as DecisionAuditKind,
+      title: normalizeFeedText(v.t),
+      source: typeof v.s === "string" ? normalizeFeedText(v.s) : "",
+      publishedAt: time(v.p) ?? 0,
+      recordedAt: time(v.at) ?? 0,
+      keywordLevel: keyword,
+      keywordConfidence: typeof v.kc === "number" && Number.isFinite(v.kc) ? v.kc : 0,
+      llmLevel: level(v.l),
+      labelAt: time(v.lt),
+      shownLevel: shown,
+      served: v.sv === 1,
+      servedAtLlmLevel: v.cf === 1 ? true : v.cf === 0 ? false : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const dayBefore = (day: string, n: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Reads the digest's decision audit for each UTC day in `days`, and the field
+ * names of the days before it, to mark the headlines it had already recorded.
+ */
+export async function fetchDecisionAuditDays(params: {
+  days: string[];
+  redisUrl?: string;
+  redisToken?: string;
+  fetchImpl?: FetchLike;
+  budgetMs?: number;
+}): Promise<AdapterResult<DecisionAuditDay[]>> {
+  const redisUrl = params.redisUrl ?? process.env.UPSTASH_REDIS_REST_URL;
+  const redisToken = params.redisToken ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!redisUrl || !redisToken) {
+    return errorAdapterResult("redis-shadow", {
+      code: "missing_credentials",
+      message: "redis credentials missing (UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)",
+      retryable: false,
+    });
+  }
+  try {
+    const replies = await runRedisPipeline({
+      commands: params.days.flatMap((day) => [
+        ["HGETALL", `${DECISION_AUDIT_PREFIX}${day}`],
+        ["HGETALL", `${DECISION_AUDIT_PREFIX}${day}:counts`],
+        ...Array.from({ length: DECISION_AUDIT_CARRY_DAYS }, (_, n) => ["HKEYS", `${DECISION_AUDIT_PREFIX}${dayBefore(day, n + 1)}`]),
+      ]),
+      label: "redis decision-audit",
+      redisUrl,
+      redisToken,
+      fetchImpl: params.fetchImpl,
+      deadlineMs: Date.now() + (params.budgetMs ?? 60_000),
+    });
+    const perDay = 2 + DECISION_AUDIT_CARRY_DAYS;
+    return okAdapterResult("redis-shadow", params.days.map((day, i) => {
+      const fields = hashPairs(replies[perDay * i]);
+      const earlier = new Set<string>();
+      for (let n = 0; n < DECISION_AUDIT_CARRY_DAYS; n++) {
+        const names = replies[perDay * i + 2 + n];
+        if (Array.isArray(names)) for (const name of names) if (typeof name === "string") earlier.add(name);
+      }
+      // Field name without the prefix, and the level the headline had in the build that first served it.
+      const servedLater = new Map(fields.filter(([f]) => f.startsWith("served:")).map(([f, level]) => [f.slice("served:".length), level]));
+      const rows: DecisionAuditRow[] = [];
+      let malformedRows = 0;
+      for (const [field, value] of fields) {
+        if (field.startsWith("served:")) continue;
+        const row = parseDecisionAuditRow(value);
+        if (!row) {
+          malformedRows++;
+          continue;
+        }
+        const laterLevel = servedLater.get(field);
+        rows.push({
+          ...row,
+          served: row.served || laterLevel !== undefined,
+          servedLevel: row.served
+            ? row.shownLevel
+            : laterLevel === undefined
+              ? null
+              : DECISION_LEVELS.has(laterLevel) ? laterLevel : row.shownLevel,
+          carriedOver: earlier.has(field),
+        });
+      }
+      const counts = new Map(hashPairs(replies[perDay * i + 1]));
+      const count = (field: string) => {
+        const n = Number(counts.get(field));
+        return Number.isInteger(n) && n > 0 ? n : 0;
+      };
+      const fresh: DecisionAuditDay["fresh"] = {};
+      for (const bucket of ["5", "15", "30", "60"]) {
+        fresh[bucket] = { labelled: count(`fresh:${bucket}:labelled`), unlabelled: count(`fresh:${bucket}:unlabelled`) };
+      }
+      return { day, rows, builds: count("builds"), fresh, truncated: fields.length >= DECISION_AUDIT_MAX_FIELDS, malformedRows };
+    }));
+  } catch (err) {
+    return errorAdapterResult("redis-shadow", toAdapterError(err, "redis-shadow"));
+  }
+}

@@ -56,7 +56,7 @@ ModuleWithLoad._load = function patchedLoad(this: unknown, request: string, ...r
 };
 const { ruleDropReason } = relayRequire('./notification-relay.cjs');
 ModuleWithLoad._load = originalLoad;
-const { buildClassifyCandidateMap } = relayRequire('./lib/digest-stale-gate.cjs');
+const { buildClassifyCandidateMap, effectiveCandidateRecencyAt } = relayRequire('./lib/digest-stale-gate.cjs');
 const storyKey = relayRequire('./lib/news-story-key.cjs');
 const NEWS_CATALOG = relayRequire('../scripts/shared/news-catalog.json');
 
@@ -261,6 +261,8 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
     isLiveBlogTopicHeader: relayRequire('../shared/live-blog-topic.js').isLiveBlogTopicHeader,
     isNonEventAlertHeadline: relayRequire('../shared/non-event-alert.js').isNonEventAlertHeadline,
     alertLatency: relayRequire('./lib/classify-digest-request.cjs').alertLatency,
+    prioritizeCrossWordingCandidates: relayRequire('./lib/classify-digest-request.cjs').prioritizeCrossWordingCandidates,
+    effectiveCandidateRecencyAt,
     ...storyKey,
     upstashPipeline: store.pipeline,
     newsCorroborationPromise: Promise.resolve(bound),
@@ -276,18 +278,21 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
   });
   for (const code of [SCORING, COUNTRIES, CROSS_WORDING]) vm.runInContext(code, context);
   const makePublishAlert = vm.runInContext(
-    `(function (allTitles, variant, classifyNow, poolBacklogUntil, poolBacklog, classifyKeyFor, alertGateDrops, digestBuildAt) {\n${PUBLISH_ALERT}\nreturn publishAlert;\n})`,
+    `(function (allTitles, variant, classifyNow, poolBacklogUntil, poolBacklog, classifyKeyFor, alertGateDrops, digestBuildAt, alertPoolBuildAt) {\n${PUBLISH_ALERT}\nreturn publishAlert;\n})`,
     context,
   );
   return {
     published,
     relayComputeImportanceScore: vm.runInContext('relayComputeImportanceScore', context),
-    primaryCountryCodeFor: (title: string) => vm.runInContext('notifyPolicy.primaryNewsCountryCode(countriesNamedInHeadline(title))', Object.assign(context, { title })) as string | null,
+    primaryCountryCodeFor: (title: string) => vm.runInContext(
+      'notifyPolicy.resolvePrimaryNewsCountryCode(title, countriesNamedInHeadline(title), matchCountryNamesInText(title))',
+      Object.assign(context, { title }),
+    ) as string | null,
     readObservedPublishers: vm.runInContext('readObservedPublishers', context),
     crossWordingFamilies: vm.runInContext('crossWordingFamilies', context),
     newClassifyCycle: () => vm.runInContext('crossWordingChecksLeft = CROSS_WORDING_MAX_CHECKS', context),
     publishAlert: (allTitles: Map<string, unknown>, variant: string, at: number) =>
-      makePublishAlert(allTitles, variant, at, 0, null, (t: string) => t, { tier4: 0, recency: 0 }, at),
+      makePublishAlert(allTitles, variant, at, 0, null, (t: string) => t, { tier4: 0, recency: 0 }, at, Number.NaN),
   };
 }
 

@@ -2255,7 +2255,9 @@
       "live": "UŽIVO",
       "viewSource": "Prikaži izvor",
       "filterGeopolitics": "Geopolitika",
-      "filterCyber": "Kibernetika"
+      "filterCyber": "Kibernetika",
+      "updatesPaused": "X ažuriranja su pauzirana",
+      "updatesPausedWithTime": "X ažuriranja su pauzirana · zadnje ažuriranje {{time}}"
     },
     "investments": {
       "infoTooltip": "Baza podataka o stranim direktnim investicijama Saudijske Arabije i UAE-a u globalnu kritičnu infrastrukturu. Kliknite na red da letite do investicije na karti.",
@@ -5246,10 +5248,9 @@
         },
         "related": {
           "0": "panel Obavještenja o Zrakoplovnim Kompanijama",
-          "1": "Traka zrakoplovnih naredbi",
-          "2": "Zrakoplovni signali u obavještajnom pregledu",
-          "3": "Zrakoplovne hitne situacije",
-          "4": "Smetnje navigaciji"
+          "1": "Zrakoplovni signali u obavještajnom pregledu",
+          "2": "Zrakoplovne hitne situacije",
+          "3": "Smetnje navigaciji"
         }
       },
       "ucdpEvents": {

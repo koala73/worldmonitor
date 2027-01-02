@@ -103,6 +103,54 @@ test('SNIIM prior-week HTTP failures do not block the current basket', async () 
   assert.ok(result.observations.every(row => row.date === '2026-10-28'));
 });
 
+const SNIIM_ITEMS = ['Cebolla Bola - Primera', 'Cebolla Morada - Primera', 'Chile Jalapeño - Primera', 'Tomate Saladette - Primera', 'Papa Alpha - Primera'];
+const sniimFetch = (reportFor, asked = []) => async url => {
+  if (!url.includes('ResultadosConsulta')) return new Response(`<select name="ddlProducto">${SNIIM_ITEMS.map((name, index) => `<option value="${index + 1}">${name}</option>`).join('')}</select>`);
+  const day = new URL(url).searchParams.get('fechaInicio');
+  asked.push(day);
+  return new Response(`Registros del ${day} al ${day}${reportFor(day)}`);
+};
+const SNIIM_ROWS = '<table><tr><td>Kilogramo</td><td>Origin</td><td>Market</td><td>10</td><td>30</td><td>20</td></tr></table>';
+const SNIIM_EMPTY = '<p>NO HAY REGISTROS (cambie su consulta e intente nuevamente)</p>';
+
+test('SNIIM steps back over a public holiday to the last day with prices', async () => {
+  // 1 January 2027 was a Friday with no market reports, and both runs on 2 January failed on it.
+  const asked = [];
+  const result = await collectFoodSource('sniim', {
+    now: new Date('2027-01-02T08:00:00Z'), pause: async () => {},
+    fetchFn: sniimFetch(day => (day === '01/01/2027' ? SNIIM_EMPTY : SNIIM_ROWS), asked),
+  });
+  assert.deepEqual([...new Set(result.observations.map(row => row.date))], ['2026-12-31', '2026-12-24']);
+  assert.equal(result.observations.length, 10);
+  assert.equal(asked.filter(day => day === '01/01/2027').length, 5, 'a day is skipped only when every product is empty');
+});
+
+test('SNIIM keeps the latest day when only some products have no prices', async () => {
+  let first = true;
+  const result = await collectFoodSource('sniim', {
+    now: new Date('2026-10-29T12:00:00Z'), pause: async () => {},
+    fetchFn: sniimFetch(() => { const empty = first; first = false; return empty ? SNIIM_EMPTY : SNIIM_ROWS; }),
+  });
+  assert.equal(result.observations.filter(row => row.date === '2026-10-28').length, 4);
+  assert.equal(result.observations.filter(row => row.date === '2026-10-21').length, 5);
+});
+
+test('SNIIM still fails on an unreadable report or a long run of empty days', async () => {
+  const now = new Date('2027-01-02T08:00:00Z');
+  const run = (reportFor, asked) => collectFoodSource('sniim', { now, pause: async () => {}, fetchFn: sniimFetch(reportFor, asked) });
+  const changed = [];
+  await assert.rejects(run(() => '<table><tr><td>new layout</td></tr></table>', changed), /no dated records/);
+  assert.deepEqual([...new Set(changed)], ['01/01/2027'], 'a layout change must not fall back to older prices');
+  let requests = 0;
+  await assert.rejects(
+    run(day => (day === '01/01/2027' ? SNIIM_EMPTY : requests++ === 0 ? '<p>new layout</p>' : SNIIM_ROWS), []),
+    /no dated records/, 'one unreadable product must not be reported as refreshed beside valid ones',
+  );
+  const empty = [];
+  await assert.rejects(run(() => SNIIM_EMPTY, empty), /SNIIM has no prices in the last 5 business days/);
+  assert.deepEqual([...new Set(empty)], ['01/01/2027', '31/12/2026', '30/12/2026', '29/12/2026', '28/12/2026']);
+});
+
 test('each food bundle section leaves its fetch phase the snapshot read and margin, plus the publish reserve', async () => {
   const { readFileSync } = await import('node:fs');
   const { extractBundleSections, stripNumericUnderscores } = await import('./helpers/bundle-section-parser.mjs');
@@ -180,6 +228,21 @@ test('STATKZ finds the price sheet by title when the publisher renumbers the wor
   assert.ok(rows.length > 500);
   assert.deepEqual(rows, parseStatkz(sheets, date));
   assert.throws(() => parseStatkz([index], date), /average price sheet missing/);
+});
+
+test('AMMAN goes through the proxy: ammancity.gov.jo stopped accepting Railway connections', async () => {
+  // Railway runs on 1 and 2 January 2027 timed out connecting; four of four proxied runs returned the day's prices.
+  const calls = [];
+  const proxyFetchFn = async url => {
+    calls.push(url);
+    return { ok: true, status: 200, buffer: Buffer.from('<html>no form</html>'), contentType: 'text/html', headers: {} };
+  };
+  await assert.rejects(collectFoodSource('amman', {
+    now: new Date('2027-01-02T08:00:00Z'), pause: async () => {},
+    proxyAuth: 'user:secret@gate.decodo.com:10001', proxyFetchFn, firstProxyExit: 0,
+    fetchFn: async url => { throw new Error(`direct fetch must not run for ${url}`); },
+  }), /amman ASP\.NET form state missing/);
+  assert.deepEqual(calls, ['https://ammancity.gov.jo/ar/market/prices.aspx']);
 });
 
 test('TWMOA routes through a Taiwan-geolocated Decodo proxy exit', async () => {

@@ -11,6 +11,8 @@ const {
   POOL_CLASSIFIED_TTL_SECONDS,
   poolClassifiedDayKey,
   poolClassifiedField,
+  buildClassifyCandidateMap,
+  effectiveCandidateRecencyAt,
 } = require('../scripts/lib/digest-stale-gate.cjs');
 const { reachesRealtimeRules, reachesLocalRules } = require('../scripts/lib/news-story-key.cjs');
 const { isRunningTally } = require('../shared/running-tally.js');
@@ -44,11 +46,11 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     // #10976: a cached critical label goes through the publish path; by
     // default it scores 0 and publishes nothing.
     reachesRealtimeRules, reachesLocalRules, isRunningTally, isLiveBlogTopicHeader, isNonEventAlertHeadline,
-    POOL_CLASSIFIED_TTL_SECONDS, poolClassifiedDayKey, poolClassifiedField,
+    POOL_CLASSIFIED_TTL_SECONDS, poolClassifiedDayKey, poolClassifiedField, effectiveCandidateRecencyAt,
     shouldDropRelaySourceForTier: () => false, RELAY_GATES_READY: false, RELAY_TIER4_SOURCES: new Set(),
     relayComputeImportanceScore: () => 0, newsAlertClaimKey: () => '', NEWS_STORY_DEDUP_TTL_SECONDS: 86_400,
     matchCountryNamesInText: () => [], countriesNamedInHeadline: () => [],
-    notifyPolicy: { primaryNewsCountryCode: () => null }, publishNotificationEvent: async () => {},
+    notifyPolicy: { primaryNewsCountryCode: () => null, resolvePrimaryNewsCountryCode: () => null }, publishNotificationEvent: async () => {},
     alertArticleLink: async link => link, pageShadow: { observe() {} },
     RELAY_SOURCE_TIERS: {}, buildClassifyCandidateMap: (digest, _x, _v, _n, _r, _f, pool) => { digests.push(digest); pools.push(pool); return new Map(); },
     ...extra,
@@ -256,7 +258,7 @@ test('the first read of an edition\'s pool is a backlog that never alerts, and h
         classifyFetchLlm,
         publishNotificationEvent: async event => { published.push(event.payload.title); },
         threatSummaryCountries: () => [], matchCountryNamesInText: () => [], countriesNamedInHeadline: () => [],
-        notifyPolicy: { primaryNewsCountryCode: () => null },
+        notifyPolicy: { primaryNewsCountryCode: () => null, resolvePrimaryNewsCountryCode: () => null },
         shouldDropRelaySourceForTier: () => false, RELAY_GATES_READY: false, RELAY_TIER4_SOURCES: new Set(), RELAY_RECENCY_MS: 900_000,
         // A story key, so a cached critical label re-publishes unless it is backlog (#10976).
         relayComputeImportanceScore: () => 88, newsAlertClaimKey: () => 'news-story:realtime:x', NEWS_STORY_DEDUP_TTL_SECONDS: 86_400,
@@ -609,4 +611,106 @@ test('the page shadow gets the raw label and whether a rule lowered it, for aler
   const stats = await variantWith({ observe() { throw new Error('shadow'); } });
   assert.equal(stats.classified, 3);
   assert.equal(published.length, 2);
+});
+
+test('relay recency gate honors firstSeen for re-headlined/SWR stories and relay constants avoid 15m SWR drops and 30m skip blackouts', async t => {
+  const skipMatch = source.match(/const CLASSIFY_SKIP_TTL = (\d+);/);
+  assert.ok(skipMatch, 'CLASSIFY_SKIP_TTL not found');
+  assert.ok(Number(skipMatch[1]) <= 300, `CLASSIFY_SKIP_TTL should be <= 300s to avoid long batch-miss blackouts, got ${skipMatch[1]}`);
+  const recencyMatch = source.match(/const RELAY_RECENCY_MS = ([^;]+);/);
+  assert.ok(recencyMatch, 'RELAY_RECENCY_MS not found');
+  const recencyMs = Function(`return (${recencyMatch[1]});`)();
+  assert.ok(
+    recencyMs >= 45 * 60_000 && recencyMs <= 60 * 60_000,
+    `RELAY_RECENCY_MS should cover SWR refresh lag (45-60m) without paging multi-hour backlog, got ${recencyMs}ms`,
+  );
+  assert.match(
+    source,
+    /const recencyOf = \(m\) => effectiveCandidateRecencyAt\(m\?\.publishedAt, m\?\.firstSeen\);/,
+    'newestFirst representative selection must honor bounded firstSeen recency alongside publishedAt',
+  );
+
+  const server = http.createServer((_req, response) => response.end('{"categories":{}}'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const now = Date.now();
+  const realMap = buildClassifyCandidateMap(
+    {
+      categories: {
+        middleeast: {
+          items: [
+            {
+              title: 'Reheadlined 12h live blog strike',
+              source: 'Gulf News',
+              link: 'https://gulfnews.com/live-12h',
+              publishedAt: now - 12 * 3600_000,
+              storyMeta: { firstSeen: now - 60_000 },
+              corroborationCount: 1,
+            },
+            {
+              title: 'Stale 12h unrefreshed strike',
+              source: 'Gulf News',
+              link: 'https://gulfnews.com/stale-12h',
+              publishedAt: now - 12 * 3600_000,
+              storyMeta: { firstSeen: now - 12 * 3600_000 },
+              corroborationCount: 1,
+            },
+            {
+              title: 'Stale 2h unrefreshed strike',
+              source: 'Gulf News',
+              link: 'https://gulfnews.com/stale-2h',
+              publishedAt: now - 2 * 3600_000,
+              storyMeta: { firstSeen: now - 2 * 3600_000 },
+              corroborationCount: 1,
+            },
+            {
+              title: 'Multi-day 48h backlog strike newly seen',
+              source: 'Gulf News',
+              link: 'https://gulfnews.com/backlog-48h',
+              publishedAt: now - 48 * 3600_000,
+              storyMeta: { firstSeen: now - 60_000 },
+              corroborationCount: 1,
+            },
+          ],
+        },
+      },
+    },
+    [],
+    'full',
+    now,
+    6 * 3600_000,
+  );
+  assert.equal(realMap.has('Reheadlined 12h live blog strike'), true, 'real buildClassifyCandidateMap must retain >6h publishedAt story when storyMeta.firstSeen is fresh');
+  assert.equal(realMap.has('Stale 12h unrefreshed strike'), false, 'real buildClassifyCandidateMap must drop >6h story when both publishedAt and firstSeen are stale');
+  assert.equal(realMap.has('Stale 2h unrefreshed strike'), true, '2h-old candidate must survive the 6h map filter so the publication recency gate is exercised');
+  assert.equal(realMap.has('Multi-day 48h backlog strike newly seen'), false, 'firstSeen must not rescue a >24h backlog article');
+  // Also verify the publication gate itself rejects a >24h publishedAt story even if firstSeen is fresh.
+  realMap.set('Direct 48h backlog bypass check', {
+    source: 'Gulf News',
+    sourceLabel: 'Gulf News',
+    publishedAt: now - 48 * 3600_000,
+    firstSeen: now - 60_000,
+    corroborationCount: 1,
+    link: 'https://gulfnews.com/backlog-direct',
+  });
+  const published = [];
+  await bounded(loadVariant(`http://127.0.0.1:${server.address().port}/digest`, [], {
+    upstashPipeline: async commands => commands.map(() => ({ result: 'OK' })),
+    extra: {
+      upstashSet: async () => true,
+      buildClassifyCandidateMap: () => realMap,
+      classifyCacheKey: title => `label:${title}`,
+      upstashMGet: async keys => keys.map(() => null),
+      classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'critical', c: 'conflict' })),
+      threatSummaryCountries: () => [],
+      relayComputeImportanceScore: () => 88, newsAlertClaimKey: () => 'news-story:realtime:x',
+      RELAY_GATES_READY: true, RELAY_RECENCY_MS: 15 * 60_000,
+      recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+      publishNotificationEvent: async event => { published.push(event.payload.title); },
+      CLASSIFY_VALID_LEVELS: ['critical', 'high'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
+      CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 180, CLASSIFY_CACHE_TTL: 86_400,
+    },
+  })('full', new Set()));
+  assert.deepEqual(published, ['Reheadlined 12h live blog strike']);
 });

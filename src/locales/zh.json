@@ -2071,7 +2071,9 @@
       "live": "直播",
       "viewSource": "查看来源",
       "filterGeopolitics": "地缘政治",
-      "filterCyber": "网络"
+      "filterCyber": "网络",
+      "updatesPaused": "X 更新已暂停",
+      "updatesPausedWithTime": "X 更新已暂停 · 上次更新 {{time}}"
     },
     "investments": {
       "infoTooltip": "沙特阿拉伯和阿联酋在全球关键基础设施领域的对外直接投资数据库。点击某行可在地图上飞到该投资所在位置。",
@@ -5170,10 +5172,9 @@
         },
         "related": {
           "0": "航空公司情报面板",
-          "1": "航空指挥栏",
-          "2": "国家简报的航空信号",
-          "3": "航空器紧急情况",
-          "4": "导航干扰"
+          "1": "国家简报的航空信号",
+          "2": "航空器紧急情况",
+          "3": "导航干扰"
         }
       },
       "ucdpEvents": {

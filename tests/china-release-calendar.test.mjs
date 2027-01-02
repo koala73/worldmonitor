@@ -162,9 +162,16 @@ describe('China official release calendar', () => {
     assert.equal(merged.find((event) => event.releaseDate === '2026-07-20').status, 'provisional');
   });
 
+  it('builds 2027 LPR candidates from the published 2027 holiday schedule', () => {
+    assert.deepEqual(buildLprCandidates(2027).map((event) => event.releaseDate), [
+      '2027-01-20', '2027-02-22', '2027-03-22', '2027-04-20', '2027-05-20', '2027-06-21',
+      '2027-07-20', '2027-08-20', '2027-09-20', '2027-10-20', '2027-11-22', '2027-12-20',
+    ]);
+  });
+
   it('fails closed when the official holiday calendar has not been configured for the requested year', () => {
     assert.throws(
-      () => buildLprCandidates(2027),
+      () => buildLprCandidates(2028),
       (error) => error?.reason === 'CHINA_HOLIDAY_CALENDAR_UNAVAILABLE',
     );
   });

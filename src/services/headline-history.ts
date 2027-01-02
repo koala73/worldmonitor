@@ -10,12 +10,23 @@ import { headlineHistoryWindowHours } from '@/shared/headline-history-window';
  * gateway. Both are cut to what the language keeps (English 7 days, most
  * others 3, the rest 1), and each response's windowHours says which.
  */
+export interface HistoryHeadlineOutlet {
+  title: string;
+  source: string;
+  link: string;
+  publishedAt: number;
+}
+
 export interface HistoryHeadline {
   title: string;
   source: string;
   link: string;
   publishedAt: number;
   lastServedAt: number;
+  /** Other outlets with the same story; absent from a server older than this field. */
+  otherSources?: string[];
+  /** Metadata for each outlet in otherSources so the client can revalidate story membership. */
+  otherHeadlines?: HistoryHeadlineOutlet[];
 }
 
 export interface HeadlineHistoryQuery {

@@ -256,7 +256,6 @@ const OFF_SCALE = {
   'src/styles/map-context-menu.css': 1,
   'src/styles/plugin-country.css': 1,
   'src/styles/supply-chain-panel.css': 1, // the scenario banner's dismiss glyph
-  'src/components/AviationCommandBar.ts': 5, // a command overlay, not a panel
   'src/components/SignupLifecycleOverlay.ts': 5,
   'src/components/BusinessSeatsSection.ts': 3,
   'src/components/EnterpriseSeatsSection.ts': 3,
@@ -295,7 +294,6 @@ const LITERAL_SIZE = {
   'src/styles/route-explorer.css': 44,
   'src/styles/settings-window.css': 49,
   'src/styles/supply-chain-panel.css': 1, // the scenario banner's dismiss glyph
-  'src/components/AviationCommandBar.ts': 22, // a command overlay, not a panel
   'src/components/BusinessSeatsSection.ts': 11,
   'src/components/CountryBriefOutput.ts': 3, // country page
   'src/components/CountryDeepDivePanel.ts': 31, // country page

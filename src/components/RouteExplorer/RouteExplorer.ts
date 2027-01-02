@@ -638,7 +638,7 @@ export class RouteExplorer {
   }
 
   /**
-   * AviationCommandBar and the findings modal mount on `document.body` with
+   * The search palette and the findings modal mount outside the Explorer with
    * aria-modal=true while Route Explorer is still open. The Explorer capture
    * listener is registered first, so without this check Escape (and the
    * number/letter shortcuts) steal keys from the stacked dialog.

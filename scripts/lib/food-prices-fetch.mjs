@@ -19,6 +19,7 @@ const DAY = 86400000;
 const dated = (now, offset) => new Date(now.getTime() + offset * DAY).toISOString().slice(0, 10);
 const dmy = date => date.split('-').reverse().join('/');
 const SNIIM_QUERY = 'https://www.economia-sniim.gob.mx/nuevo/Consultas/MercadosNacionales/PreciosDeMercado/Agricolas/ConsultaFrutasYHortalizas.aspx?SubOpcion=4';
+const SNIIM_LOOKBACK_BUSINESS_DAYS = 5;
 
 export async function pdfPages(bytes, { maxItems = 200_000 } = {}) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -312,24 +313,38 @@ export async function collectFoodSource(id, {
         if (!product) throw new Error('SNIIM basket product missing');
         return product;
       });
-      const latest = new Date(`${dated(now, -1)}T00:00:00Z`);
-      while ([0, 6].includes(latest.getUTCDay())) latest.setUTCDate(latest.getUTCDate() - 1);
-      for (const offset of [0, -7]) {
+      const collectDay = async (date, required) => {
+        const rows = [];
+        const reports = [];
         for (const product of products) {
-          const date = dated(latest, offset);
           const query = new URLSearchParams({ fechaInicio: dmy(date), fechaFinal: dmy(date), ProductoId: product.id, OrigenId: '-1', Origen: 'Todos', DestinoId: '-1', Destino: 'Todos', PreciosPorId: '2', RegistrosPorPagina: '500' });
           const url = new URL(`ResultadosConsultaFechaFrutasYHortalizas.aspx?${query}`, SNIIM_QUERY).href;
           try {
-            const rows = parseSniim(await get(url), product.name, date);
-            if (rows.some(row => row.date !== date)) throw new Error('SNIIM report date mismatch');
-            observations.push(...rows);
-            refreshedReports.push({ date, item: product.name });
+            const html = await get(url);
+            const parsed = parseSniim(html, product.name, date);
+            if (parsed.some(row => row.date !== date)) throw new Error('SNIIM report date mismatch');
+            // Without SNIIM's own "no records" text, a page with no prices is a layout change, not an empty day.
+            if (!parsed.length && !html.includes('NO HAY REGISTROS')) throw new Error('sniim has no dated records');
+            rows.push(...parsed);
+            reports.push({ date, item: product.name });
           } catch (error) {
-            if (offset === 0) throw error;
+            if (required) throw error;
             console.warn(`SNIIM prior-week report unavailable: ${error.message}`);
           }
         }
+        return { rows, reports };
+      };
+      // Markets do not report on public holidays, so step back while SNIIM says every product has no records.
+      const latest = new Date(`${dated(now, 0)}T00:00:00Z`);
+      let day;
+      for (let attempt = 0; attempt < SNIIM_LOOKBACK_BUSINESS_DAYS && !day?.rows.length; attempt++) {
+        do latest.setUTCDate(latest.getUTCDate() - 1); while ([0, 6].includes(latest.getUTCDay()));
+        day = await collectDay(dated(latest, 0), true);
       }
+      if (!day.rows.length) throw new Error(`SNIIM has no prices in the last ${SNIIM_LOOKBACK_BUSINESS_DAYS} business days`);
+      const prior = await collectDay(dated(latest, -7), false);
+      observations.push(...day.rows, ...prior.rows);
+      refreshedReports.push(...day.reports, ...prior.reports);
     } else if (id === 'giews') {
       const index = await get(source.url);
       const countries = giewsCountries(index);

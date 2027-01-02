@@ -133,6 +133,7 @@ describe('live video catalog', () => {
     'cbc-news': 'UCuFFtHWoLl5fauMMD5Ww2jA',
     'cnn-turk': 'UCV6zcRug6Hqp1UX_FdyUeBg',
     'cnn-brasil': 'UCvdwhh_fDyWccR42-rReZLw',
+    'jovem-pan': 'UCP391YRAjSOdM_bwievgaZA',
     'noticias-caracol': 'UC2Xq2PK-got3Rtz9ZJ32hLQ',
     t13: 'UCsRnhjcUCR78Q3Ud6OXCTNg',
     'abp-news': 'UCRWFSbif-RFENbBrSiez1DA',

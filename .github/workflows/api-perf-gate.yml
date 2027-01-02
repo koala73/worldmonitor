@@ -1,23 +1,12 @@
 name: API Perf Gate
 
+# No path filter. The bundles this gate builds pull files from api/, server/,
+# shared/, src/ and scripts/, and a dependency bump can move a response too. A
+# filter that missed scripts/shared let #13308 change a locked response unchecked.
 on:
   pull_request:
-    paths:
-      - 'api/**'
-      - 'server/**'
-      - 'shared/**'
-      - 'scripts/shared/rss-feed-codec.mjs'
-      - 'perf/**'
-      - '.github/workflows/api-perf-gate.yml'
   push:
     branches: [main]
-    paths:
-      - 'api/**'
-      - 'server/**'
-      - 'shared/**'
-      - 'scripts/shared/rss-feed-codec.mjs'
-      - 'perf/**'
-      - '.github/workflows/api-perf-gate.yml'
 
 concurrency:
   group: api-perf-gate-${{ github.event.pull_request.number || github.run_id }}

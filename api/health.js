@@ -669,7 +669,6 @@ const STANDALONE_KEYS = {
   foodPricesTwmoa: 'economic:food-prices:twmoa:v1',
   foodPricesGeostat: 'economic:food-prices:geostat:v1',
   foodPricesPricecatcher: 'economic:food-prices:pricecatcher:v1',
-  foodPricesMcba: 'economic:food-prices:mcba:v1',
   foodPricesCso: 'economic:food-prices:cso:v1',
   foodPricesStatec: 'economic:food-prices:statec:v1',
   foodPricesFoagfruit: 'economic:food-prices:foagfruit:v1',
@@ -2486,12 +2485,6 @@ const SEED_META = {
     activationKey: 'seed-activated:economic:food-prices-pricecatcher',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10146, activationKey: 'seed-activated:economic:food-prices-pricecatcher' },
   },
-  foodPricesMcba: {
-    key: 'seed-meta:economic:food-prices-mcba',
-    maxStaleMin: 4320,
-    activationKey: 'seed-activated:economic:food-prices-mcba',
-    cutover: { mode: 'activation-marker', fromKey: null, issue: 10146, activationKey: 'seed-activated:economic:food-prices-mcba' },
-  },
   foodPricesCso: {
     key: 'seed-meta:economic:food-prices-cso',
     maxStaleMin: 64800,
@@ -3268,7 +3261,7 @@ const ON_DEMAND_KEYS = new Set([
   'foodPricesMadr',
   'foodPricesNsomn',
   'foodPricesFewssd', 'foodPricesFewsss', 'foodPricesFewsye', 'foodPricesFewsht',
-  'foodPricesTwmoa', 'foodPricesGeostat', 'foodPricesPricecatcher', 'foodPricesMcba',
+  'foodPricesTwmoa', 'foodPricesGeostat', 'foodPricesPricecatcher',
   'foodPricesCso', 'foodPricesStatec', 'foodPricesFoagfruit', 'foodPricesFoagegg', 'foodPricesFoagmilk',
   'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesInsee', 'foodPricesMic',
   'regionalEnergyPgcb',
@@ -3688,7 +3681,6 @@ const ACTIVATION_MARKERS = {
   foodPricesTwmoa: SEED_META.foodPricesTwmoa.activationKey,
   foodPricesGeostat: SEED_META.foodPricesGeostat.activationKey,
   foodPricesPricecatcher: SEED_META.foodPricesPricecatcher.activationKey,
-  foodPricesMcba: SEED_META.foodPricesMcba.activationKey,
   foodPricesCso: SEED_META.foodPricesCso.activationKey,
   foodPricesStatec: SEED_META.foodPricesStatec.activationKey,
   foodPricesFoagfruit: SEED_META.foodPricesFoagfruit.activationKey,
@@ -4854,6 +4846,20 @@ function isCascadeCovered(name, hasData, keyStrens, keyErrors) {
   return false;
 }
 
+// Closed map of upstream failure codes whose remedy is an operator action, not
+// a retry: the upstream account refused the credential/billing state itself.
+const X_CREDITS_ACTION = 'Top up the X API plan at console.x.com; polling resumes automatically';
+const X_TOKEN_ACTION = 'Check X_BEARER_TOKEN on Railway and replace it if X revoked it';
+const OPERATOR_ACTION_CODES = new Map([
+  ['X_CREDITS_EXHAUSTED', X_CREDITS_ACTION],
+  ['JMOD_X_HTTP_402', X_CREDITS_ACTION],
+  ['X_AUTH_FAILED', X_TOKEN_ACTION],
+  ['JMOD_X_AUTH_MISSING', X_TOKEN_ACTION],
+  ['JMOD_X_HTTP_401', X_TOKEN_ACTION],
+  ['JMOD_X_HTTP_403', X_TOKEN_ACTION],
+  ['X_MEMBERSHIP_DRIFT', 'Run scripts/verify-x-accounts.mjs and repair the X List'],
+]);
+
 function classifyKey(name, redisKey, opts, ctx) {
   const { keyStrens, keyErrors, keyMetaValues, keyMetaErrors, now } = ctx;
   let seedCfg = SEED_META[name];
@@ -5268,6 +5274,13 @@ function classifyKey(name, redisKey, opts, ctx) {
   // "why" for the severity bump — leaving a bare crit whose explanation is
   // sitting unread in seed-meta.
   if ((fault === 'SEED_ERROR' || sourceFailure) && errorCode) entry.errorCode = errorCode;
+  // An exhausted upstream account is not a transient outage: retrying cannot
+  // clear it and only the operator can act (top up the plan / rotate a token).
+  // Publish that as its own action field so monitoring does not bury it in the
+  // ordinary warning census.
+  if (errorCode && OPERATOR_ACTION_CODES.has(errorCode)) {
+    entry.operatorAction = OPERATOR_ACTION_CODES.get(errorCode);
+  }
   if (sourceFailure) {
     if (sourceFailure.sourceHealth) entry.sourceHealth = sourceFailure.sourceHealth;
     if (sourceFailure.consecutiveSourceFailures !== null) {
@@ -6744,6 +6757,14 @@ function parseAlertedIncidents(raw) {
   }
 }
 
+// The name an incident is recorded under once Sentry accepted it. A failure
+// that only the operator can clear carries its cause, so an earlier warning
+// with the same status cannot hide it.
+function incidentRecordKey(key, checks) {
+  const check = checks[key.slice(0, key.lastIndexOf(':'))];
+  return check?.operatorAction ? `${key}:${check.errorCode}` : key;
+}
+
 function pendingIncidentKeys(alertedRaw, sigKeys) {
   const alerted = new Set(parseAlertedIncidents(alertedRaw) ?? []);
   return sigKeys.filter((key) => !alerted.has(key));
@@ -6785,7 +6806,7 @@ function nextAlertedIncidents(alertedRaw, sigKeys, delivered) {
 // several causes and CHINA_DEGRADED names its failing entries only in
 // `problems`; without these an incident carries no cause (WORLDMONITOR-1D6).
 const SOURCE_INCIDENT_DIAGNOSTIC_FIELDS = [
-  'minRecordCount', 'rankableRecordCount', 'minRankableRecordCount',
+  'minRecordCount', 'rankableRecordCount', 'minRankableRecordCount', 'operatorAction',
   'poolCounts', 'minPoolCounts', 'coverage', 'decisionGroups', 'failedDatasets',
   'dominantFailureMode', 'lastSourceFailureCode', 'consecutiveSourceFailures',
   'sourceHealth',
@@ -6845,10 +6866,20 @@ async function reportSourceIncident(key, checks, ctx, capture = captureSilentErr
   for (const field of SOURCE_INCIDENT_DIAGNOSTIC_FIELDS) {
     if (check[field] !== undefined && check[field] !== null) extra[field] = boundedIncidentValue(check[field]);
   }
+  // Only the operator can clear an exhausted upstream account, so it pages as
+  // an action, separately from ordinary source warnings.
+  const operatorAction = typeof check.operatorAction === 'string' && check.operatorAction
+    ? check.operatorAction : null;
   return await capture(new Error(`Health source incident: ${name} ${status}`), {
-    level: 'warning',
-    fingerprint: ['health-source-incident', name, status],
-    tags: { health_source: name, health_status: status },
+    level: operatorAction ? 'error' : 'warning',
+    fingerprint: operatorAction
+      ? ['health-source-incident', name, status, 'action-required', String(check.errorCode)]
+      : ['health-source-incident', name, status],
+    tags: {
+      health_source: name,
+      health_status: status,
+      ...(operatorAction ? { health_action_required: 'true' } : {}),
+    },
     extra,
     ctx,
   }) === true;
@@ -6864,11 +6895,26 @@ function dataStatusFromSummary(summary) {
   return 'OK';
 }
 
+function operatorActionsFromChecks(checks) {
+  const actions = [];
+  for (const [name, check] of Object.entries(checks ?? {})) {
+    if (typeof check?.operatorAction !== 'string' || !check.operatorAction) continue;
+    actions.push({
+      source: name,
+      action: check.operatorAction,
+      errorCode: check.errorCode ?? null,
+    });
+  }
+  return actions;
+}
+
 function healthResponseBody(snapshot, compact) {
+  const actions = operatorActionsFromChecks(snapshot.checks ?? snapshot.problems);
   const body = {
     status: snapshot.status,
     dataStatus: dataStatusFromSummary(snapshot.summary),
     summary: snapshot.summary,
+    ...(actions.length > 0 ? { operatorActions: actions } : {}),
     checkedAt: snapshot.checkedAt,
   };
 
@@ -7600,13 +7646,18 @@ export async function handleHealth(req, ctx, options = {}) {
         && Array.isArray(result) && result[1] && !result[1].error
         && parseAlertedIncidents(result[1].result) !== null) {
         const alertedRaw = result[1].result ?? null;
-        const pending = reportableIncidentKeys(pendingIncidentKeys(alertedRaw, diagnostics.sigKeys), checks);
+        const recordKey = (key) => incidentRecordKey(key, checks);
+        const recordKeys = diagnostics.sigKeys.map(recordKey);
+        const unreported = new Set(pendingIncidentKeys(alertedRaw, recordKeys));
+        const pending = reportableIncidentKeys(
+          diagnostics.sigKeys.filter((key) => unreported.has(recordKey(key))), checks,
+        );
         const outcomes = await Promise.all(pending.map((key) => (
           reportSourceIncident(key, checks, ctx, options.captureIncident).catch(() => false)
         )));
-        const delivered = pending.filter((_, index) => outcomes[index]);
+        const delivered = pending.filter((_, index) => outcomes[index]).map(recordKey);
         alertCommands.push(['SET', HEALTH_INCIDENT_ALERTS_KEY,
-          JSON.stringify(nextAlertedIncidents(alertedRaw, diagnostics.sigKeys, delivered)),
+          JSON.stringify(nextAlertedIncidents(alertedRaw, recordKeys, delivered)),
           'EX', HEALTH_INCIDENT_ALERTS_TTL_SECONDS]);
       }
     } else {

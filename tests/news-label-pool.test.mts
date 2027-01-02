@@ -39,7 +39,7 @@ function item(title: string, extra: Partial<Record<string, unknown>> = {}): Dige
 const ENV_KEYS = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'LOCAL_API_MODE'] as const;
 
 /** Runs enrichWithAiCache against a Redis holding `rows`; returns the keys it read. */
-async function enrich(items: DigestItem[], lang: string, rows: Record<string, unknown>): Promise<string[]> {
+async function enrich(items: DigestItem[], lang: string, rows: Record<string, unknown>, variant?: string): Promise<string[]> {
   const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
   const originalFetch = globalThis.fetch;
   const read: string[] = [];
@@ -56,7 +56,7 @@ async function enrich(items: DigestItem[], lang: string, rows: Record<string, un
     }))), { status: 200 });
   }) as typeof fetch;
   try {
-    await enrichWithAiCache(items, lang);
+    await enrichWithAiCache(items, lang, variant);
     return read;
   } finally {
     globalThis.fetch = originalFetch;
@@ -143,6 +143,22 @@ describe('enrichWithAiCache reads the edition-scoped label', () => {
     const english = item('Hydrogen fire closes Rotterdam port', { source: 'Reuters World', lang: 'en' });
     const read = await enrich([english], 'nl', {});
     assert.deepEqual(read, [await buildClassifyCacheKey(english.title)]);
+  });
+
+  it('reads an edition alert-pool LLM label when the shared key is absent, and prefers the shared key when present', async () => {
+    const title = 'Abu Dhabi: 1 injured by falling debris after air defence interception';
+    const pooled = item(title, { source: 'Gulf News', lang: 'en', level: 'low', category: 'conflict' });
+    const shared = await buildClassifyCacheKey(title);
+    const poolKey = `${shared}:pool:full`;
+    await enrich([pooled], 'en', { [poolKey]: { level: 'high', category: 'conflict' } }, 'full');
+    assert.deepEqual([pooled.level, pooled.classSource, pooled.isAlert], ['high', 'llm', true]);
+
+    const both = item(title, { source: 'Gulf News', lang: 'en', level: 'low', category: 'conflict' });
+    await enrich([both], 'en', {
+      [shared]: { level: 'medium', category: 'military' },
+      [poolKey]: { level: 'critical', category: 'conflict' },
+    }, 'full');
+    assert.deepEqual([both.level, both.category], ['medium', 'military']);
   });
 });
 

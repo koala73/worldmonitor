@@ -1336,7 +1336,9 @@
       "live": "LIVE",
       "viewSource": "Visa källa",
       "filterGeopolitics": "Geopolitik",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "X-uppdateringar är pausade",
+      "updatesPausedWithTime": "X-uppdateringar är pausade · senaste uppdatering {{time}}"
     },
     "investments": {
       "infoTooltip": "Databas över Saudiarabien och Förenade Arabemiratens utländska direktinvesteringar i global kritisk infrastruktur. Klicka på en rad för att flyga till investeringen på kartan.",
@@ -5203,10 +5205,9 @@
         },
         "related": {
           "0": "panel Luftfartsöversikt",
-          "1": "Flygets kommandorad",
-          "2": "Flygsignaler i underrättelseöversikten",
-          "3": "Flygnödlägen",
-          "4": "Navigeringsstörning"
+          "1": "Flygsignaler i underrättelseöversikten",
+          "2": "Flygnödlägen",
+          "3": "Navigeringsstörning"
         }
       },
       "ucdpEvents": {

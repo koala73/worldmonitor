@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
-import { TELEGRAM_CHANNEL_TRUST } from '../shared/telegram-channel-trust.ts';
 import { GDELT_FIPS_TO_ISO2 } from '../scripts/_gdelt-country-codes.mjs';
 import { geoToCountry } from '../server/worldmonitor/intelligence/v1/get-risk-scores.ts';
 
@@ -226,13 +225,6 @@ describe('gazetteer', () => {
 });
 
 describe('source trust', () => {
-  it('mirrors shared/telegram-channel-trust.ts exactly', () => {
-    const expected = Object.fromEntries(TELEGRAM_CHANNEL_TRUST.map((entry) => [
-      entry.handle, [entry.tier, entry.risk, entry.stateAffiliated ?? null],
-    ]));
-    assert.deepEqual(strikes.TELEGRAM_STRIKE_TRUST, expected);
-  });
-
   it('classifies official, independent, and propaganda-leaning channels', () => {
     assert.equal(strikes.channelTrust('saudidcd').cls, 'official');
     assert.equal(strikes.channelTrust('OSINTdefender').cls, 'independent');
@@ -277,11 +269,18 @@ describe('corroboration rule', () => {
 
   it('never counts a headline relay as the second source', () => {
     const sepah = candidate('sepah', cls({ place: 'Riyadh' }));
-    const relay = candidate('marketfeed', cls({ place: 'Riyadh' }), 5 * MIN);
-    assert.equal(events([relay]).length, 0, 'relay alone');
-    assert.equal(events([sepah, relay]).length, 0, 'a paraphrased state claim is not corroboration');
-    assert.equal(events([sepah, relay, candidate('IDFofficial', cls({ place: 'Riyadh' }))]).length, 1,
-      'a real second source still publishes');
+    for (const handle of ['marketfeed', 'osintlive', 'LiveUAMap']) {
+      const relay = candidate(handle, cls({ place: 'Riyadh', kind: 'claim', severity: 'elevated' }), 5 * MIN);
+      assert.equal(events([relay]).length, 0, `${handle} alone`);
+      assert.equal(events([sepah, relay]).length, 0, `${handle} repeating a state claim is not corroboration`);
+      assert.equal(events([sepah, relay, candidate('IDFofficial', cls({ place: 'Riyadh' }))]).length, 1,
+        `a real second source still publishes beside ${handle}`);
+    }
+    for (const handle of ['marketfeed', 'osintlive']) {
+      const observed = candidate(handle, cls({ place: 'Riyadh' }), 5 * MIN);
+      assert.equal(events([observed]).length, 0, `${handle} observed report alone`);
+      assert.equal(events([sepah, observed]).length, 0, `${handle} observed report is not corroboration`);
+    }
   });
 
   it('requires the agreeing report inside the corroboration window', () => {

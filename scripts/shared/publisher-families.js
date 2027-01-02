@@ -148,6 +148,7 @@ const PUBLISHER_FAMILY_DATA = {
   'kyiv-independent': { publisher: "The Kyiv Independent", labels: ["Kyiv Independent"] },
   'marketwatch': { publisher: "MarketWatch", labels: ["MarketWatch", "MarketWatch Tech"] },
   'mehr-news': { publisher: "Mehr News Agency", labels: ["Mehr News"] },
+  'anadolu': { publisher: "Anadolu Agency", aliases: ["Anadolu Ajansı"], labels: ["Anadolu Agency"] },
   'mit-technology-review': {
     publisher: "MIT Technology Review",
     labels: [
@@ -155,8 +156,9 @@ const PUBLISHER_FAMILY_DATA = {
       "MIT Tech Review AI",
     ],
   },
+  'moneycontrol': { publisher: "Moneycontrol", aliases: ["Moneycontrol.com"], labels: ["Moneycontrol"] },
   'nbc-news': { publisher: "NBC News", labels: [] },
-  'ndtv': { publisher: "NDTV", labels: ["NDTV", "NDTV India"] },
+  'ndtv': { publisher: "NDTV", aliases: ["NDTV Profit"], labels: ["NDTV", "NDTV India"] },
   'sky-news': { publisher: "Sky News", labels: ["Sky News"] },
   'washington-post': { publisher: "The Washington Post", labels: ["Washington Post World"] },
   'new-york-times': { publisher: "The New York Times", labels: ["Hard Fork (NYT)", "New York Times World"] },
@@ -355,7 +357,9 @@ const PUBLISHER_FAMILY_DOMAINS = Object.freeze({
   'kyiv-independent': ['kyivindependent.com'],
   'marketwatch': ['marketwatch.com'],
   'mehr-news': ['mehrnews.com'],
+  'anadolu': ['aa.com.tr'],
   'mit-technology-review': ['technologyreview.com'],
+  'moneycontrol': ['moneycontrol.com'],
   'nbc-news': ['nbcnews.com', 'today.com'],
   'ndtv': ['ndtv.com', 'ndtv.in'],
   'sky-news': ['news.sky.com'],

@@ -115,6 +115,9 @@ const SOURCE_DOMAIN_MATCHERS = [
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['data.fieldmaps.io', 'geopolitics'],
+  // Google Flights fares; the references left after the aviation command bar
+  // moved into the search palette no longer name the domain.
+  ['www.google.com', 'aviation'],
   ['Publications Office of the European Union (Official Journal)', 'geopolitics'],
   ['IODA (Georgia Tech)', 'infrastructure'],
   ['interactives.cnas.org', 'technology'],

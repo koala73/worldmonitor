@@ -1918,7 +1918,9 @@
       "live": "IN DIRETTA",
       "viewSource": "Visualizza fonte",
       "filterGeopolitics": "Geopolitica",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "Gli aggiornamenti X sono in pausa",
+      "updatesPausedWithTime": "Gli aggiornamenti X sono in pausa · ultimo aggiornamento {{time}}"
     },
     "investments": {
       "infoTooltip": "Database degli investimenti diretti esteri dell'Arabia Saudita e degli Emirati Arabi Uniti nelle infrastrutture critiche globali. Fai clic su una riga per raggiungere l'investimento sulla mappa.",
@@ -5236,10 +5238,9 @@
         },
         "related": {
           "0": "pannello Airline Intelligence",
-          "1": "Barra di comando aviazione",
-          "2": "Segnali aviazione del rapporto di intelligence",
-          "3": "Emergenze aeromobili",
-          "4": "Interferenza di navigazione"
+          "1": "Segnali aviazione del rapporto di intelligence",
+          "2": "Emergenze aeromobili",
+          "3": "Interferenza di navigazione"
         }
       },
       "ucdpEvents": {

@@ -160,7 +160,7 @@
       "scripts/shared/rss-allowed-domains.json",
       "scripts/shared/rss-host-headers.cjs",
       "shared/source-tier-policy.cjs",
-      "shared/telegram-source-tiers.json",
+      "shared/telegram-channel-trust.json",
       "shared/x-account-source-tiers.json",
       "shared/stablecoin-classifier.cjs",
       "shared/stocks.json",
@@ -1263,7 +1263,6 @@
       "scripts/seed-food-prices-twmoa.mjs",
       "scripts/seed-food-prices-geostat.mjs",
       "scripts/seed-food-prices-pricecatcher.mjs",
-      "scripts/seed-food-prices-mcba.mjs",
       "scripts/seed-food-prices-cso.mjs",
       "scripts/seed-food-prices-statec.mjs",
       "scripts/seed-food-prices-foagfruit.mjs",
@@ -2611,7 +2610,8 @@
       "scripts/shared/outlet-profile.json",
       "scripts/shared/rankable-universe.mjs",
       "scripts/shared/rss-feed-codec.mjs",
-      "scripts/shared/sovereign-status.json"
+      "scripts/shared/sovereign-status.json",
+      "scripts/shared/telegram-outlet-profile.json"
     ],
     "cronSchedule": "*/30 * * * *",
     "documentedAt": "docs/mcp-tools/news.mdx"
@@ -2989,7 +2989,7 @@
       "scripts/shared/source-tiers.json",
       "shared/syndication.js",
       "shared/telegram-channel-trust.ts",
-      "shared/telegram-source-tiers.json",
+      "shared/telegram-channel-trust.json",
       "shared/x-account-source-tiers.json",
       "shared/x-account-trust.ts",
       "scripts/shared/syndication.js",

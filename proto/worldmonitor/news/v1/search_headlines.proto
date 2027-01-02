@@ -5,7 +5,7 @@ package worldmonitor.news.v1;
 import "buf/validate/validate.proto";
 import "sebuf/http/annotations.proto";
 
-// SearchHeadlinesRequest names the words to find in headlines an edition served.
+// SearchHeadlinesRequest names the words to find in headlines an edition served or fetched.
 message SearchHeadlinesRequest {
   // Words to find in headline titles, 2 to 120 characters. Every word must appear; order does not matter.
   string query = 1 [
@@ -25,7 +25,18 @@ message SearchHeadlinesRequest {
   ];
 }
 
-// HeadlineMatch is one headline the edition served inside the search window.
+// HeadlineOutlet is another outlet's headline folded into a HeadlineMatch story.
+message HeadlineOutlet {
+  // Publisher name: trusted origin publisher or registered feed name.
+  string source = 1;
+  string title = 2;
+  // Article URL.
+  string link = 3;
+  // Publication time in Unix epoch milliseconds.
+  int64 published_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}
+
+// HeadlineMatch is one story: a headline the edition served inside the search window, or fetched in the last 24 hours and had no slot for.
 message HeadlineMatch {
   // Publisher name: trusted origin publisher or registered feed name.
   string source = 1;
@@ -34,20 +45,24 @@ message HeadlineMatch {
   string link = 3;
   // Publication time in Unix epoch milliseconds.
   int64 published_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
-  // Last time the edition served this headline, in Unix epoch milliseconds.
+  // Last time the edition served this headline, or held it without a slot, in Unix epoch milliseconds.
   int64 last_served_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Up to 10 other outlets whose headline for the same story also matched.
+  repeated string other_sources = 6;
+  // Metadata for each outlet in other_sources so clients can revalidate story membership when merging with loaded headlines.
+  repeated HeadlineOutlet other_headlines = 7;
 }
 
 // SearchHeadlinesResponse holds the matching headlines and how much was searched.
 message SearchHeadlinesResponse {
-  // Up to 20 headlines, whole-phrase matches first, then newest first.
+  // Up to 20 stories, one row each, whole-phrase matches first, then newest first.
   repeated HeadlineMatch headlines = 1;
   // Headlines searched inside the window.
   int32 searched_headlines = 2;
-  // Hours searched back from when a headline was last served: up to 168 for en, 72 for the 3-day languages, 24 otherwise.
+  // Hours searched back from when a headline was last served: up to 168 for en, 72 for the 3-day languages, 24 otherwise. Headlines without a slot go back 24 at most.
   int32 window_hours = 3;
   // complete | unavailable. Unavailable searched nothing.
   string state = 4;
-  // Newest serve time in the window, in Unix epoch milliseconds; 0 when the window is empty.
+  // Newest last_served_at in the window, in Unix epoch milliseconds; 0 when the window is empty.
   int64 newest_served_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
 }

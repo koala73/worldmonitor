@@ -104,7 +104,7 @@ it('keeps a 3-hour-old Tier-1 wire item ahead of a saturated pool of older lower
   });
   const globalTier2 = item('BBC regional update', 120, { source: 'BBC News' });
   const localOptInFlood = Array.from({ length: ALERT_POOL_MAX_ITEMS }, (_, i) =>
-    item(`Local story ${i}`, (i % 60) + 20, { source: 'The St. Kitts-Nevis Observer' }),
+    item(`Local story ${i}`, (i % 60) + 50, { source: 'The St. Kitts-Nevis Observer' }),
   );
   const pool = alertPoolItems([...localOptInFlood, globalTier2, wire], [], now, 'en');
   assert.equal(pool.length, ALERT_POOL_MAX_ITEMS);
@@ -165,15 +165,21 @@ it('keeps the freshest non-Tier-4 duplicate while carrying its best tier into cr
   );
 });
 
-it('orders pool slots by freshness band (<=15m first) then effective tier (Tier 1, Tier 2 / corroborated opt-in, Tier 3 / local opt-in, unlisted, explicit Tier 4)', () => {
+it('orders pool slots by freshness band (<=45m first, matching RELAY_RECENCY_MS) then effective tier (Tier 1, Tier 2 / corroborated opt-in, Tier 3 / local opt-in, unlisted, explicit Tier 4)', () => {
+  const relaySrc = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
+  const relayRecencyMatch = relaySrc.match(/const RELAY_RECENCY_MS = ([^;]+);/);
+  assert.ok(relayRecencyMatch, 'RELAY_RECENCY_MS not found in ais-relay.cjs');
+  const relayRecencyMs = Function(`return (${relayRecencyMatch[1]});`)();
+  assert.equal(__testing__.ALERT_POOL_FRESH_WINDOW_MS, relayRecencyMs, 'ALERT_POOL_FRESH_WINDOW_MS must match RELAY_RECENCY_MS');
+
   const candidates = [
-    item('fresh-local', 5, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
-    item('fresh-wire', 10, { source: 'Reuters World' }),
-    item('explicit-tier4', 20, { source: 'Crypto News' }),
-    item('unlisted', 25, { source: 'Arab News' }),
-    item('local-opt-in', 30, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
-    item('corroborated-opt-in', 40, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 2 }),
-    item('global-tier2', 50, { source: 'BBC News' }),
+    item('fresh-local', 25, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
+    item('fresh-wire', 30, { source: 'Reuters World' }),
+    item('explicit-tier4', 50, { source: 'Crypto News' }),
+    item('unlisted', 55, { source: 'Unlisted Regional Wire' }),
+    item('local-opt-in', 60, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
+    item('corroborated-opt-in', 70, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 2 }),
+    item('global-tier2', 80, { source: 'BBC News' }),
     item('tier1-wire', 200, { source: 'Reuters — Myanmar (Burma)' }),
   ];
   assert.deepEqual(alertPoolItems(candidates, [], now, 'en').map(i => i.title), [
@@ -303,17 +309,17 @@ it('feeds beyond-cap alertOverflowItems into alertPoolItems with family tier pri
   const sharedTitle = 'Major port strike reported after missile salvo';
   const corroboratedServable = item(sharedTitle, 10, { source: 'Al Jazeera', corroborationCount: 4 });
   const fresherOverflow = {
-    source: 'Reuters Asia',
+    source: 'Associated Press',
     title: sharedTitle,
-    link: 'https://www.reuters.com/world/asia/port-strike',
+    link: 'https://apnews.com/article/port-strike',
     linkVerified: true,
     publishedAt: now - 2 * 60_000,
     originPublisher: '',
     originPublisherTrusted: false,
     lang: 'en',
   };
-  const bbcAfricaOverflow = {
-    source: 'BBC Africa',
+  const bbcFamilyOverflow = {
+    source: 'BBC',
     title: 'Regional ceasefire talks collapse',
     link: 'https://www.bbc.co.uk/news/africa-talks',
     linkVerified: true,
@@ -322,25 +328,25 @@ it('feeds beyond-cap alertOverflowItems into alertPoolItems with family tier pri
     originPublisherTrusted: false,
     lang: 'en',
   };
-  const unlistedOlder = item('Unlisted outlet report', 30, { source: 'Arab News' });
+  const unlistedOlder = item('Unlisted outlet report', 30, { source: 'Unlisted Regional Wire' });
   const merged = alertPoolItems(
     [corroboratedServable, unlistedOlder],
     [],
     now,
     'en',
-    [fresherOverflow, bbcAfricaOverflow],
+    [fresherOverflow, bbcFamilyOverflow],
   );
   assert.deepEqual(
     merged.map(i => [i.title, i.source, i.originPublisher, i.publisherName, i.corroborationCount]),
     [
-      [sharedTitle, 'Reuters Asia', 'Reuters', 'Reuters Asia', 4],
-      // BBC Africa inherits BBC family Tier 2 ahead of unlisted Arab News (Tier 4),
+      [sharedTitle, 'Associated Press', 'AP News', 'Associated Press', 4],
+      // Unlisted BBC family alias inherits BBC family Tier 2 ahead of an unlisted outlet (Tier 4),
       // and passes its resolved tier key to the relay while preserving the feed label.
-      ['Regional ceasefire talks collapse', 'BBC Africa', 'BBC Middle East', 'BBC Africa', 1],
-      ['Unlisted outlet report', 'Arab News', undefined, undefined, 1],
+      ['Regional ceasefire talks collapse', 'BBC', 'BBC Middle East', 'BBC', 1],
+      ['Unlisted outlet report', 'Unlisted Regional Wire', undefined, undefined, 1],
     ],
   );
-  // Verify the relay candidate builder scores BBC Africa on the Tier-2 key and displays `BBC Africa`.
+  // Verify the relay candidate builder scores BBC on the Tier-2 key and displays `BBC`.
   const relayCandidates = buildClassifyCandidateMap(
     { categories: {} },
     [],
@@ -351,7 +357,7 @@ it('feeds beyond-cap alertOverflowItems into alertPoolItems with family tier pri
     merged,
   );
   assert.equal(relayCandidates.get('Regional ceasefire talks collapse')?.source, 'BBC Middle East');
-  assert.equal(relayCandidates.get('Regional ceasefire talks collapse')?.sourceLabel, 'BBC Africa');
-  assert.equal(relayCandidates.get(sharedTitle)?.source, 'Reuters');
-  assert.equal(relayCandidates.get(sharedTitle)?.sourceLabel, 'Reuters Asia');
+  assert.equal(relayCandidates.get('Regional ceasefire talks collapse')?.sourceLabel, 'BBC');
+  assert.equal(relayCandidates.get(sharedTitle)?.source, 'AP News');
+  assert.equal(relayCandidates.get(sharedTitle)?.sourceLabel, 'Associated Press');
 });

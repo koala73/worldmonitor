@@ -1336,7 +1336,9 @@
       "live": "LIVE",
       "viewSource": "Bron bekijken",
       "filterGeopolitics": "Geopolitiek",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "X-updates zijn gepauzeerd",
+      "updatesPausedWithTime": "X-updates zijn gepauzeerd · laatste update {{time}}"
     },
     "investments": {
       "infoTooltip": "Database van directe buitenlandse investeringen van Saoedi-Arabië en de VAE in mondiale kritieke infrastructuur. Klik op een rij om naar de investering op de kaart te vliegen.",
@@ -5203,10 +5205,9 @@
         },
         "related": {
           "0": "paneel Airline Intelligence",
-          "1": "Luchtvaartcommandobalk",
-          "2": "Luchtvaartsignalen van het inlichtingenoverzicht",
-          "3": "Vliegtuignoodgevallen",
-          "4": "Navigatieinterferentie"
+          "1": "Luchtvaartsignalen van het inlichtingenoverzicht",
+          "2": "Vliegtuignoodgevallen",
+          "3": "Navigatieinterferentie"
         }
       },
       "ucdpEvents": {

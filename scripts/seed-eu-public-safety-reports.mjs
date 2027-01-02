@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { randomInt } from 'node:crypto';
 import { Agent, Dispatcher1Wrapper } from 'undici';
 import {
   loadEnvFile,
@@ -59,6 +60,10 @@ const BASE_RETRY_MS = 5 * 60 * 1000;
 const MAX_RETRY_MS = 60 * 60 * 1000;
 const CHECKPOINT_TTL_SECONDS = 30 * 86400;
 const FETCH_TIMEOUT_MS = 10_000;
+const FR_PROXY_TIMEOUT_MS = 15_000;
+const FR_PROXY_EXITS = 3;
+const FR_PROXIED_HOSTS = new Set(['www.sudouest.fr', 'www.nicematin.com']);
+const RETRYABLE_PROXY_STATUSES = new Set([403, 406, 429]);
 const MAX_REDIRECTS = 3;
 const CHUNK_SIZE = 100;
 
@@ -419,8 +424,25 @@ async function preloadActiveBuckets(nowMs, includeUS) {
   return { globalExistingById, sourceBytes, allBucketRows };
 }
 
+function isRetryableProxyStatus(status) {
+  return RETRYABLE_PROXY_STATUSES.has(status) || (status >= 500 && status <= 599);
+}
+
+function isTimeoutError(err) {
+  const name = err && typeof err === 'object' && 'name' in err ? err.name : '';
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : '';
+  return /\btimeout\b/i.test(msg);
+}
+
 export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, userAgent = CHROME_UA, options = {}) {
-  const { exactHost = false, resolveHostnameRecords = null, maxBytes = RSS_MAX_BYTES } = options;
+  const {
+    exactHost = false,
+    resolveHostnameRecords = null,
+    maxBytes = RSS_MAX_BYTES,
+    timeoutMs = FETCH_TIMEOUT_MS,
+    firstProxyExit = null,
+  } = options;
   let customAgent = null;
   try {
     let currentUrl = new URL(feedUrl);
@@ -428,19 +450,27 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, userAge
       ? [...new Set([...allowedHosts.map(h => h.toLowerCase()), currentUrl.hostname.toLowerCase()])]
       : [currentUrl.hostname.toLowerCase()];
 
-    // Railway gets 403 from Sud Ouest and intermittent 406 from Nice-Matin.
-    // Select the French exit once, before following validated redirects.
-    const proxy = ['www.sudouest.fr', 'www.nicematin.com'].includes(currentUrl.hostname)
-      ? proxyUtils.parseProxyConfigForAttempt(process.env.PROXY_URL, 0, { country: 'fr' })
-      : null;
+    // Railway gets 403 from Sud Ouest and recurring 406 from Nice-Matin.
+    // Start at a random Decodo sticky FR port and rotate exits on origin blocks
+    // (403/406/429/5xx) or dead tunnels so one challenged exit cannot lock a feed
+    // into hour-long backoff across consecutive runs.
+    const proxyRaw = FR_PROXIED_HOSTS.has(currentUrl.hostname.toLowerCase()) ? process.env.PROXY_URL : '';
+    const startExit = proxyRaw
+      ? (Number.isInteger(firstProxyExit) && firstProxyExit >= 0 ? firstProxyExit : randomInt(1_000_000))
+      : 0;
+    const useProxy = Boolean(proxyRaw && proxyUtils.parseProxyConfigForAttempt(proxyRaw, startExit, { country: 'fr' }));
     const headers = {
       'User-Agent': userAgent,
       Accept: currentUrl.pathname.endsWith('.geojson') ? 'application/geo+json, application/json'
         : 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+      ...(useProxy ? { 'Accept-Language': 'fr-FR,fr;q=0.9' } : {}),
     };
     const dispatcher = resolveHostnameRecords
       ? new Dispatcher1Wrapper((customAgent = new Agent({ connect: { lookup: ssrf.createGuardedLookup(resolveHostnameRecords) } })))
       : guardedFeedDispatcher;
+    const effectiveTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : FETCH_TIMEOUT_MS;
+    const proxyDeadlineAt = Date.now() + effectiveTimeoutMs;
+    let proxyRetriesUsed = 0;
     let resp = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const host = currentUrl.hostname.toLowerCase();
@@ -449,15 +479,65 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, userAge
         || !hostAllowed || ssrf.blockedNotificationWebhookUrlReason(currentUrl.href)) {
         return { ok: false, errorCode: 'DISALLOWED_REDIRECT' };
       }
-      if (proxy) {
-        const result = await proxyUtils.proxyFetch(currentUrl.href, proxy, {
-          headers, signal, timeoutMs: FETCH_TIMEOUT_MS, maxResponseBytes: maxBytes, truncateAtLimit: true,
-        });
-        if (result.ok) return { ok: true, xml: result.buffer.toString('utf8') };
-        resp = new Response(null, { status: result.status, headers: { location: result.location } });
-      } else {
-        resp = await globalThis.fetch(currentUrl.href, { headers, redirect: 'manual', signal, dispatcher });
+      if (useProxy) {
+        let proxyResult = null;
+        while (true) {
+          if (signal?.aborted) return { ok: false, errorCode: 'TIMEOUT' };
+          const remainingMs = proxyDeadlineAt - Date.now();
+          if (remainingMs <= 0) return { ok: false, errorCode: 'TIMEOUT' };
+          const remainingAttempts = FR_PROXY_EXITS - proxyRetriesUsed;
+          const attemptTimeoutMs = Math.max(1, Math.floor(remainingMs / remainingAttempts));
+          const proxyConfig = proxyUtils.parseProxyConfigForAttempt(proxyRaw, startExit + proxyRetriesUsed, { country: 'fr' });
+          if (!proxyConfig) return { ok: false, errorCode: 'FETCH_ERROR' };
+          const attemptTimeoutSignal = AbortSignal.timeout(attemptTimeoutMs);
+          const attemptSignal = signal
+            ? AbortSignal.any([signal, attemptTimeoutSignal])
+            : attemptTimeoutSignal;
+          let result;
+          try {
+            result = await proxyUtils.proxyFetch(currentUrl.href, proxyConfig, {
+              headers, signal: attemptSignal, timeoutMs: attemptTimeoutMs, maxResponseBytes: maxBytes, truncateAtLimit: true,
+            });
+          } catch (err) {
+            if (signal?.aborted) return { ok: false, errorCode: 'TIMEOUT' };
+            const nonRetryableProxyError =
+              err?.code === 'RESPONSE_TOO_LARGE' ||
+              (err?.proxyConnect && err.status >= 400 && err.status < 500);
+            if (!nonRetryableProxyError && proxyRetriesUsed < FR_PROXY_EXITS - 1) {
+              proxyRetriesUsed += 1;
+              continue;
+            }
+            return { ok: false, errorCode: isTimeoutError(err) ? 'TIMEOUT' : 'FETCH_ERROR' };
+          }
+          if (result?.ok) {
+            return { ok: true, xml: result.buffer.toString('utf8') };
+          }
+          const status = Number.isInteger(result?.status) ? result.status : 0;
+          const validStatus = status >= 100 && status <= 599;
+          if ((!validStatus || isRetryableProxyStatus(status)) && proxyRetriesUsed < FR_PROXY_EXITS - 1) {
+            proxyRetriesUsed += 1;
+            continue;
+          }
+          if (!validStatus) return { ok: false, errorCode: 'FETCH_ERROR' };
+          proxyResult = result;
+          break;
+        }
+        if (proxyResult.status >= 300 && proxyResult.status < 400) {
+          const location = proxyResult.location;
+          if (!location || hop === MAX_REDIRECTS) {
+            return { ok: false, errorCode: 'REDIRECT_ERROR' };
+          }
+          try {
+            currentUrl = new URL(location, currentUrl);
+          } catch {
+            return { ok: false, errorCode: 'DISALLOWED_REDIRECT' };
+          }
+          continue;
+        }
+        return { ok: false, errorCode: `HTTP_${proxyResult.status}` };
       }
+
+      resp = await globalThis.fetch(currentUrl.href, { headers, redirect: 'manual', signal, dispatcher });
       if (resp.status >= 300 && resp.status < 400) {
         const location = resp.headers.get('location');
         if (!location || hop === MAX_REDIRECTS) {
@@ -537,11 +617,15 @@ async function fetchPublisher(spec, fetchDeadlineAt = Infinity) {
     }
   }
   const urls = spec.safetyFeedUrl ? [spec.feedUrl, spec.safetyFeedUrl] : [spec.feedUrl, ...(spec.sections ?? [])];
-  const timeoutMs = Math.max(1, Math.min(spec.state ? 5000 : FETCH_TIMEOUT_MS, remainingMs));
+  const isProxiedFr = Boolean(process.env.PROXY_URL) && urls.some(url => {
+    try { return FR_PROXIED_HOSTS.has(new URL(url).hostname.toLowerCase()); } catch { return false; }
+  });
+  const baseTimeoutMs = spec.state ? 5000 : (isProxiedFr ? FR_PROXY_TIMEOUT_MS : FETCH_TIMEOUT_MS);
+  const timeoutMs = Math.max(1, Math.min(baseTimeoutMs, remainingMs));
   const feeds = await Promise.all(urls.map(url =>
     fetchFeedXml(url, AbortSignal.timeout(timeoutMs), spec.allowedLinkHosts,
       spec.state ? 'WorldMonitor/1.0 (https://www.worldmonitor.app)' : CHROME_UA,
-      { exactHost: Boolean(spec.state), maxBytes: spec.maxBytes })));
+      { exactHost: Boolean(spec.state), maxBytes: spec.maxBytes, timeoutMs })));
   let malformedItems = 0;
   const failedFeeds = [];
   const blocks = [];
@@ -855,6 +939,20 @@ export async function seedEuPublicSafetyReports() {
         }
       }
 
+      // Preserve initial publication time across editorial pubDate refreshes of the same
+      // story (same resolved site, within 36h) so late RSS edits do not evict a report from
+      // its corroboration cluster.
+      const sameSiteRevision = Boolean(existing) && !withdrawLocal && spec.sourceId !== USGS
+        && (!media || usLocality(existing.title, spec.sourceId)?.label === localities.get(mediaVersion));
+      const priorFirstPublishedAt = sameSiteRevision
+        ? (Number.isFinite(existing.firstPublishedAt) ? existing.firstPublishedAt : existing.sourcePublishedAt)
+        : undefined;
+      const firstPublishedAt = Number.isFinite(priorFirstPublishedAt)
+        && priorFirstPublishedAt < clampedPubMs
+        && clampedPubMs - priorFirstPublishedAt <= 36 * 3_600_000
+        ? priorFirstPublishedAt
+        : undefined;
+
       const record = {
         reportId,
         sourceId: spec.sourceId,
@@ -864,6 +962,7 @@ export async function seedEuPublicSafetyReports() {
         title: retainedTitle,
         permittedSnippet,
         sourcePublishedAt: clampedPubMs,
+        ...(firstPublishedAt !== undefined ? { firstPublishedAt } : {}),
         ingestedAt: writeNow,
         correctionId: withdrawLocal ? undefined : correctionId,
         revision: existing ? (isPromotion ? (existing.revision ?? 1) : (existing.revision ?? 1) + 1) : 1,

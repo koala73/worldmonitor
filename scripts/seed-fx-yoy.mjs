@@ -3,10 +3,15 @@
 /**
  * Wider-coverage FX year-over-year + peak-to-trough drawdown seed.
  *
- * Yahoo Finance historical chart API (range=2y, interval=1mo) per currency.
  * For each currency we compute:
- *   - yoyChange:    % change between the bar 12 months ago and the latest
+ *   - yoyChange:    % change between the newest currency-api dated table and the
+ *                   table 365 days before it. `asOf` and `yearAgo` are the dates
+ *                   of those two tables and are the same for every currency.
+ *                   Yahoo's monthly bars cannot give this: a bar closes at the
+ *                   end of its month, and the newest bar appears for some
+ *                   currencies before others (#13342).
  *   - drawdown24m:  worst peak-to-trough % loss over the last 24 monthly bars
+ *                   of the Yahoo Finance chart API (range=2y, interval=1mo)
  *
  * Why both: a rolling 12-month window slices through the middle of historic
  * crises (Egypt's March 2024 devaluation, Nigeria's June 2023 devaluation
@@ -25,8 +30,9 @@
  *     rates: [
  *       { countryCode: "AR", currency: "ARS",
  *         currentRate, yearAgoRate, yoyChange,
- *         drawdown24m, peakRate, peakDate, troughRate, troughDate,
  *         asOf, yearAgo,
+ *         drawdown24m, peakRate, peakDate, troughRate, troughDate,
+ *         drawdownAsOf,
  *         daily90?: { asOf, latest, anchor: { date, value }, sessions,
  *                     noiseShare, reliable, source, yahooNoiseShare? } },
  *       ...
@@ -40,7 +46,7 @@
  */
 
 import { loadEnvFile, runSeed } from './_seed-utils.mjs';
-import { fetchFallbackWindows, fallbackDailyQuotes } from './_currency-api.mjs';
+import { fetchFallbackWindows, fallbackDailyQuotes, fetchYearOnYearTables, yearOnYearChange } from './_currency-api.mjs';
 import { fetchYahooJson } from './_yahoo-fetch.mjs';
 import { tokensToContentMeta, DAY_MIN } from './_content-age-helpers.mjs';
 
@@ -48,8 +54,8 @@ loadEnvFile(import.meta.url);
 
 const CANONICAL_KEY = 'economic:fx:yoy:v1';
 const CACHE_TTL = 25 * 3600; // 25h covers a daily cron + 1h drift buffer
-// Content-age budget — `asOf` is the newest Yahoo daily bar date. 7 days
-// absorbs a long weekend + market holidays; a frozen Yahoo feed flips
+// Content-age budget, measured by fxYoyContentMeta on the staler source. 7 days
+// absorbs a long weekend + market holidays; a frozen feed flips
 // /api/health to STALE_CONTENT within ~5 trading days. See issue #3845.
 const FX_YOY_MAX_CONTENT_AGE_MIN = 7 * DAY_MIN;
 
@@ -241,7 +247,7 @@ export function needsFallback(daily90, nowMs = Date.now()) {
   return !Number.isFinite(asOfMs) || nowMs - asOfMs > FX_DAILY_MAX_AGE_DAYS * DAY_MS;
 }
 
-// The daily series is optional; the YoY rows the resilience score reads are
+// The daily series is optional; the drawdown rows the resilience score reads are
 // not. runSeed rejects the whole fetch at its deadline and publishes nothing,
 // so the optional request is skipped unless its worst case fits beside the
 // remaining required requests (at the slowest pace seen so far) and a publish
@@ -262,13 +268,7 @@ export function withTimeCap(promise, capMs, label) {
   return Promise.race([promise, cap]).finally(() => clearTimeout(timer));
 }
 
-function computeYoy(series) {
-  const latest = series[series.length - 1];
-  // For range=2y, look back 12 bars from the end to get the YoY anchor.
-  const yearAgoIdx = Math.max(0, series.length - 13);
-  const yearAgo = series[yearAgoIdx];
-  const yoyChange = ((latest.close - yearAgo.close) / yearAgo.close) * 100;
-
+function computeDrawdown(series) {
   // Worst peak-to-trough drawdown over the available window using a
   // running-peak scan. For USD pairs in the form {CCY}USD=X, the close
   // is the price of 1 unit of CCY in USD — so a drop = currency
@@ -298,27 +298,26 @@ function computeYoy(series) {
   const trough = troughAtWorst;
 
   return {
-    currentRate: latest.close,
-    yearAgoRate: yearAgo.close,
-    yoyChange: Math.round(yoyChange * 10) / 10,
     drawdown24m: Math.round(drawdown24m * 10) / 10,
     peakRate: peak.close,
     peakDate: new Date(peak.t).toISOString().slice(0, 10),
     troughRate: trough.close,
     troughDate: new Date(trough.t).toISOString().slice(0, 10),
-    asOf: new Date(latest.t).toISOString().slice(0, 10),
-    yearAgo: new Date(yearAgo.t).toISOString().slice(0, 10),
+    drawdownAsOf: new Date(series.at(-1).t).toISOString().slice(0, 10),
   };
 }
 
-async function fetchFxYoy({ fetchDeadlineAtMs = Infinity } = {}) {
+async function fetchFxYoy({ fetchDeadlineAtMs = Infinity, currencies: currencyCountry = CURRENCY_COUNTRY } = {}) {
   const rates = [];
   const failures = [];
   const dailyFailures = [];
-  const currencies = Object.entries(CURRENCY_COUNTRY);
+  const currencies = Object.entries(currencyCountry);
+  // Read before the sweep, so a slow Yahoo run cannot use up their time.
+  const yearTables = await fetchYearOnYearTables();
+  console.log(`  FX YoY window: ${yearTables ? `${yearTables.yearAgo.date} → ${yearTables.latest.date}` : 'unavailable, year-on-year change is null'}`);
   let done = 0;
   let slowestRequestMs = 0;
-  for (const [currency, countryCode] of Object.entries(CURRENCY_COUNTRY)) {
+  for (const [currency, countryCode] of currencies) {
     done += 1;
     try {
       const startedAt = Date.now();
@@ -329,9 +328,9 @@ async function fetchFxYoy({ fetchDeadlineAtMs = Infinity } = {}) {
         // A failed required request sets the pace too: it is the slow case.
         slowestRequestMs = Math.max(slowestRequestMs, Date.now() - startedAt);
       }
-      const yoy = computeYoy(series);
+      const drawdown = computeDrawdown(series);
       // A failed, thin or skipped daily series costs the CII member only; the
-      // YoY row the resilience score reads is still published.
+      // drawdown row the resilience score reads is still published.
       let daily90 = null;
       if (!hasTimeForOptionalFetch({ nowMs: Date.now(), deadlineAtMs: fetchDeadlineAtMs, remainingRequired: currencies.length - done, slowestRequestMs })) {
         dailyFailures.push({ currency, error: 'skipped: time budget' });
@@ -345,13 +344,13 @@ async function fetchFxYoy({ fetchDeadlineAtMs = Infinity } = {}) {
           dailyFailures.push({ currency, error: err instanceof Error ? err.message : String(err) });
         }
       }
-      rates.push({ countryCode, currency, ...yoy, ...(daily90 ? { daily90 } : {}) });
+      rates.push({ countryCode, currency, ...yearOnYearChange(currency, yearTables), ...drawdown, ...(daily90 ? { daily90 } : {}) });
     } catch (err) {
       failures.push({ currency, error: err instanceof Error ? err.message : String(err) });
     }
     await new Promise((r) => setTimeout(r, PER_CURRENCY_DELAY_MS));
   }
-  console.log(`  FX YoY: ${rates.length}/${Object.keys(CURRENCY_COUNTRY).length} currencies`);
+  console.log(`  FX YoY: ${rates.length}/${currencies.length} currencies`);
   const noisy = rates.filter((r) => r.daily90 && !r.daily90.reliable).map((r) => `${r.currency}(${r.daily90.noiseShare})`);
   console.log(`  FX daily: ${rates.filter((r) => r.daily90).length} cleaned, unreliable quotes: ${noisy.join(', ') || 'none'}`);
   // Never let a noisy, missing or frozen Yahoo series cost a country its
@@ -394,11 +393,16 @@ export function declareRecords(data) {
   return Array.isArray(data?.rates) ? data.rates.length : 0;
 }
 
-// Content-age contract: the newest `asOf` bar date across all currency pairs.
-// Detects a frozen Yahoo feed that seeder-liveness checks cannot — see
-// scripts/_content-age-helpers.mjs.
+// Content-age contract: each source is as fresh as its newest date, and the
+// payload is as fresh as the staler source, so that neither a frozen Yahoo feed
+// nor a frozen or missing dated table can hide behind the other. Null, which
+// health reads as stale, when either source has no date at all.
 export function fxYoyContentMeta(data) {
-  return tokensToContentMeta((Array.isArray(data?.rates) ? data.rates : []).map((r) => r?.asOf));
+  const rates = Array.isArray(data?.rates) ? data.rates : [];
+  const tables = tokensToContentMeta(rates.map((r) => r?.asOf));
+  const bars = tokensToContentMeta(rates.map((r) => r?.drawdownAsOf));
+  if (!tables || !bars) return null;
+  return tables.newestItemAt <= bars.newestItemAt ? tables : bars;
 }
 
 if (isMain) {
@@ -406,7 +410,7 @@ if (isMain) {
     ttlSeconds: CACHE_TTL,
     validateFn: (data) => Array.isArray(data?.rates) && data.rates.length >= 10,
     recordCount: (data) => data?.rates?.length ?? 0,
-    sourceVersion: 'yahoo-fx-yoy-v1',
+    sourceVersion: 'yahoo-currency-api-fx-yoy-v2',
 
     declareRecords,
     schemaVersion: 1,
@@ -416,4 +420,4 @@ if (isMain) {
   });
 }
 
-export { CURRENCY_COUNTRY, computeYoy, fetchFxYoy };
+export { CURRENCY_COUNTRY, computeDrawdown, fetchFxYoy };

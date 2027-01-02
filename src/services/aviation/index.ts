@@ -362,7 +362,7 @@ type AirportFlightBoard = { flights: FlightInstance[]; source: string };
 
 const breakerFlights = createCircuitBreaker<AirportFlightBoard>({ name: 'Airport Flights', cacheTtlMs: 5 * 60 * 1000, persistCache: false });
 const breakerCarrier = createCircuitBreaker<CarrierOps[]>({ name: 'Carrier Ops', cacheTtlMs: 5 * 60 * 1000, persistCache: false });
-const breakerStatus = createCircuitBreaker<FlightInstance[]>({ name: 'Flight Status', cacheTtlMs: 6 * 60 * 1000, persistCache: false });
+const breakerStatus = createCircuitBreaker<AirportFlightBoard>({ name: 'Flight Status', cacheTtlMs: 6 * 60 * 1000, persistCache: false });
 const breakerTrack = createCircuitBreaker<PositionSample[]>({ name: 'Track Aircraft', cacheTtlMs: 15 * 1000, persistCache: false });
 const breakerPrices = createCircuitBreaker<{ quotes: PriceQuote[]; isDemoMode: boolean; isIndicative: boolean; degraded: boolean; error: string; provider: string }>({
   name: 'Flight Prices',
@@ -438,10 +438,18 @@ export async function fetchCarrierOps(airports: string[]): Promise<CarrierOps[]>
 }
 
 export async function fetchFlightStatus(flightNumber: string, date?: string, origin?: string): Promise<FlightInstance[]> {
-  return breakerStatus.execute(async () => {
-    const r = await client.getFlightStatus({ flightNumber, date: date ?? '', origin: origin ?? '' });
-    return r.flights.map(toDisplayFlight);
-  }, [], { cacheKey: `${flightNumber}:${date ?? ''}:${origin ?? ''}` });
+  // Resolve the server's default (today, UTC) here so the cache key and URL
+  // change at midnight instead of replaying yesterday's flight.
+  const day = date || new Date().toISOString().slice(0, 10);
+  const result = await breakerStatus.execute(async () => {
+    const r = await client.getFlightStatus({ flightNumber, date: day, origin: origin ?? '' });
+    return { flights: r.flights.map(toDisplayFlight), source: r.source };
+  }, { flights: [], source: 'error' }, {
+    cacheKey: `${flightNumber}:${day}:${origin ?? ''}`,
+    // 'budget', 'no-relay' and 'error' are empty because the provider did not answer.
+    shouldCache: (r) => r.source === 'aviationstack',
+  });
+  return result.flights;
 }
 
 export async function fetchAircraftPositions(

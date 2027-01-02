@@ -44,6 +44,15 @@ export type {
   SearchResultType,
 } from '@/components/search-types';
 import { declareOverlay } from '@/utils/open-modal';
+import {
+  FLIGHT_LOOKUP_EXAMPLES,
+  flightLookupId,
+  flightLookupSubtitle,
+  flightLookupTitle,
+  parseFlightLookups,
+  type FlightLookup,
+} from '@/services/aviation/flight-intent';
+import type { FlightAnswerHandle } from '@/components/flight-answer';
 
 const CATEGORY_KEYS: Record<string, string> = {
   navigate: 'commands.categories.navigate',
@@ -88,6 +97,12 @@ function resolveCategoryLabel(cmd: Command): string {
   return key ? t(key, { defaultValue: cmd.category }) : cmd.category;
 }
 
+/** Publisher and age, then how many outlets carry the story when more than one does. */
+function subtitleWithSources(result: SearchResult): string {
+  const count = result.storySources?.length ?? 0;
+  return count > 1 ? `${result.subtitle} · ${t('components.insights.sources', { count })}` : result.subtitle ?? '';
+}
+
 // A headline from the server history reads as news to the user: same label,
 // no second word for the same thing. Its subtitle carries publisher and age.
 const RESULT_TYPE_LABEL_KEYS: Partial<Record<SearchResultType, string>> = {
@@ -119,6 +134,7 @@ const SCOPE_ICONS: Record<SearchScope, string> = {
   map: renderCrosshairIconSvg('1em'),
   panels: '\u25A6',
   actions: '\u26A1',
+  flights: '\u2708\uFE0E',
 };
 
 function renderCommandIcon(command: Command): string {
@@ -132,6 +148,7 @@ const SCOPE_LABELS: Record<SearchScope, string> = {
   map: 'Map',
   panels: 'Panels',
   actions: 'Actions',
+  flights: 'Flights',
 };
 
 // `query` stays English in every language: command keywords are English.
@@ -169,11 +186,23 @@ export class SearchModal {
   // The query last passed through handleSearch — lets keyboard nav detect when a
   // debounced keystroke search is still pending (results stale vs. current input).
   private lastSearchedQuery = '';
+  /** The last searched text as typed: flight codes are case-sensitive (FOR vs for). */
+  private lastSearchedInput = '';
   private viewportHandler: (() => void) | null = null;
   private sources: SearchableSource[] = [];
   private searchIndexRevision = 0;
   private results: SearchResult[] = [];
   private commandResults: SearchCommandMatch[] = [];
+  /**
+   * Flight lookups read from the visible query, listed ahead of commands and
+   * results. Built here, not in the search index: search() is what an in-page
+   * agent ranks and reopens, and a lookup can spend a metered request.
+   */
+  private flightLookups: FlightLookup[] = [];
+  private flightAnswerEl: HTMLElement | null = null;
+  private flightAnswer: FlightAnswerHandle | null = null;
+  /** Invalidates an answer whose module is still loading when the user steps back. */
+  private flightAnswerGeneration = 0;
   private selectedIndex = 0;
   private emptySuggestionIndex = -1;
   private recentSearches: string[] = [];
@@ -349,7 +378,7 @@ export class SearchModal {
     this.resultsPending = pending;
     // Turning it on happens inside the search that is about to render. Turning
     // it off must repaint an empty list, or it would say "Loading..." forever.
-    if (pending || !this.overlay || this.totalResultCount > 0) return;
+    if (pending || !this.overlay || this.totalResultCount > 0 || this.flightAnswerEl) return;
     const query = (this.input?.value.toLowerCase() ?? '').trim();
     if (!query || query !== this.lastSearchedQuery || this.currentFlightCallsign) return;
     this.renderResults();
@@ -373,7 +402,8 @@ export class SearchModal {
   }
 
   public refreshSearch(): void {
-    if (this.overlay) this.handleSearch();
+    // An open flight answer owns the palette until the user steps back.
+    if (this.overlay && !this.flightAnswerEl) this.handleSearch();
   }
 
   /**
@@ -383,7 +413,7 @@ export class SearchModal {
    * and the query-change listener is not called again.
    */
   public refreshResultsInBackground(): void {
-    if (!this.overlay) return;
+    if (!this.overlay || this.flightAnswerEl) return;
     const rawInput = this.input?.value.toLowerCase() || '';
     const query = rawInput.trim();
     // A newer keystroke is still pending: its own search will read the source.
@@ -393,6 +423,7 @@ export class SearchModal {
     const matches = this.search(rawInput, this.activeScope);
     this.commandResults = matches.commandMatches;
     this.results = matches.entityMatches.map((match) => match.result);
+    this.flightLookups = this.readFlightLookups(this.input?.value ?? '');
     this.selectedIndex = selectedIdentity ? this.rowIndexOf(selectedIdentity) : 0;
     this.renderResults();
   }
@@ -468,8 +499,11 @@ export class SearchModal {
       this.scopeContainer = null;
       this.results = [];
       this.commandResults = [];
+      this.flightLookups = [];
+      this.dropFlightAnswer();
       this.selectedIndex = 0;
       this.lastSearchedQuery = '';
+      this.lastSearchedInput = '';
     }
     if (this.overlay) return;
     this.isMobile = isMobileDevice();
@@ -477,6 +511,7 @@ export class SearchModal {
     this.flightSearchFired = false;
     this.selectedIndex = 0;
     this.lastSearchedQuery = '';
+    this.lastSearchedInput = '';
     this.activeScope = this.scopes[0];
     this.quickLaunchExamples = [];
     this.createModal();
@@ -508,6 +543,7 @@ export class SearchModal {
     this.onQueryChange?.('');
     this.focusTrap?.deactivate();
     this.focusTrap = null;
+    this.dropFlightAnswer();
     this.mobileInitialPopulationGeneration += 1;
     if (this.isMobile && origin === 'control') overlayHistory.close('search');
     if (this.viewportHandler && window.visualViewport) {
@@ -527,6 +563,7 @@ export class SearchModal {
         this.scopeContainer = null;
         this.results = [];
         this.commandResults = [];
+        this.flightLookups = [];
         this.selectedIndex = 0;
         this.currentFlightCallsign = null;
         this.flightSearchFired = false;
@@ -613,6 +650,7 @@ export class SearchModal {
           ${this.renderScopeMarkup()}
           <div class="search-sheet-chips"></div>
           <div class="search-results"></div>
+          <div class="search-flight-answer" hidden></div>
           <div class="search-results-status wm-visually-hidden"></div>
         </div>
       `, "legacy direct innerHTML migration"));
@@ -658,6 +696,7 @@ export class SearchModal {
           </div>
           ${this.renderScopeMarkup()}
           <div class="search-results"></div>
+          <div class="search-flight-answer" hidden></div>
           <div class="search-results-status wm-visually-hidden"></div>
           <div class="search-footer">
             <span><kbd>\u2191\u2193</kbd> ${t('modals.search.navigate')}</span>
@@ -704,11 +743,21 @@ export class SearchModal {
 
     this.input?.addEventListener('input', () => {
       this.onHumanInteraction?.();
+      // An edit leaves the answer at once: it would otherwise stay on screen,
+      // answering the old query, until the debounce fires.
+      if (this.flightAnswerEl) {
+        this.debouncedSearch.cancel();
+        this.handleSearch();
+        return;
+      }
       this.debouncedSearch();
     });
     this.input?.addEventListener('keydown', (e) => this.handleKeydown(e));
     this.overlay.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && e.target !== this.input) this.handleKeydown(e);
+    });
+    this.overlay.querySelector<HTMLElement>('.search-flight-answer')?.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-flight-answer-back]')) this.closeFlightAnswer();
     });
     this.scopeContainer?.querySelectorAll<HTMLButtonElement>('[data-search-scope]').forEach((button) => {
       button.addEventListener('click', () => {
@@ -731,8 +780,18 @@ export class SearchModal {
     return `<div class="search-scope-rail" role="toolbar" aria-label="Filter intelligence search">${buttons}</div>`;
   }
 
+  public getScope(): SearchScope {
+    return this.activeScope;
+  }
+
+  /** Switch the open palette to a tab, as a click on it does. open() always starts on the first tab. */
+  public setScope(scope: SearchScope): void {
+    if (this.overlay && this.scopes.includes(scope)) this.setActiveScope(scope);
+  }
+
   private setActiveScope(scope: SearchScope, options?: { skipSearch?: boolean }): void {
     if (this.activeScope === scope) return;
+    this.closeFlightAnswer(false);
     this.activeScope = scope;
     this.showingAllCommands = false;
     this.selectedIndex = 0;
@@ -747,6 +806,8 @@ export class SearchModal {
       const active = button.dataset.searchScope === scope;
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
+      // The phone rail scrolls sideways and shows only the first tabs.
+      if (active) button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     });
 
     if (options?.skipSearch) return;
@@ -780,15 +841,19 @@ export class SearchModal {
     // A programmatic refresh can render while the mobile sheet's initial
     // population is still deferred. Its results now own the list.
     if (this.isMobile) this.mobileInitialPopulationGeneration += 1;
+    // The query changed or was re-run: the list it produces replaces any answer.
+    this.closeFlightAnswer(false);
     const rawInput = this.input?.value.toLowerCase() || '';
     const query = rawInput.trim();
     // Record what we actually searched so flushPendingSearch can detect stale results.
     this.lastSearchedQuery = query;
+    this.lastSearchedInput = (this.input?.value ?? '').trim();
 
     if (!query) {
       this.onQueryChange?.('');
       this.showingAllCommands = false;
       this.commandResults = [];
+      this.flightLookups = [];
       // Drop flight trigger state so Enter on the idle deck cannot re-fire a
       // prior "flight …" search after the operator cleared the input.
       this.currentFlightCallsign = null;
@@ -800,15 +865,24 @@ export class SearchModal {
       return;
     }
 
-    this.onQueryChange?.(rawInput);
+    // The listener fetches headlines for the query. The Flights tab lists none,
+    // so there it hears the query as cleared: no request, no "Loading...".
+    this.onQueryChange?.(this.activeScope === 'flights' ? '' : rawInput);
 
     const matches = this.search(rawInput, this.activeScope);
     this.currentFlightCallsign = matches.flightCallsign;
     this.flightSearchFired = false;
     this.commandResults = matches.commandMatches;
     this.results = matches.entityMatches.map((match) => match.result);
+    // "flight <callsign>" asks for a live position. A flight number ("flight
+    // EK3") or a route ("flight London to Dubai") is also a lookup; an ADS-B
+    // callsign ("flight UAE528") is not, and keeps the live search to itself.
+    const lookups = this.readFlightLookups(this.input?.value ?? '');
+    this.flightLookups = matches.flightCallsign
+      ? lookups.filter((lookup) => lookup.kind !== 'airport')
+      : lookups;
 
-    trackSearchUsed(query.length, this.results.length + this.commandResults.length);
+    trackSearchUsed(query.length, this.totalResultCount);
     this.selectedIndex = 0;
     this.emptySuggestionIndex = -1;
     this.quickLaunchExamples = [];
@@ -816,24 +890,37 @@ export class SearchModal {
     if (this.isMobile) this.renderChips(query);
   }
 
+  /** The Flights tab reads every flying-shaped query; elsewhere only the All tab offers a lookup. */
+  /** Takes the input as typed: case tells "FOR" (Fortaleza) from "for". */
+  private readFlightLookups(rawInput: string): FlightLookup[] {
+    if (!this.scopes.includes('flights')) return [];
+    if (this.activeScope === 'flights') return parseFlightLookups(rawInput, 'flights');
+    return this.activeScope === 'all' ? parseFlightLookups(rawInput, 'all') : [];
+  }
+
   /** What the highlighted row points at, so a background refresh can keep it highlighted. */
   private selectedRowIdentity(): string | null {
-    const command = this.commandResults[this.selectedIndex]?.command;
+    const lookup = this.flightLookups[this.selectedIndex];
+    if (lookup) return `lookup:${flightLookupId(lookup)}`;
+    const command = this.commandResults[this.selectedIndex - this.flightLookups.length]?.command;
     if (command) return `command:${command.id}`;
-    const result = this.results[this.selectedIndex - this.commandResults.length];
+    const result = this.results[this.selectedIndex - this.flightLookups.length - this.commandResults.length];
     return result ? `${result.type}:${result.id}` : null;
   }
 
   private rowIndexOf(identity: string): number {
+    const lookupIndex = this.flightLookups.findIndex((lookup) => `lookup:${flightLookupId(lookup)}` === identity);
+    if (lookupIndex >= 0) return lookupIndex;
     const commandIndex = this.commandResults.findIndex(({ command }) => `command:${command.id}` === identity);
-    if (commandIndex >= 0) return commandIndex;
+    if (commandIndex >= 0) return this.flightLookups.length + commandIndex;
     const resultIndex = this.results.findIndex((result) => `${result.type}:${result.id}` === identity);
-    return resultIndex >= 0 ? this.commandResults.length + resultIndex : 0;
+    return resultIndex >= 0 ? this.flightLookups.length + this.commandResults.length + resultIndex : 0;
   }
 
   private showRecentOrEmpty(): void {
     this.results = [];
     this.commandResults = [];
+    this.flightLookups = [];
     this.quickLaunchExamples = [];
     // Keep keyboard highlight aligned with the freshly painted idle list.
     this.selectedIndex = 0;
@@ -922,6 +1009,8 @@ export class SearchModal {
         toTip('commands.tips.time'),
         toTip('commands.tips.settings'),
       ],
+      // Taught by the example chips below, which run as typed.
+      flights: [],
     };
     // All shows the full pre-deck pool (up to 7 with flight). Scoped channels stay compact.
     const tipLimit = this.activeScope === 'all'
@@ -931,15 +1020,20 @@ export class SearchModal {
     this.quickLaunchExamples = tips.map((tip) => t(tip.exampleKey));
 
     const showStarterChips = this.activeScope === 'all' && this.getVisibleCommandCount() > 0;
-    const starterChipsHtml = showStarterChips
+    const starterChipsHtml = this.activeScope === 'flights'
+      ? this.renderFlightExampleChips('search-starter-chip')
+      : showStarterChips
       ? `<div class="search-starter-chips" aria-label="${escapeHtml(t('modals.search.popularSearches', { defaultValue: 'Popular searches' }))}">${STARTER_QUICK_JUMPS.map((chip) => (
           `<button type="button" class="search-starter-chip" data-starter-query="${escapeHtml(chip.query)}">${escapeHtml(starterLabel(chip))}</button>`
         )).join('')}</div>`
       : '';
+    const headerLabel = this.activeScope === 'flights'
+      ? 'Type a flight number, a route or an airport'
+      : this.getVisibleCommandCount() > 0 ? t('modals.search.empty') : escapeHtml(this.placeholder);
 
     let html = `
       <div class="search-section-header search-launch-header">
-        <span>${this.getVisibleCommandCount() > 0 ? t('modals.search.empty') : escapeHtml(this.placeholder)}</span>
+        <span>${headerLabel}</span>
       </div>
       ${starterChipsHtml}
       <div class="search-launch-grid">`;
@@ -972,8 +1066,26 @@ export class SearchModal {
         this.applyProgrammaticQuery(example);
       });
     });
+    this.wireFlightExampleChips();
 
-    this.appendSeeAllCommandsLink();
+    // No command belongs to the Flights tab, so there is no list to offer.
+    if (this.activeScope !== 'flights') this.appendSeeAllCommandsLink();
+  }
+
+  private renderFlightExampleChips(chipClass: string): string {
+    return `<div class="search-starter-chips" aria-label="Example flight searches">${FLIGHT_LOOKUP_EXAMPLES.map((example) => (
+      `<button type="button" class="${chipClass}" data-flight-example="${escapeHtml(example)}">${escapeHtml(example)}</button>`
+    )).join('')}</div>`;
+  }
+
+  /** An example runs in the Flights tab as typed, so the answer teaches the wording. */
+  private wireFlightExampleChips(): void {
+    this.resultsList?.querySelectorAll<HTMLButtonElement>('[data-flight-example]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.applyProgrammaticQuery(btn.dataset.flightExample || '');
+        this.input?.focus();
+      });
+    });
   }
 
   /** Apply a tip/chip/recent term without letting a pending keystroke debounce race it. */
@@ -1091,14 +1203,14 @@ export class SearchModal {
   }
 
   private get totalResultCount(): number {
-    return this.commandResults.length + this.results.length;
+    return this.flightLookups.length + this.commandResults.length + this.results.length;
   }
 
   private renderResults(): void {
     if (!this.resultsList) return;
     this.quickLaunchExamples = [];
 
-    if (this.commandResults.length === 0 && this.results.length === 0) {
+    if (this.totalResultCount === 0) {
       if (this.currentFlightCallsign && this.onFlightSearch) {
         if (this.flightSearchFired) {
           setTrustedHtml(this.resultsList, trustedHtml(`
@@ -1160,6 +1272,19 @@ export class SearchModal {
     let html = '';
     let globalIndex = 0;
 
+    for (const lookup of this.flightLookups) {
+      html += `
+        <div class="search-result-item search-result-flight-lookup ${globalIndex === this.selectedIndex ? 'selected' : ''}" data-index="${globalIndex}" data-flight-lookup="${escapeHtml(lookup.kind)}">
+          <span class="search-result-icon">${icons.flight}</span>
+          <div class="search-result-content">
+            <div class="search-result-title">${escapeHtml(flightLookupTitle(lookup))}</div>
+            <div class="search-result-subtitle">${escapeHtml(flightLookupSubtitle(lookup))}</div>
+          </div>
+          <span class="search-result-type">${escapeHtml(SCOPE_LABELS.flights)}</span>
+        </div>`;
+      globalIndex++;
+    }
+
     if (this.commandResults.length > 0) {
       html += `<div class="search-section-header">${t('modals.search.commands')}</div>`;
       for (const { command } of this.commandResults) {
@@ -1182,7 +1307,9 @@ export class SearchModal {
     // Alerts sent to the user get their own section; every other result keeps
     // the "Results" heading, shown when something precedes it. Headers carry
     // no data-index, so option indexes are unchanged.
-    let section: 'none' | 'commands' | 'alerts' | 'results' = this.commandResults.length > 0 ? 'commands' : 'none';
+    let section: 'none' | 'lookups' | 'commands' | 'alerts' | 'results' = this.commandResults.length > 0
+      ? 'commands'
+      : this.flightLookups.length > 0 ? 'lookups' : 'none';
     for (const result of this.results) {
       const resultSection = result.type === 'alert' ? 'alerts' : 'results';
       if (resultSection !== section) {
@@ -1198,7 +1325,7 @@ export class SearchModal {
           <span class="search-result-icon">${icons[result.type]}</span>
           <div class="search-result-content">
             <div class="search-result-title">${this.highlightMatch(result.title)}</div>
-            ${result.subtitle ? `<div class="search-result-subtitle">${escapeHtml(result.subtitle)}</div>` : ''}
+            ${result.subtitle ? `<div class="search-result-subtitle"${result.storySources ? ` title="${escapeHtml(result.storySources.join(', '))}"` : ''}>${escapeHtml(subtitleWithSources(result))}</div>` : ''}
           </div>
           <span class="search-result-type">${escapeHtml(t(`modals.search.types.${RESULT_TYPE_LABEL_KEYS[result.type] ?? result.type}`) || result.type)}</span>
         </div>`;
@@ -1245,7 +1372,11 @@ export class SearchModal {
       : '';
 
     let suggestionButtonsHtml = '';
-    if (fuzzyMatches.length > 0) {
+    if (this.activeScope === 'flights') {
+      suggestionButtonsHtml = FLIGHT_LOOKUP_EXAMPLES.map((example) => (
+        `<button type="button" class="search-empty-suggestion" data-flight-example="${escapeHtml(example)}">${escapeHtml(example)}</button>`
+      )).join('');
+    } else if (fuzzyMatches.length > 0) {
       suggestionButtonsHtml = fuzzyMatches.map(({ command, title }) => (
         `<button type="button" class="search-empty-suggestion" data-suggest-command="${escapeHtml(command.id)}">${escapeHtml(title)}</button>`
       )).join('');
@@ -1273,6 +1404,7 @@ export class SearchModal {
     this.resultsList.querySelector<HTMLButtonElement>('[data-reset-scope]')?.addEventListener('click', () => {
       this.setActiveScope('all');
     });
+    this.wireFlightExampleChips();
 
     this.resultsList.querySelectorAll<HTMLButtonElement>('[data-suggest-command]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1381,8 +1513,8 @@ export class SearchModal {
   // Run a pending debounced search synchronously when the input has changed since
   // the last search, so keyboard nav/selection acts on current results.
   private flushPendingSearch(): void {
-    const current = (this.input?.value.toLowerCase() ?? '').trim();
-    if (current !== this.lastSearchedQuery) {
+    const current = (this.input?.value ?? '').trim();
+    if (current !== this.lastSearchedInput) {
       this.debouncedSearch.cancel();
       this.handleSearch();
     }
@@ -1391,6 +1523,20 @@ export class SearchModal {
   private handleKeydown(e: KeyboardEvent): void {
     this.onHumanInteraction?.();
     if (e.isComposing && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
+      return;
+    }
+    if (this.flightAnswerEl) {
+      // The answer is one step inside the palette: Esc, or Backspace with
+      // nothing left to delete, steps back to the list. The list keys have no
+      // row to act on, and editing the query re-runs the search on its own.
+      const inputEmpty = !this.input?.value;
+      if (e.key === 'Escape' || (e.key === 'Backspace' && inputEmpty && e.target === this.input)) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeFlightAnswer();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || (e.key === 'Enter' && e.target === this.input)) {
+        e.preventDefault();
+      }
       return;
     }
     // The keystroke search is debounced (180ms). Flush it before Arrow/Enter so
@@ -1410,7 +1556,7 @@ export class SearchModal {
         break;
       case 'Enter':
         e.preventDefault();
-        if (this.currentFlightCallsign && this.onFlightSearch && this.results.length === 0 && this.commandResults.length === 0) {
+        if (this.currentFlightCallsign && this.onFlightSearch && this.totalResultCount === 0) {
           // Only auto-trigger flight when the input still holds a flight prefix;
           // after clear, fall through to idle launch/recent selection instead.
           const stillFlightPrefix = (this.input?.value.toLowerCase() || '').trim().startsWith('flight ');
@@ -1506,8 +1652,16 @@ export class SearchModal {
       return;
     }
 
-    if (index < this.commandResults.length) {
-      const cmd = this.commandResults[index]?.command;
+    const lookup = this.flightLookups[index];
+    if (lookup) {
+      this.saveRecentSearch(this.input?.value.trim() || '');
+      this.openFlightAnswer(lookup);
+      return;
+    }
+
+    const commandIndex = index - this.flightLookups.length;
+    if (commandIndex < this.commandResults.length) {
+      const cmd = this.commandResults[commandIndex]?.command;
       if (cmd) {
         this.saveRecentSearch(this.input?.value.trim() || '');
         this.close();
@@ -1516,13 +1670,77 @@ export class SearchModal {
       }
     }
 
-    const entityIndex = index - this.commandResults.length;
+    const entityIndex = commandIndex - this.commandResults.length;
     const result = this.results[entityIndex];
     if (!result) return;
 
     this.saveRecentSearch(this.input?.value.trim() || '');
     this.close();
     this.onSelect?.(result);
+  }
+
+  /**
+   * Draw a flight lookup's answer in the palette, in place of the list. It has
+   * its own container: every list repaint (a source refresh, the debounce, the
+   * deferred mobile population) writes to the results list and would wipe it.
+   */
+  private openFlightAnswer(lookup: FlightLookup): void {
+    const host = this.overlay?.querySelector<HTMLElement>('.search-flight-answer');
+    if (!host || !this.resultsList) return;
+    // A keystroke search still waiting would repaint the list over the answer.
+    this.debouncedSearch.cancel();
+    this.dropFlightAnswer();
+    const generation = this.flightAnswerGeneration;
+    const title = flightLookupTitle(lookup);
+    setTrustedHtml(host, trustedHtml(`
+      <div class="search-flight-answer-header">
+        <button type="button" class="search-flight-answer-back" data-flight-answer-back>\u2190 Back <kbd aria-hidden="true">esc</kbd></button>
+        <span class="search-flight-answer-title">${escapeHtml(title)}</span>
+      </div>
+      <div class="search-flight-answer-body"></div>
+    `, 'flight answer shell with an escaped title'));
+    host.setAttribute('role', 'region');
+    host.setAttribute('aria-label', title);
+    host.hidden = false;
+    this.resultsList.hidden = true;
+    this.input?.setAttribute('aria-expanded', 'false');
+    this.input?.removeAttribute('aria-activedescendant');
+    if (this.resultsStatus) this.resultsStatus.textContent = title;
+    this.flightAnswerEl = host;
+    const body = host.querySelector<HTMLElement>('.search-flight-answer-body');
+    void import('@/components/flight-answer').then(({ mountFlightAnswer }) => {
+      if (generation !== this.flightAnswerGeneration || !body?.isConnected) return;
+      this.flightAnswer = mountFlightAnswer(body, lookup);
+    }).catch(() => {
+      if (generation !== this.flightAnswerGeneration || !body) return;
+      body.textContent = 'Flight search did not load. Go back and try again.';
+    });
+  }
+
+  /** Stop the answer and forget it, without touching the list. */
+  private dropFlightAnswer(): void {
+    this.flightAnswerGeneration += 1;
+    this.flightAnswer?.cancel();
+    this.flightAnswer = null;
+    const host = this.flightAnswerEl;
+    this.flightAnswerEl = null;
+    if (!host) return;
+    host.hidden = true;
+    host.replaceChildren();
+  }
+
+  /** Step back from an answer to the list it was opened from. */
+  private closeFlightAnswer(restoreList = true): void {
+    if (!this.flightAnswerEl) return;
+    this.dropFlightAnswer();
+    if (this.resultsList) this.resultsList.hidden = false;
+    this.input?.setAttribute('aria-expanded', 'true');
+    if (!restoreList) return;
+    // Text edited while the answer was up never ran its search: run it now.
+    // Otherwise sources may have refreshed behind the answer: list what is current.
+    if ((this.input?.value ?? '').trim() !== this.lastSearchedInput) this.handleSearch();
+    else this.refreshResultsInBackground();
+    this.input?.focus();
   }
 
   private loadRecentSearches(): void {

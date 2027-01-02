@@ -68,7 +68,7 @@ describe('dogfood #12820 regressions', () => {
   });
 
   it('HeadlineHistorySearch passes link to isLoadedMatch so aggregated feed copies dedupe against stripped loaded rows', async () => {
-    const published: Array<Array<{ id: string; title: string }>> = [];
+    const published: unknown[] = [];
     const seenLinks: Array<string | undefined> = [];
     const search = new HeadlineHistorySearch({
       fetchHeadlines: async () => [
@@ -81,7 +81,7 @@ describe('dogfood #12820 regressions', () => {
         },
       ],
       publish: (items) => {
-        published.push(items.map(i => ({ id: i.id, title: i.title })));
+        published.push(items.map(i => ({ id: i.id, joinOnly: i.joinOnly })));
       },
       isLoadedMatch: (_titleKey, _query, link) => {
         seenLinks.push(link);
@@ -100,7 +100,8 @@ describe('dogfood #12820 regressions', () => {
 
     search.onQueryChange('openai');
     await vi.waitFor(() => expect(seenLinks).toEqual(['https://example.com/openai-model']));
-    expect(published).toEqual([]);
+    // Kept for its outlets only, never as a second row.
+    expect(published).toEqual([[{ id: 'https://example.com/openai-model', joinOnly: true }]]);
   });
 
   it('CountryHistory exposes only one button per date and explains daily snapshot timing', async () => {

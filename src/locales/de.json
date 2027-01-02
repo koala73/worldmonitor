@@ -1904,7 +1904,9 @@
       "live": "LIVE",
       "viewSource": "Quelle anzeigen",
       "filterGeopolitics": "Geopolitik",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "X-Updates sind pausiert",
+      "updatesPausedWithTime": "X-Updates sind pausiert · letzte Aktualisierung {{time}}"
     },
     "investments": {
       "infoTooltip": "Datenbank über ausländische Direktinvestitionen Saudi-Arabiens und der VAE in globale kritische Infrastruktur. Klicken Sie auf eine Zeile, um zur Investition auf der Karte zu fliegen.",
@@ -5203,10 +5205,9 @@
         },
         "related": {
           "0": "Airline-Intelligence",
-          "1": "Luftfahrt-Befehlsleiste",
-          "2": "Luftfahrtsignale im Länderbrief",
-          "3": "Flugnotfälle",
-          "4": "GPS-Störung"
+          "1": "Luftfahrtsignale im Länderbrief",
+          "2": "Flugnotfälle",
+          "3": "GPS-Störung"
         }
       },
       "ucdpEvents": {

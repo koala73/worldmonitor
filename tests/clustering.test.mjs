@@ -579,7 +579,7 @@ describe('_clustering.mjs same-copy syndication', () => {
   it('counts two outlets carrying the same copy as one publisher, and denies the brief lead', () => {
     const [cluster, ...rest] = clusterItems([item('EuroNews', LEAD), item('Africanews', LEAD)]);
     assert.equal(rest.length, 0, 'fixture must cluster or this asserts nothing');
-    assert.deepEqual(cluster.sources, ['EuroNews', 'Africanews'], 'both outlets stay credited');
+    assert.deepEqual(cluster.sources, ['Africanews', 'EuroNews'], 'both outlets stay credited');
     assert.equal(cluster.uniquePublisherCount, 1);
     assert.equal(cluster.sameCopy.length, 1);
     assert.equal(publisherFamilyCount(cluster), 1);

@@ -103,7 +103,9 @@
           "seenAt": "2026-11-18T10:02:28.652Z",
           "corroboration": 1,
           "observedScore": 73,
-          "scoreNow": 79,
+          "loggedInputsScoreNow": 78,
+          "loggedInputsScoreNowBecause": "OilPrice.com now declares Tier 3 in scripts/shared/source-tiers.json (was unlisted Tier 4 when logged).",
+          "scoreNow": 84,
           "reaches": "none",
           "corroboratedBy": [
             "label:oilprice.com",
@@ -361,7 +363,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-20"
+        "on": "2027-01-02"
       },
       "wordings": [
         {
@@ -407,8 +409,11 @@
           "seenAt": "2026-11-18T04:08:34.669Z",
           "corroboration": 1,
           "observedScore": 73,
-          "scoreNow": 73,
-          "reaches": "none"
+          "loggedInputsScoreNow": 83,
+          "loggedInputsScoreNowBecause": "The Hindu now declares Tier 2 in scripts/shared/source-tiers.json (was unlisted Tier 4 when logged).",
+          "scoreNow": 83,
+          "reaches": "local",
+          "repeatOf": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
         },
         {
           "source": "NDTV",
@@ -421,12 +426,15 @@
           "seenAt": "2026-11-18T04:08:35.217Z",
           "corroboration": 1,
           "observedScore": 73,
-          "scoreNow": 76,
-          "reaches": "none",
+          "loggedInputsScoreNow": 83,
+          "loggedInputsScoreNowBecause": "NDTV now declares Tier 2 in scripts/shared/source-tiers.json (was unlisted Tier 4 when logged).",
+          "scoreNow": 86,
+          "reaches": "realtime",
           "corroboratedBy": [
             "label:hindu",
             "ndtv"
-          ]
+          ],
+          "repeatOf": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
         }
       ],
       "matches": [
@@ -468,6 +476,26 @@
       "rewrites": [
         {
           "candidate": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
+          "earlier": [
+            "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        },
+        {
+          "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
+          "earlier": [
+            "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        },
+        {
+          "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
           "earlier": [
             "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
           ],
@@ -685,13 +713,15 @@
           "seenAt": "2026-11-29T11:07:54.699Z",
           "observedScore": 83,
           "scoreNow": 83,
-          "reaches": "none"
+          "reaches": "local",
+          "repeatOf": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News"
         }
       ],
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-20"
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2027-01-02"
       },
       "matches": [
         {
@@ -699,6 +729,18 @@
           "earlier": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News",
           "similarity": 0.6003043414256095,
           "same": false
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
+          "earlier": [
+            "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News"
+          ],
+          "votes": [
+            1,
+            1
+          ]
         }
       ]
     },

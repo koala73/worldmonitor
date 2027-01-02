@@ -65,6 +65,11 @@ const NON_EVENTS = [
   ['Death toll in Kherson shelling rises to four, Ukrainian emergency service says', undefined],
   ['Death toll from Gaza strike rises to three, Gaza health ministry says', undefined],
   ['Death toll from Odesa port strike reaches nine, governor says', undefined],
+  // Daily retail bullion/fuel rate-sheet boilerplate (#audit).
+  ['Silver Rate Today in Koderma (02 Jan 2027) - Kotak Neo', undefined, 'Kotak Neo'],
+  ['Gold Rate Today in Mumbai (02 Jan 2027)', undefined],
+  ['Gold price today in Mumbai hits Rs 90,000 per 10 grams', undefined],
+  ['24K Gold Price Today in Delhi - Goodreturns', undefined],
 ];
 
 const BREAKING_EVENTS = [
@@ -118,6 +123,10 @@ const BREAKING_EVENTS = [
   ['New strike on Gaza school kills two, raising death toll to nine', undefined],
   ['Civilian death toll hits five-year high in Sudan', undefined],
   ['Death toll rises to two dozen in Kyiv strike', undefined],
+  ['Gold price surges past $3,000 after US strikes on Iran', undefined],
+  ['Silver jumps after mine strike kills 4 in Peru', undefined],
+  ['Gold price today in Mumbai after port strike', undefined],
+  ['Gold price today in Mumbai amid refinery blast', undefined],
   // Only an attribution, an injury count, a place or the outlet may follow the
   // count. Anything else can be a development of its own.
   ['Death toll in Gaza strike rises to two as ceasefire collapses', undefined],

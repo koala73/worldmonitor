@@ -8,8 +8,13 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 <Update label="Unreleased" description="Unreleased">
 
+### Changed
+
+- **Flight search moved into Cmd+K, with a Flights tab and no commands to learn** (#13328). Type a flight number (`EY63`) for its live status (Pro), an origin and a destination as airport codes or cities (`London to Dubai`, `LHR DXB`, with an optional date) for fares and times, or an airport alone (`DXB`) for its delays. The answer opens inside the palette and Esc returns to the list. In the All tab, a flight number, or a route written with "to" or as two airport codes, lists the same result first. `Cmd+J` / `Ctrl+J` now opens Cmd+K on the Flights tab from anywhere, including while a text field has focus. The separate aviation command bar is removed: it only existed once the Airline Intelligence panel had loaded, ignored `Cmd+J` when a text field had focus, and needed `ops`, `flight` and `fly` command words. Its `brief` news command and command history are gone; aviation news stays in the panel's News tab.
+
 ### Fixed
 
+- **Cmd+K finds stories the panels had no room for, and groups outlets reporting the same one.** Search covered only the headlines an edition had shown. A category shows 20, so a story that lost that cut could not be found: on 2 January 2027 a search for "Abu Dhabi" missed a debris injury that Gulf News and Khaleej Times had both reported. Headlines your edition's feeds carried in its language are now searchable for 24 hours even if no panel showed them. Outlets whose headlines closely match are one result with the number of sources, and results that match equally well are listed newest first. `GET /api/news/v1/search-headlines` and `GET /api/news/v1/search-headline-archive` return the other outlets in `otherSources`.
 - **Net insider selling reads `-$1.2M`, not `$-1.2M`**: the Insider Activity section of a stock report put the minus sign after the dollar sign whenever sales exceeded purchases.
 - **Dates without a time no longer read a day early in the Americas**: a defense patent, the EU CISS reading in the Financial Stress panel and a tech event in search each carry a plain calendar day. The dashboard read it as midnight UTC and formatted it in the viewer's time zone, so west of UTC November 25 read "Nov 24". They now show the day the source states.
 - **Live Event Pulse now prioritizes named locations in news headlines** (#13207). Reports of drone and missile strikes on Kyiv now light up Kyiv on the map. Military terms and publisher credits alone no longer trigger a flash.

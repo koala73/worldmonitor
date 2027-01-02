@@ -2238,7 +2238,9 @@
       "live": "MUBASHARA",
       "viewSource": "Tazama chanzo",
       "filterGeopolitics": "Siasa za kijiografia",
-      "filterCyber": "Mtandao"
+      "filterCyber": "Mtandao",
+      "updatesPaused": "Masasisho ya X yamesitishwa",
+      "updatesPausedWithTime": "Masasisho ya X yamesitishwa · sasisho la mwisho {{time}}"
     },
     "investments": {
       "infoTooltip": "Hifadhidata ya Saudi Arabia na uwekezaji wa kigeni wa moja kwa moja wa UAE katika miundombinu muhimu ya kimataifa. Bofya safu mlalo ili kuruka kwenye uwekezaji kwenye ramani.",
@@ -5203,10 +5205,9 @@
         },
         "related": {
           "0": "Paneli ya Ujasusi wa Ndege",
-          "1": "Upau wa amri ya usafiri wa anga",
-          "2": "Ishara za usafiri wa anga katika Ujasusi kwa kifupi",
-          "3": "Dharura za ndege",
-          "4": "Mgogoliko wa usambazaji"
+          "1": "Ishara za usafiri wa anga katika Ujasusi kwa kifupi",
+          "2": "Dharura za ndege",
+          "3": "Mgogoliko wa usambazaji"
         }
       },
       "ucdpEvents": {

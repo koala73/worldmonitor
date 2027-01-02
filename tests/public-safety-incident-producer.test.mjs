@@ -111,7 +111,8 @@ test('France consensus adds missed incidents, reuses private decisions and rolls
   assert.equal(live.calls.length, 2);
   assert.equal(new Set(live.calls.map(c => c.model)).size, 2);
   assert.equal(live.calls[0].state, missed.title);
-  assert.doesNotMatch(JSON.stringify(first.store), /franceConsensusV1|fixture/);
+  assert.doesNotMatch(JSON.stringify(first.store), /franceConsensusV[12]|fixture/);
+  assert.ok(first.reconcileState.franceConsensusV2 && !first.reconcileState.franceConsensusV1);
   const again = await produceIncidents(reader([missed], first), now, undefined, live);
   assert.deepEqual(again, first);
   assert.equal(live.calls.length, 2);
@@ -1265,4 +1266,488 @@ test('French headline communes yield to an incident site stated in the summary',
     ['born-year', 'Un homme né en 1990 au Mans blessé par balle'],
     ['born-date', 'Un homme né le 3 mai à Granville blessé par balle'],
   ]) assert.equal((await locate(id, title, summary)).precision, 'unknown', title);
+});
+
+test('French geolocation fixes non-site mentions, corridor headings, ligatures, train stations, and same-sentence department confirmation', async () => {
+  const locate = async (id, title, permittedSnippet = '') => {
+    const { store } = await produceIncidents(reader([{
+      ...report,
+      reportId: 'fr-geo-fix:' + id,
+      canonicalUrl: report.canonicalUrl + '-' + id,
+      title,
+      permittedSnippet,
+      rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+    }]), now);
+    assert.equal(store.incidents.length, 1, title);
+    return store.incidents[0].location;
+  };
+
+  // Positive locality fixes from live production reports.
+  for (const [id, title, summary, expectedLabel, expectedInsee] of [
+    [
+      'ostheim',
+      'Ostheim. Accident sur la RD83 entre Strasbourg et Colmar, des perturbations sur la route',
+      'Un accident entre quatre véhicules s’est produit sur la RD83 à hauteur de l’échangeur d’Ostheim, dans le sens Strasbourg-Colmar.',
+      'Ostheim', '68252',
+    ],
+    [
+      'verdun-sur-garonne',
+      'Accident de la route en Tarn-et-Garonne : un jeune homme évacué par hélicoptère vers Toulouse après une sortie de route',
+      'Un accident de la route s’est produit tôt ce matin sur la route départementale 26, à Verdun-sur-Garonne (Tarn-et-Garonne).',
+      'Verdun-sur-Garonne', '82190',
+    ],
+    [
+      'cannes-not-nice',
+      'Mort de Joseph Menconi à Cannes : Johann Carta, le passager blessé par balles a été opéré dans la nuit à Nice, la PJ poursuit ses investigations',
+      'Alors que la PJ de Nice débute une enquête, l’homme blessé a été opéré dans la nuit à l’hôpital Pasteur de Nice.',
+      'Cannes', '06029',
+    ],
+    [
+      'hoenheim-ligature',
+      'Bas-Rhin. Un homme mortellement percuté par un TER à Hoenheim, la circulation des trains a été perturbée',
+      'Un TER a percuté un homme âgé de 74 ans à environ un km de la gare de Hoenheim.',
+      'Hœnheim', '67204',
+    ],
+    [
+      'gare-du-mans',
+      'Tempête Éric : suppressions de trains, retards… De nombreuses perturbations en gare du Mans ce vendredi matin',
+      'Plusieurs TGV et Ouigo sont supprimés en gare du Mans.',
+      'Le Mans', '72181',
+    ],
+    [
+      'gare-de-rennes',
+      'Trafic ferroviaire interrompu en gare de Rennes après un colis suspect',
+      '',
+      'Rennes', '35238',
+    ],
+    [
+      'laval-same-sentence-dept',
+      'VIDÉO - Tempête Éric : des blocs d’isolation tombent d’un toit d’immeuble à Laval',
+      'Lors du passage de la tempête Éric en Mayenne, des blocs d’isolation sont tombés du toit d’un immeuble à Laval.',
+      'Laval', '53130',
+    ],
+    [
+      'evacue-incident-site',
+      'Un immeuble évacué à Paris après une fuite de gaz',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'evacue-hospital-transfer',
+      'Incendie dans un immeuble à Granville',
+      'Un blessé a été évacué à l’hôpital de Nantes.',
+      'Granville', '50218',
+    ],
+    [
+      'non-corridor-entre-yields',
+      'Granville. Collision entre une voiture et un vélo, 3 blessés',
+      'L’accident a eu lieu à Paris.',
+      'Paris', '75056',
+    ],
+    [
+      'non-place-entre-yields',
+      'Granville. Rixe entre Français et Britanniques, 3 blessés',
+      'La rixe a eu lieu à Paris.',
+      'Paris', '75056',
+    ],
+    [
+      'heading-route-explicit-summary-site-wins',
+      'Ostheim. Accident sur la RD83 entre Sélestat et Colmar, des perturbations sur la route',
+      'L’accident a eu lieu à Strasbourg.',
+      'Strasbourg', '67482',
+    ],
+    [
+      'heading-route-explicit-headline-site-wins',
+      'Ostheim. Accident à Strasbourg : trafic interrompu entre Sélestat et Colmar, 3 blessés',
+      '',
+      'Strasbourg', '67482',
+    ],
+    [
+      'heading-route-trailing-headline-site-wins',
+      'Ostheim. Trafic interrompu sur la route entre Sélestat et Colmar après un accident à Strasbourg',
+      '',
+      'Strasbourg', '67482',
+    ],
+    [
+      'hospitalise-apres-explosion-keeps-paris',
+      'Un homme hospitalisé après une explosion d’usine à Paris',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'transporte-hopital-apres-agression-keeps-venissieux',
+      'Un homme transporté à l’hôpital après une agression à Vénissieux, 1 blessé',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'heliporte-hopital-apres-accident-keeps-venissieux',
+      'Un motard héliporté à l’hôpital après un accident à Vénissieux, 2 blessés',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'opere-apres-fusillade-keeps-venissieux',
+      'Opéré après une fusillade à Vénissieux, il témoigne',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'juge-dangereux-keeps-venissieux',
+      'Un homme jugé dangereux ouvre le feu à Vénissieux',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'juge-apres-fusillade-keeps-paris',
+      'Un suspect jugé après une fusillade à Paris',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'crans-montana-reference-keeps-french-site',
+      'Incendie dans un immeuble à Granville après le drame de Crans-Montana',
+      '',
+      'Granville', '50218',
+    ],
+    [
+      'crans-montana-background-keeps-summary-site',
+      'Après l’incendie de Crans-Montana, un bar évacué par précaution',
+      'Un bar a été évacué à Paris après un départ de feu.',
+      'Paris', '75056',
+    ],
+    [
+      'hospital-active-shooting-keeps-paris',
+      'Un homme hospitalisé à Paris ouvre le feu sur les soignants',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'court-active-shooting-keeps-paris',
+      'Un homme jugé à Paris ouvre le feu au tribunal',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'gare-site-deraillement-keeps-granville',
+      'Déraillement en gare de Granville : 3 blessés',
+      '',
+      'Granville', '50218',
+    ],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.label, expectedLabel, id);
+    assert.equal(loc.adminCodes.inseeCode, expectedInsee, id);
+  }
+
+  // Negative multi-region scope ("plusieurs régions [sont] épargnées") must keep the summary-derived region.
+  for (const [id, title] of [
+    ['spared-regions-keeps-bretagne', 'Inondation : plusieurs régions épargnées'],
+    ['spared-regions-verb-keeps-bretagne', 'Inondation : plusieurs régions sont épargnées'],
+  ]) {
+    const sparedRegions = await locate(
+      id,
+      title,
+      'Les inondations touchent uniquement la Bretagne. Des maisons sont inondées.',
+    );
+    assert.equal(sparedRegions.precision, 'region', id);
+    assert.equal(sparedRegions.label, 'Bretagne', id);
+  }
+
+  // Non-site mentions (road direction, tollbooth, court venue, timezone, foreign resort, nationwide storm) must not manufacture wrong pins.
+  for (const [id, title, summary] of [
+    [
+      'frejus-not-marseille',
+      'Deux personnes gravement blessées dans un accident survenu sur l’A8 du côté de Fréjus, la circulation fortement ralentie',
+      'Un poids lourd accidenté du côté de Fréjus en direction de Marseille ralentit la circulation sur l’A8.',
+    ],
+    [
+      'saint-alban-not-toulouse',
+      'Au nord de Toulouse, un véhicule en feu sur la bande d’urgence à l’origine de plusieurs kilomètres de bouchons',
+      'Un véhicule a pris feu sur la bande d’arrêt d’urgence de l’A62, au niveau de la commune de Saint-Alban, avant la barrière de péage de Toulouse-Nord.',
+    ],
+    [
+      'perpignan-not-paris',
+      'Soupçonné d’être lié à une cyberattaque contre l’hôpital de Perpignan, un hacker présumé de 22 ans jugé à Paris',
+      '',
+    ],
+    [
+      'cuba-heure-de-paris',
+      'Opposant arrêté, réunion d’urgence à l’ONU : la situation à Cuba menacée de nouvelles frappes américaines',
+      'Au lendemain du bombardement du port de La Havane, le Conseil de sécurité de l’ONU doit se réunir en urgence à 16 heures, heure de Paris.',
+    ],
+    [
+      'crans-montana-not-isere',
+      'Incendie de Crans-Montana : on avait dit plus jamais ça',
+      'Les flammes de Crans Montana ont ravivé le drame du Cinq-Sept à Saint-Laurent-du-Pont en Isère.',
+    ],
+    [
+      'crans-montana-testimony-not-isere',
+      'Après l’incendie de Crans-Montana, trois blessés témoignent',
+      'Les flammes de Crans Montana ont ravivé le drame du Cinq-Sept à Saint-Laurent-du-Pont en Isère.',
+    ],
+    [
+      'nationwide-storm-not-bretagne',
+      'Tempête Éric : jusqu’à 120 mm de pluie par endroits dans le Sud-Ouest, 63 départements en vigilance orange',
+      'La tempête Éric traverse la France. Les rafales les plus fortes sont attendues entre la Bretagne et le Cotentin.',
+    ],
+    [
+      'gare-de-saint-jean-not-haute-garonne',
+      'Trafic ferroviaire interrompu en gare de Saint-Jean après un colis suspect',
+      '',
+    ],
+    [
+      'gare-de-lyon-not-lyon',
+      'Trafic ferroviaire interrompu en gare de Lyon après un colis suspect',
+      '',
+    ],
+    [
+      'gare-departure-not-site',
+      'Déraillement : un train parti de la gare de Granville, 3 blessés',
+      '',
+    ],
+    [
+      'gare-destination-not-site',
+      'Déraillement : un train à destination de la gare de Granville, 3 blessés',
+      '',
+    ],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'unknown', id + ' -> ' + loc.label);
+  }
+});
+
+test('French department and region fallback resolves regional alerts while quarantining foreign reports', async () => {
+  const locate = async (id, title, permittedSnippet = '') => {
+    const { store } = await produceIncidents(reader([{
+      ...report,
+      reportId: 'fr-area:' + id,
+      canonicalUrl: report.canonicalUrl + '-' + id,
+      title,
+      permittedSnippet,
+      rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+    }]), now);
+    assert.equal(store.incidents.length, 1, title);
+    return store.incidents[0].location;
+  };
+
+  // Single French department or administrative region resolves to region precision (eligibleForPreciseMapQuery: false).
+  for (const [id, title, summary, expectedLabel, expectedAdmin1, expectedAdmin2] of [
+    ['alpes-maritimes-vigilance', 'Les Alpes-Maritimes en vigilance orange avalanches et jaune neige-verglas', '', 'Alpes-Maritimes', "Provence-Alpes-Côte d'Azur", 'Alpes-Maritimes'],
+    ['alpes-maritimes-lowercase-second', 'Tempête Eric : les Alpes-maritimes placés en vigilance neige-verglas', '', 'Alpes-Maritimes', "Provence-Alpes-Côte d'Azur", 'Alpes-Maritimes'],
+    ['alpes-maritimes-space', 'Tempête : les Alpes Maritimes en vigilance orange', '', 'Alpes-Maritimes', "Provence-Alpes-Côte d'Azur", 'Alpes-Maritimes'],
+    ['var-vigilance', 'Tempête Éric : le Var placé en vigilance jaune vagues-submersion', '', 'Var', "Provence-Alpes-Côte d'Azur", 'Var'],
+    ['var-suspect-fled-spain', 'Un homme tué par balle dans le Var, le suspect en fuite en Espagne', '', 'Var', "Provence-Alpes-Côte d'Azur", 'Var'],
+    ['var-and-italy-floods', 'Inondations dans le Var et en Italie : des routes coupées', '', 'Var', "Provence-Alpes-Côte d'Azur", 'Var'],
+    ['jura-francais', 'Tempête dans le Jura français : des routes coupées', '', 'Jura', 'Bourgogne-Franche-Comté', 'Jura'],
+    ['bas-rhin-heading', 'Bas-Rhin. Tempête Éric : plus de 150 sorties des pompiers et des vents à plus de 100km/h', '', 'Bas-Rhin', 'Grand Est', 'Bas-Rhin'],
+    ['haut-rhin-a36', "Haut-Rhin. A36 : un piéton tué par un camion à hauteur de l'aire de la Porte d'Alsace, l'autoroute coupée", '', 'Haut-Rhin', 'Grand Est', 'Haut-Rhin'],
+    ['sarthe-outage', 'Tempête Éric. 39 000 foyers privés d’électricité en Sarthe', '', 'Sarthe', 'Pays de la Loire', 'Sarthe'],
+    ['oise-explosion', 'Au moins 20 blessés, dont six grièvement, après l’explosion d’un feu de joie pour le Nouvel An dans l’Oise', '', 'Oise', 'Hauts-de-France', 'Oise'],
+    ['dordogne-evac', 'DIRECT - Tempête Éric en Dordogne : des habitants évacués en pleine nuit', '', 'Dordogne', 'Nouvelle-Aquitaine', 'Dordogne'],
+    ['gironde-evac-not-transfer', 'Tempête Éric : 300 habitants évacués en Gironde', '', 'Gironde', 'Nouvelle-Aquitaine', 'Gironde'],
+    ['gironde-summary-foreign-comparison', 'DIRECT - Inondations en Gironde : 300 évacués', 'Un épisode similaire avait frappé l’Espagne en 2024.', 'Gironde', 'Nouvelle-Aquitaine', 'Gironde'],
+    ['pyrenees-atlantiques-a64', "30 blessés dont quatre graves dans un double carambolage sur l'A64 dans les Pyrénées-Atlantiques", '', 'Pyrénées-Atlantiques', 'Nouvelle-Aquitaine', 'Pyrénées-Atlantiques'],
+    ['maine-et-loire-east', 'Tempête Éric. Annulations et retards de trains : le point dans l’est du Maine-et-Loire', '', 'Maine-et-Loire', 'Pays de la Loire', 'Maine-et-Loire'],
+    ['ain-origin-belgique', 'Un homme originaire de Belgique poignardé dans l’Ain', '', 'Ain', 'Auvergne-Rhône-Alpes', 'Ain'],
+    ['nouvelle-aquitaine-region', 'Tempête Éric : le trafic ferroviaire perturbé en Nouvelle-Aquitaine', '', 'Nouvelle-Aquitaine', 'Nouvelle-Aquitaine', undefined],
+    ['alsace-markstein', "Alsace. Rafales à 177km/h au Markstein, chutes d'arbres et coupures d'électricité : la tempête Éric a soufflé", '', 'Alsace', 'Grand Est', undefined],
+    ['nord-department', 'Incendie dans un entrepôt dans le Nord : 20 habitants évacués', '', 'Nord', 'Hauts-de-France', 'Nord'],
+    ['nord-department-explicit-with-belgium', 'Tempête dans le département du Nord et en Belgique : des routes coupées', '', 'Nord', 'Hauts-de-France', 'Nord'],
+    ['aube-department', 'Tempête Éric : 2 000 foyers sans électricité dans l’Aube', '', 'Aube', 'Grand Est', 'Aube'],
+    ['manche-station-passengers', 'Incendie dans une gare dans la Manche : 20 passagers évacués', '', 'Manche', 'Normandie', 'Manche'],
+    ['la-reunion-vigilance', 'La Réunion en vigilance orange', '', 'La Réunion', 'La Réunion', 'La Réunion'],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'region', id);
+    assert.equal(loc.countryCode, 'FR', id);
+    assert.equal(loc.label, expectedLabel, id);
+    assert.equal(loc.eligibleForPreciseMapQuery, false, id);
+    assert.equal(loc.adminCodes.admin1, expectedAdmin1, id);
+    assert.equal(loc.adminCodes.admin2, expectedAdmin2, id);
+    assert.ok(loc.coordinates && loc.uncertaintyRadiusKm >= 20, id);
+  }
+
+  // Multi-department alerts resolve to multi_area with FR countryCode.
+  for (const [id, title, expectedAreas] of [
+    ['landes-gironde-vigilance', 'Tempête Éric : les Landes et la Gironde en vigilance rouge, 65 départements en orange', ['Gironde', 'Landes']],
+    ['gironde-landes-fin', 'DIRECT. Tempête Éric : fin de la vigilance rouge en Gironde et dans les Landes, 13 départements toujours en vigilance orange', ['Gironde', 'Landes']],
+    ['savoie-haute-savoie', 'La Savoie et la Haute-Savoie placées en vigilance orange neige-verglas, vent et avalanches', ['Haute-Savoie', 'Savoie']],
+    ['loire-haute-loire', 'Météo. La tempête Éric balaie la Loire et la Haute-Loire : des rafales à 117 km/h', ['Haute-Loire', 'Loire']],
+    ['alpes-maritimes-endash-var', 'Tempête : inondations dans les Alpes–Maritimes et dans le Var', ['Alpes-Maritimes', 'Var']],
+    ['alsace-et-moselle', 'Tempête : des milliers de foyers privés d’électricité en Alsace et en Moselle', ['Alsace', 'Moselle']],
+  ]) {
+    const loc = await locate(id, title);
+    assert.equal(loc.precision, 'multi_area', id);
+    assert.deepEqual(loc.countryCodes, ['FR'], id);
+    assert.equal(loc.eligibleForPreciseMapQuery, false, id);
+    assert.deepEqual(loc.areas.map(a => a.name).sort(), expectedAreas, id);
+  }
+
+  // Broad >3-area headlines and explicit France scope stay unspecified FR without summary narrowing
+  // or secondary foreign mentions hijacking the country code.
+  for (const [id, title, summary] of [
+    ['four-dept-vigilance', 'Tempête : la Gironde, les Landes, la Dordogne et le Lot en vigilance orange', ''],
+    ['four-dept-space-vigilance', 'Tempête : le Var, les Alpes Maritimes, la Gironde et le Lot en vigilance orange', ''],
+    ['four-dept-no-summary-narrowing', 'Tempête : inondations en Gironde, dans les Landes, en Dordogne et dans le Lot', 'De nombreux habitants sont évacués en Gironde.'],
+    ['france-summary-comparison', 'Incendie en France : 20 habitants évacués', 'Un incendie similaire avait fait dix morts en Espagne en 2024.'],
+    ['toute-la-france-summary-belgium', 'Tempête sur toute la France : des routes coupées', 'Des routes sont aussi coupées en Belgique.'],
+    ['france-shipment-turkey', 'Incendie dans un entrepôt en France : des véhicules destinés à la Turquie détruits', ''],
+    ['france-born-1980-belgium', 'Un homme né en 1980 en Belgique poignardé en France', ''],
+    ['france-born-leading-belgium', 'Né en Belgique, un homme poignardé en France', ''],
+    ['france-after-belgium-catastrophe', 'Après la catastrophe en Belgique, un bar évacué en France', ''],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'unknown', id);
+    assert.equal(loc.countryCode, 'FR', id);
+  }
+
+  // Cross-border medical transfer ("Hospitalisé en Belgique") must not veto a French commune ("Longwy").
+  const longwy = await locate(
+    'longwy-hospitalised-belgium',
+    'Un sapeur-pompier de 29 ans meurt dans l’incendie d’un immeuble à Longwy, son binôme gravement blessé',
+    'Le sergent est mort dans un violent incendie à Longwy, en Meurthe-et-Moselle. Hospitalisé en Belgique, son collègue est hors de danger.',
+  );
+  assert.equal(longwy.precision, 'locality');
+  assert.equal(longwy.countryCode, 'FR');
+  assert.equal(longwy.label, 'Longwy');
+  assert.equal(longwy.adminCodes.inseeCode, '54323');
+
+  // Nationwide multi-region roundups stay unspecified FR rather than collapsing to one summary example.
+  const nationalRoundup = await locate(
+    'national-regions-roundup',
+    'Tempête Éric : 350 000 foyers restent toujours privés d’électricité ce samedi matin, voici les régions les plus touchées',
+    'La France comptait encore 350 000 foyers privés d’électricité, surtout en Bourgogne-Franche-Comté.',
+  );
+  assert.equal(nationalRoundup.precision, 'unknown');
+  assert.equal(nationalRoundup.countryCode, 'FR');
+
+  // Lowercase common words, non-department idioms, water bodies, and secondary foreign arrest/shipment
+  // mentions must neither resolve to French departments nor quarantine an unlocated French incident abroad.
+  for (const [id, title] of [
+    ['tunnel-manche', 'Trafic ferroviaire interrompu dans le tunnel sous la Manche après un incident technique'],
+    ['bateau-manche', 'Un bateau prend feu dans la Manche : 20 passagers évacués'],
+    ['voiture-loire', 'Incendie : une voiture en feu plonge dans la Loire'],
+    ['a-l-aube', 'Incendie dans un entrepôt à l’aube : 20 habitants évacués'],
+    ['suspect-arrested-belgium', 'Incendie dans un immeuble : le suspect a été interpellé en Belgique'],
+  ]) {
+    const loc = await locate(id, title);
+    assert.equal(loc.precision, 'unknown', id);
+    assert.equal(loc.countryCode, undefined, id);
+  }
+
+  // Foreign world-news reports from FR regional feeds get tagged with their foreign ISO2 code (quarantined from FR).
+  for (const [id, title, summary, expectedCountry] of [
+    ['turquie-bus', 'Un autocar de touristes chute dans un ravin en Turquie, 23 morts et 25 blessés', '', 'TR'],
+    ['inde-cachemire', 'Inde. « Une immense tragédie » : une avalanche meurtrière ravage le Cachemire, des dizaines de morts', '', 'IN'],
+    ['cachemire-indien', 'Avalanches dans le Cachemire indien : au moins 43 morts et 26 disparus', '', 'IN'],
+    ['californie-storm', 'La Californie passe le jour de l’An sous une puissante tempête, alimentée par El Niño', '', 'US'],
+    ['allemagne-storm', 'Allemagne. Tempête Éric : une blessée grave à Freiburg, un train évacué dans le Bade-Wurtemberg', '', 'DE'],
+    ['allemagne-regions-roundup', 'Tempête Éric en Allemagne : voici les régions les plus touchées', '', 'DE'],
+    ['bade-wurtemberg-space', 'Tempête : routes coupées dans le Bade Wurtemberg', '', 'DE'],
+    ['belgique-heading-nord', 'Belgique. Tempête : des routes coupées dans le Nord', '', 'BE'],
+    ['belgique-locative-nord', 'En Belgique, tempête dans le Nord : des routes coupées', '', 'BE'],
+    ['belgique-summary-2026', 'Inondations meurtrières : des routes coupées', 'En Belgique, les inondations ont fait leurs premières victimes en 2026.', 'BE'],
+    ['swiss-jura', 'Jura. Tempête : 500 foyers privés d’électricité ce matin', 'Les coupures touchent le canton du Jura en Suisse.', 'CH'],
+    ['jura-suisse', 'Tempête dans le Jura suisse : des routes coupées', '', 'CH'],
+    ['ardennes-belges', 'Tempête dans les Ardennes belges : des routes coupées', '', 'BE'],
+    ['crans-montana-ch', 'Incendie de Crans-Montana : un immeuble évacué, trois blessés', '', 'CH'],
+    ['cuba-onu', 'Opposant arrêté, réunion d’urgence à l’ONU : la situation à Cuba menacée de nouvelles frappes américaines', 'Au lendemain du bombardement du port de La Havane, réunion à 16 heures, heure de Paris.', 'CU'],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'unknown', id);
+    assert.equal(loc.countryCode, expectedCountry, id);
+  }
+
+  // Distinct incidents that only share a French department (region or regional multi_area) must stay
+  // separate, while two distinct outlets describing the same distinctive department event still corroborate.
+  const { store: varSeparate } = await produceIncidents(reader([
+    {
+      ...report,
+      reportId: 'fr-var-shooting',
+      sourceId: 'Var-Matin',
+      canonicalUrl: 'https://www.varmatin.com/var-shooting',
+      title: 'Un homme tué par balle dans le Var',
+      sourcePublishedAt: now - 30 * 60_000,
+      ingestedAt: now - 30 * 60_000,
+    },
+    {
+      ...report,
+      reportId: 'fr-var-stabbing',
+      sourceId: 'ICI Provence',
+      canonicalUrl: 'https://www.francebleu.fr/var-stabbing',
+      title: 'Une femme poignardée dans le Var',
+      sourcePublishedAt: now - 20 * 60_000,
+      ingestedAt: now - 20 * 60_000,
+    },
+  ], null, [], { sources: ['Var-Matin', 'ICI Provence'] }), now);
+  assert.equal(varSeparate.incidents.length, 2, 'distinct attacks in the Var must stay separate');
+
+  const { store: girondeSeparate } = await produceIncidents(reader([
+    {
+      ...report,
+      reportId: 'fr-gironde-warehouse-fire',
+      sourceId: 'Sud Ouest',
+      canonicalUrl: 'https://www.sudouest.fr/gironde-warehouse',
+      title: 'Incendie dans un entrepôt en Gironde : 20 personnes évacuées',
+      sourcePublishedAt: now - 30 * 60_000,
+      ingestedAt: now - 30 * 60_000,
+    },
+    {
+      ...report,
+      reportId: 'fr-gironde-school-fire',
+      sourceId: 'ICI Gironde',
+      canonicalUrl: 'https://www.francebleu.fr/gironde-school',
+      title: 'Incendie dans une école en Gironde : 40 élèves évacués',
+      sourcePublishedAt: now - 20 * 60_000,
+      ingestedAt: now - 20 * 60_000,
+    },
+  ], null, [], { sources: ['Sud Ouest', 'ICI Gironde'] }), now);
+  assert.equal(girondeSeparate.incidents.length, 2, 'distinct fires in Gironde must stay separate');
+
+  const { store: multiAreaSeparate } = await produceIncidents(reader([
+    {
+      ...report,
+      reportId: 'fr-gl-a63',
+      sourceId: 'Sud Ouest',
+      canonicalUrl: 'https://www.sudouest.fr/a63-crash',
+      title: 'Carambolage sur l’A63 en Gironde et dans les Landes : l’autoroute coupée',
+      sourcePublishedAt: now - 30 * 60_000,
+      ingestedAt: now - 30 * 60_000,
+    },
+    {
+      ...report,
+      reportId: 'fr-gl-a65',
+      sourceId: 'ICI Gironde',
+      canonicalUrl: 'https://www.francebleu.fr/a65-crash',
+      title: 'Carambolage sur l’A65 en Gironde et dans les Landes : l’autoroute coupée',
+      sourcePublishedAt: now - 29 * 60_000,
+      ingestedAt: now - 29 * 60_000,
+    },
+  ], null, [], { sources: ['Sud Ouest', 'ICI Gironde'] }), now);
+  assert.equal(multiAreaSeparate.incidents.length, 2, 'distinct highway crashes across same multi_area departments stay separate');
+
+  const { store: a64Corroborated } = await produceIncidents(reader([
+    {
+      ...report,
+      reportId: 'fr-pa-a64-1',
+      sourceId: 'Sud Ouest',
+      canonicalUrl: 'https://www.sudouest.fr/pa-a64',
+      title: "Double carambolage sur l'A64 dans les Pyrénées-Atlantiques : l'autoroute coupée",
+      sourcePublishedAt: now - 30 * 60_000,
+      ingestedAt: now - 30 * 60_000,
+    },
+    {
+      ...report,
+      reportId: 'fr-pa-a64-2',
+      sourceId: 'ICI Béarn Bigorre',
+      canonicalUrl: 'https://www.francebleu.fr/pa-a64',
+      title: "Carambolage sur l'A64 dans les Pyrénées-Atlantiques : quatre blessés graves, l'autoroute coupée",
+      sourcePublishedAt: now - 20 * 60_000,
+      ingestedAt: now - 20 * 60_000,
+    },
+  ], null, [], { sources: ['Sud Ouest', 'ICI Béarn Bigorre'] }), now);
+  assert.equal(a64Corroborated.incidents.length, 1, 'same A64 crash in Pyrénées-Atlantiques corroborates');
+  assert.deepEqual(a64Corroborated.incidents[0].sources.map(s => s.source).sort(), ['ICI Béarn Bigorre', 'Sud Ouest']);
+  assert.equal(a64Corroborated.incidents[0].corroboration.independentFamilyCount, 2);
 });

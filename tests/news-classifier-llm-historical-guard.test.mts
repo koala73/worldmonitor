@@ -78,9 +78,9 @@ describe('LLM-cache guard — semantics documentation (behavioral spec)', () => 
   //   else: final = capLlmUpgrade(keywordLevel, hit.level)
   //
   // Prior model (post-cap, only critical/high) had a hole: when
-  // keyword='info' + hit='critical', capLlmUpgrade returns 'medium'
-  // (info+2=medium), which doesn't match the critical/high check, so the
-  // guard never fired and retrospective content shipped at MEDIUM.
+  // keyword='info' + hit='critical', the post-cap guard could miss it if
+  // the cap had lowered the hit, so the guard never fired and
+  // retrospective content shipped at MEDIUM.
   //
   // Integration coverage for the actual side-effecting code path lives
   // in the ingest-pipeline e2e suite (not present in this test file's
@@ -106,11 +106,11 @@ describe('LLM-cache guard — semantics documentation (behavioral spec)', () => 
     assert.equal(finalLevel, 'info');
   });
 
-  it('SAFETY: keyword=info + LLM=critical + marker → info (NOT medium per cap) — round 3 P1 fix', () => {
+  it('SAFETY: keyword=info + LLM=critical + marker → info — round 3 P1 fix', () => {
     // The reviewer's exact failure mode on PR #3429 round 3.
     //
     // Pre-fix flow (BROKEN): keyword=info + hit=critical → capLlmUpgrade
-    // returns medium (info+2=medium); then the post-cap guard checks
+    // returned medium (info+2=medium); then the post-cap guard checks
     // `=== 'critical' || === 'high'` and SKIPS — final = medium, ships
     // in 'all'-sensitivity briefs.
     //

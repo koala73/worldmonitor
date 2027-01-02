@@ -271,7 +271,6 @@ export const LEGACY_RAW_LOCAL_STORAGE = [
   'src/app/panel-layout.ts :: localStorage.<member> x9',
   'src/app/pro-activation-controller.ts :: <global>.localStorage x7',
   'src/bootstrap/sw-update.ts :: localStorage.<member> x1',
-  'src/components/AviationCommandBar.ts :: localStorage.<member> x1',
   'src/components/ConsumerPricesPanel.ts :: localStorage.<member> x2',
   'src/components/GlobeMap.ts :: localStorage.<member> x2',
   'src/components/InsightsPanel.ts :: localStorage.<member> x1',

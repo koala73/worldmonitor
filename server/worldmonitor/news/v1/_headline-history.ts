@@ -1,7 +1,8 @@
 /**
  * Headline history: every headline an edition's digest served, kept for up
  * to a week (by language, see Retention) so Cmd+K can find one after it has
- * left the dashboard.
+ * left the dashboard, plus the last day of headlines it had no slot for (see
+ * Unserved).
  *
  * The dashboard holds only the current digest (20 items per category), and
  * the alert relay titles a news alert with the served digest item's title,
@@ -67,12 +68,34 @@
  * the memo cannot answer is charged to the caller (INDEX_READS_PER_CALLER),
  * and why the window stops at seven days.
  *
+ * Unserved: a category shows 20 items, so a build fetches about ten headlines
+ * for each one it serves. On 2027-01-02 two outlets reported a debris injury in
+ * Abu Dhabi, both lost that cut, and a search for the city could not find it.
+ * Rows past a feed's first ITEMS_PER_FEED lose out the same way, and the parser
+ * keeps the fresh ones of its first 100 for this (searchOverflowItems).
+ * Those rows are kept too, apart from the served ones because there are far
+ * more of them: one hash per (edition, language, 6-hour slot), searched for
+ * UNSERVED_HOURS on every route.
+ *   news:headline-unserved:v1:<edition>:<lang>:<slot start, ISO hour>
+ * A build writes only headlines published in the last UNSERVED_MAX_AGE_MS, so a
+ * row leaves UNSERVED_HOURS after its last build, about 30 hours after
+ * publication. Measured that day, full/en: 3,048 rows inside six hours (about
+ * 1.4 MB a build, one build every 2.7 minutes) and 9,951 inside 24 hours, about
+ * 3 MB for a search to read. Six-hour slots keep that read to 30 hours of rows
+ * where day buckets would read up to 48.
+ * The feed caches hold the same rows, but not for long and not cheaply: reading
+ * them at search time took 1,898 keys and 7.4 MB compressed, and 31% of the
+ * headlines served in the last 24 hours were already gone from every one.
+ *
  * Revocations: an article an operator revoked (_shared/digest-revocations.ts)
  * is left out of every answer. Only the headlines are memoized. The revoked
  * set is read on every request, and a request whose check fails answers
  * `unavailable`, which the handler marks uncacheable.
  */
 import { headlineTitleKey } from '../../../../src/shared/headline-title-key';
+import { joinsStory } from '../../../../src/shared/same-story';
+import { withoutOwnSourceSuffix } from '../../../../src/utils/headline-title';
+import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { hashString } from '../../../_shared/hash';
 import { checkScopedRateLimit } from '../../../_shared/rate-limit';
@@ -90,6 +113,18 @@ import { headlineHistoryRetentionDays, headlineHistoryWindowHours } from '../../
 export * from '../../../../src/shared/headline-history-window';
 /** A digest serves at most 20 items in each of about 20 categories. */
 const MAX_ITEMS_PER_WRITE = 1000;
+/** How long an unserved headline can be found, on every route. */
+const UNSERVED_HOURS = 24;
+const UNSERVED_SLOT_MS = 6 * HOUR_MS;
+/** A build records unserved headlines no older than this; the alert pool keeps its rows as long. */
+export const UNSERVED_MAX_AGE_MS = 6 * HOUR_MS;
+/** Newest first, so the rows left out are ones earlier builds already wrote. */
+export const MAX_UNSERVED_PER_WRITE = 4000;
+/** Matches a search compares for same-story copies after ranking; the rest stay unlisted past 20 rows anyway. */
+const MAX_STORY_SCAN = 400;
+const MAX_OTHER_SOURCES = 10;
+/** Search rank of a title that is the query; a title holding it as a phrase is 1, one holding its words 0. */
+const WHOLE_TITLE = 2;
 /**
  * Wordings of one URL a build writes, and wordings of one URL a search reads.
  * The most one URL was served under in 48 hours of full/en and finance/en was
@@ -119,16 +154,16 @@ const MAX_INDEXES = 6;
  * with no copy, 12 is three four-request queries in ten minutes, and after
  * that the loaded headlines are still searched; only the history rows wait.
  *
- * What it caps. One caller reads at most 72 indexes an hour. A 24-hour read
- * of a large cell is about 0.6 to 1 MB, so about 70 MB an hour, where the
- * route limit alone (60 requests a minute) allowed about 3.6 GB. The Pro
- * route reads at most about 4 MB (English, 7 days; a 3-day language about
- * 3 MB, a 1-day language the same as the 24-hour route), so at most about
- * 290 MB an hour, and that route needs a Pro account.
- * Cell sizes, estimated on production 2026-11-17 from the digest accumulators
- * at 300 bytes a value: 37 cells read 0.5 MB or more for 24 hours, and 34 of
- * them are not English (full/pt, tech/zh and full/zh are as large as full/en),
- * so the language is no discount.
+ * What it caps. One caller reads at most 72 indexes an hour. With unserved
+ * headlines included (~3 MB for full/en), a 24-hour read of a large cell is
+ * about 4 MB (about 290 MB an hour, where the route limit alone at 60 req/min
+ * would allow over 14 GB). The Pro route reads at most about 7 MB (English,
+ * 7 days served + 24 hours unserved; a 3-day language about 6 MB), so at most
+ * about 500 MB an hour, and that route needs a Pro account.
+ * Served cell sizes, estimated on production 2026-11-17 from the digest
+ * accumulators at 300 bytes a value: 37 cells read 0.5 MB or more for 24 hours,
+ * and 34 of them are not English (full/pt, tech/zh and full/zh are as large as
+ * full/en), so the language is no discount.
  */
 const INDEX_READ_SCOPE = 'headline-history-index-read:caller';
 const INDEX_READS_PER_CALLER = 12;
@@ -159,12 +194,32 @@ export interface HeadlineHistoryEntry {
   lastServedAt: number;
 }
 
+export interface HeadlineOutlet {
+  source: string;
+  title: string;
+  link: string;
+  publishedAt: number;
+}
+
+/** One row of a search answer: a story, under the headline that ranked first. */
+export interface HeadlineSearchRow extends HeadlineHistoryEntry {
+  /** Other publishers whose copy of the story also matched, in rank order. One newsroom's desks are one publisher. */
+  otherSources: string[];
+  /** Metadata for each outlet in otherSources so clients can revalidate membership when merging with loaded rows. */
+  otherHeadlines: HeadlineOutlet[];
+}
+
 function utcDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
 export function headlineHistoryBucketKey(variant: string, lang: string, atMs: number): string {
   return `news:headline-history:v1:${variant}:${lang}:${utcDay(atMs)}`;
+}
+
+function unservedSlotKey(variant: string, lang: string, atMs: number): string {
+  const slotStart = Math.floor(atMs / UNSERVED_SLOT_MS) * UNSERVED_SLOT_MS;
+  return `news:headline-unserved:v1:${variant}:${lang}:${new Date(slotStart).toISOString().slice(0, 13)}`;
 }
 
 /**
@@ -201,10 +256,22 @@ export function buildHeadlineHistoryWrite(
   lang: string,
   nowMs: number,
 ): RedisCommand[] {
+  const fields = headlineFields(items, nowMs, MAX_ITEMS_PER_WRITE);
+  if (fields.size === 0) return [];
+  const key = headlineHistoryBucketKey(variant, lang, nowMs);
+  const dayStartMs = Math.floor(nowMs / DAY_MS) * DAY_MS;
+  return [
+    ['HSET', key, ...[...fields].flat()],
+    ['EXPIREAT', key, Math.floor((dayStartMs + (headlineHistoryRetentionDays(lang) + 1) * DAY_MS) / 1000)],
+  ];
+}
+
+/** The indexable items as hash fields, in order, up to `limit`. */
+function headlineFields(items: readonly ServedHeadline[], nowMs: number, limit: number): Map<string, string> {
   const fields = new Map<string, string>();
   const titlesPerLink = new Map<string, number>();
   for (const item of items) {
-    if (fields.size >= MAX_ITEMS_PER_WRITE) break;
+    if (fields.size >= limit) break;
     const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim() : '';
     const link = typeof item.link === 'string' ? item.link : '';
     const source = typeof item.source === 'string' ? item.source.replace(/\s+/g, ' ').trim() : '';
@@ -226,13 +293,36 @@ export function buildHeadlineHistoryWrite(
       a: nowMs,
     }));
   }
-  if (fields.size === 0) return [];
-  const key = headlineHistoryBucketKey(variant, lang, nowMs);
-  const dayStartMs = Math.floor(nowMs / DAY_MS) * DAY_MS;
-  return [
+  return fields;
+}
+
+/**
+ * Record the headlines one digest build fetched and did not serve. Returns
+ * whether Redis confirmed the write. A slot expires when its last possible row
+ * leaves the search window.
+ */
+export async function writeUnservedHeadlines(
+  items: readonly ServedHeadline[],
+  variant: string,
+  lang: string,
+  nowMs: number,
+): Promise<boolean> {
+  const fresh = items
+    .filter((item) => item.publishedAt >= nowMs - UNSERVED_MAX_AGE_MS)
+    .sort((a, b) => b.publishedAt - a.publishedAt);
+  const fields = headlineFields(fresh, nowMs, MAX_UNSERVED_PER_WRITE);
+  if (fields.size === 0) return true;
+  if (fresh.length > MAX_UNSERVED_PER_WRITE) {
+    console.warn(`[digest] unserved headlines left out ${fresh.length - MAX_UNSERVED_PER_WRITE} oldest of ${fresh.length} for ${variant}:${lang}`);
+  }
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !isRedisConfigured()) return true;
+  const key = unservedSlotKey(variant, lang, nowMs);
+  const slotEnd = (Math.floor(nowMs / UNSERVED_SLOT_MS) + 1) * UNSERVED_SLOT_MS;
+  const results = await runRedisPipeline([
     ['HSET', key, ...[...fields].flat()],
-    ['EXPIREAT', key, Math.floor((dayStartMs + (headlineHistoryRetentionDays(lang) + 1) * DAY_MS) / 1000)],
-  ];
+    ['EXPIREAT', key, Math.floor((slotEnd + UNSERVED_HOURS * HOUR_MS) / 1000)],
+  ], false);
+  return results.length === 2 && results.every((result) => !result?.error);
 }
 
 /**
@@ -258,6 +348,10 @@ export async function writeHeadlineHistory(
 interface PoolEntry extends HeadlineHistoryEntry {
   /** headlineTitleKey(title): what the query is matched against. */
   key: string;
+  /** When it leaves the window. Unserved rows leave first (UNSERVED_HOURS). */
+  until: number;
+  /** Whether this wording was served by a digest (gets its own per-URL wording allowance). */
+  served: boolean;
 }
 
 /**
@@ -270,7 +364,7 @@ interface HeadlineIndex {
   entries: PoolEntry[];
 }
 
-function parseEntry(raw: unknown): PoolEntry | null {
+function parseEntry(raw: unknown, windowMs: number, served: boolean): PoolEntry | null {
   if (typeof raw !== 'string') return null;
   let value: unknown;
   try {
@@ -292,6 +386,8 @@ function parseEntry(raw: unknown): PoolEntry | null {
     publishedAt: typeof p === 'number' && Number.isFinite(p) ? p : 0,
     lastServedAt: a,
     key,
+    until: a + windowMs,
+    served,
   };
 }
 
@@ -299,38 +395,76 @@ const UNREADABLE: HeadlineIndex = { readable: false, entries: [] };
 
 async function readIndex(variant: string, lang: string, windowHours: number, nowMs: number): Promise<HeadlineIndex> {
   const cutoff = nowMs - windowHours * HOUR_MS;
-  const keys: string[] = [];
+  const servedKeyList: string[] = [];
   for (let day = Math.floor(cutoff / DAY_MS); day <= Math.floor(nowMs / DAY_MS); day += 1) {
-    keys.push(headlineHistoryBucketKey(variant, lang, day * DAY_MS));
+    servedKeyList.push(headlineHistoryBucketKey(variant, lang, day * DAY_MS));
   }
-  const results = await runRedisPipeline(keys.map((key) => ['HVALS', key]), false);
-  // A short or errored read is not an empty index.
-  if (results.length !== keys.length) return UNREADABLE;
-  if (results.some((result) => result?.error || !Array.isArray(result?.result))) return UNREADABLE;
+  const unservedMs = Math.min(windowHours, UNSERVED_HOURS) * HOUR_MS;
+  const unservedKeyList: string[] = [];
+  // Non-English editions also fetch and serve English feeds (isServerFeedReachableForLanguage),
+  // while unserved writes stay language-scoped to avoid 62x write amplification.
+  // Reading the edition's English unserved slots alongside the locale's own keeps
+  // non-English Cmd+K users from missing ~95% of unserved headlines at zero write cost.
+  const unservedLangs = lang === 'en' ? ['en'] : [lang, 'en'];
+  for (const unservedLang of unservedLangs) {
+    for (let slot = Math.floor((nowMs - unservedMs) / UNSERVED_SLOT_MS); slot <= Math.floor(nowMs / UNSERVED_SLOT_MS); slot += 1) {
+      unservedKeyList.push(unservedSlotKey(variant, unservedLang, slot * UNSERVED_SLOT_MS));
+    }
+  }
+  // Keep served and unserved reads in separate pipelines: a slow or failed
+  // unserved-slot read degrades to served history instead of failing search closed.
+  const [servedResults, unservedResults] = await Promise.all([
+    runRedisPipeline(servedKeyList.map((key) => ['HVALS', key]), false),
+    runRedisPipeline(unservedKeyList.map((key) => ['HVALS', key]), false),
+  ]);
+  // A short or errored served read is not an empty index.
+  if (servedResults.length !== servedKeyList.length) return UNREADABLE;
+  if (servedResults.some((result) => result?.error || !Array.isArray(result?.result))) return UNREADABLE;
+
+  const unservedFailed = unservedResults.length !== unservedKeyList.length
+    || unservedResults.some((result) => result?.error || !Array.isArray(result?.result));
+  if (unservedFailed) {
+    console.warn(`[headline-history] unserved slot read degraded for ${variant}:${lang}`);
+  }
 
   // A headline served on several days is in several buckets: keep the copy
   // served last. A copy is one wording of one URL, so an article that was
   // retitled keeps a row for each wording it was served under.
   const byWording = new Map<string, PoolEntry>();
-  for (const result of results) {
-    for (const raw of result.result as unknown[]) {
-      const entry = parseEntry(raw);
-      if (!entry || entry.lastServedAt < cutoff) continue;
-      const id = `${entry.link}\n${entry.key}`;
-      const seen = byWording.get(id);
-      if (!seen || entry.lastServedAt > seen.lastServedAt) byWording.set(id, entry);
+  const ingest = (results: typeof servedResults, windowMs: number, served: boolean) => {
+    for (const result of results) {
+      if (result?.error || !Array.isArray(result?.result)) continue;
+      for (const raw of result.result as unknown[]) {
+        const entry = parseEntry(raw, windowMs, served);
+        if (!entry || entry.until < nowMs) continue;
+        const id = `${entry.link}\n${entry.key}`;
+        const seen = byWording.get(id);
+        if (seen) {
+          seen.until = Math.max(seen.until, entry.until);
+          // Served, then fetched without a slot: keep the served timestamp so a
+          // later unserved fetch of an older wording cannot displace more recently
+          // served wordings from the 12-per-URL served limit.
+          if (seen.served && !entry.served) continue;
+          entry.until = seen.until;
+        }
+        if (!seen || (entry.served && !seen.served) || entry.lastServedAt > seen.lastServedAt) byWording.set(id, entry);
+      }
     }
-  }
+  };
+  ingest(servedResults, windowHours * HOUR_MS, true);
+  ingest(unservedResults, unservedMs, false);
   // Last served first, so a search that walks the entries in order meets the
-  // copy to list for a title before its older copies, and so the wordings
-  // kept for a URL are the ones served last.
-  const titlesPerLink = new Map<string, number>();
+  // copy to list for a title before its older copies. Bound served and unserved
+  // wordings per URL separately so unserved retitles never displace served history.
+  const servedTitlesPerLink = new Map<string, number>();
+  const unservedTitlesPerLink = new Map<string, number>();
   const entries = [...byWording.values()]
     .sort((a, b) => b.lastServedAt - a.lastServedAt || b.publishedAt - a.publishedAt)
     .filter((entry) => {
-      const titles = titlesPerLink.get(entry.link) ?? 0;
+      const counts = entry.served ? servedTitlesPerLink : unservedTitlesPerLink;
+      const titles = counts.get(entry.link) ?? 0;
       if (titles >= MAX_TITLES_PER_LINK) return false;
-      titlesPerLink.set(entry.link, titles + 1);
+      counts.set(entry.link, titles + 1);
       return true;
     });
   return { readable: true, entries };
@@ -422,7 +556,7 @@ export function headlineQueryWords(query: string): string[] | null {
 }
 
 export interface HeadlineHistorySearch {
-  headlines: HeadlineHistoryEntry[];
+  headlines: HeadlineSearchRow[];
   searchedHeadlines: number;
   windowHours: number;
   /** complete | unavailable. Unavailable searched nothing. */
@@ -431,9 +565,11 @@ export interface HeadlineHistorySearch {
 }
 
 /**
- * Headlines the (edition, language) digest served in the window whose title
- * holds every query word. A title holding the words as one phrase ranks
- * first; within a rank, newest publication first.
+ * Headlines the (edition, language) digest served in the window, or fetched in
+ * the last day, whose title holds every query word. A title that is the query
+ * ranks first, then one holding the words as a phrase; within a rank, newest
+ * publication first. Copies of one story are one row, under the copy that
+ * ranked first.
  *
  * The window is the route's, cut to the language's retention, and the answer
  * names the window it used: the 7-day route searches 72 hours of French. The
@@ -463,46 +599,79 @@ export async function searchHeadlineHistory(
   const phrase = words.join(' ');
   // A repeated word asks nothing new, so each distinct word is tested once.
   const distinctWords = [...new Set(words)];
-  const matches: Array<{ entry: PoolEntry; phrase: boolean }> = [];
+  const matches: Array<{ entry: PoolEntry; rank: number; copies: PoolEntry[] }> = [];
   // One row per title, so a wire story syndicated under two URLs is listed
-  // once. Decided after the revoked URLs are out, so revoking one copy leaves
-  // the other listed.
-  const titles = new Set<string>();
+  // once; the other copies only add their outlets to it. Decided after the
+  // revoked URLs are out, so revoking one copy leaves the other listed.
+  const titles = new Map<string, PoolEntry[]>();
   let newestServedAt = 0;
   // The memoized index is up to a minute old and the window keeps moving, so
-  // the cutoff is applied here too. Entries are last served first: the first
-  // one outside the window ends the walk.
-  const cutoff = nowMs - windowHours * HOUR_MS;
+  // each row's own end is checked here too.
   for (const entry of index.entries) {
-    if (entry.lastServedAt < cutoff) break;
-    if (revoked.urls.has(entry.link) || titles.has(entry.key)) continue;
-    titles.add(entry.key);
+    if (entry.until < nowMs) continue;
+    if (revoked.urls.has(entry.link)) continue;
+    const known = titles.get(entry.key);
+    if (known) {
+      known.push(entry);
+      continue;
+    }
+    const copies: PoolEntry[] = [];
+    titles.set(entry.key, copies);
     if (entry.lastServedAt > newestServedAt) newestServedAt = entry.lastServedAt;
     if (!distinctWords.every((word) => entry.key.includes(word))) continue;
-    matches.push({ entry, phrase: entry.key.includes(phrase) });
+    // The title typed or pasted whole, with or without the outlet a feed appends to it.
+    const whole = entry.key === phrase || headlineTitleKey(withoutOwnSourceSuffix(entry.title, entry.source)) === phrase;
+    matches.push({ entry, rank: whole ? WHOLE_TITLE : Number(entry.key.includes(phrase)), copies });
   }
   matches.sort((a, b) =>
-    Number(b.phrase) - Number(a.phrase)
+    b.rank - a.rank
     || (b.entry.publishedAt || b.entry.lastServedAt) - (a.entry.publishedAt || a.entry.lastServedAt)
     || b.entry.lastServedAt - a.entry.lastServedAt);
-  // One row per article. Where several wordings of a URL match, the first in
+  // One row per article, then one per story. Where several wordings of a URL match, the first in
   // rank order is listed: the wording that holds the query as a phrase (the
   // title an alert quoted), otherwise the wording served last.
   const links = new Set<string>();
-  const listed: PoolEntry[] = [];
-  for (const { entry } of matches) {
+  const listed: Array<{ members: [PoolEntry, ...PoolEntry[]]; otherSources: string[]; otherHeadlines: HeadlineOutlet[]; families: Set<string> }> = [];
+  for (const { entry, copies } of matches.slice(0, MAX_STORY_SCAN)) {
     if (links.has(entry.link)) continue;
     links.add(entry.link);
-    listed.push(entry);
-    if (listed.length >= HEADLINE_SEARCH_MAX_RESULTS) break;
+    // The title asked for ranks first, so no other wording can absorb it.
+    // A second article of a publisher already in a row is a row of its own.
+    const family = publisherFamilyFor(entry.source);
+    let story = listed.find((row) => !row.families.has(family) && joinsStory(row.members, entry));
+    const outlets = [...copies];
+    if (story) {
+      outlets.unshift(entry);
+    } else {
+      if (listed.length >= HEADLINE_SEARCH_MAX_RESULTS) continue;
+      story = { members: [entry], otherSources: [], otherHeadlines: [], families: new Set([family]) };
+      listed.push(story);
+    }
+    for (const outlet of outlets) {
+      const outletFamily = publisherFamilyFor(outlet.source);
+      if (story.families.has(outletFamily) || !joinsStory(story.members, outlet)) continue;
+      story.families.add(outletFamily);
+      story.members.push(outlet);
+      if (story.otherSources.length < MAX_OTHER_SOURCES) {
+        story.otherSources.push(outlet.source);
+        story.otherHeadlines.push({
+          source: outlet.source,
+          title: outlet.title,
+          link: outlet.link,
+          publishedAt: outlet.publishedAt,
+        });
+      }
+    }
   }
   return {
-    headlines: listed.map((entry) => ({
+    headlines: listed.map(({ members: [entry], otherSources, otherHeadlines }) => ({
       title: entry.title,
       source: entry.source,
       link: entry.link,
       publishedAt: entry.publishedAt,
       lastServedAt: entry.lastServedAt,
+      otherSources,
+      otherHeadlines,
     })),
     searchedHeadlines: titles.size,
     windowHours,

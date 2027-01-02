@@ -649,6 +649,20 @@
       ]
     },
     {
+      "host": "amg00453-reuters-amg00453c1-xumo-us-2073.playouts.now.amagi.tv",
+      "provider": "amg00453-reuters-amg00453c1-xumo-us-2073.playouts.now.amagi.tv",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
+      "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
       "host": "ammancity.gov.jo",
       "provider": "ammancity.gov.jo",
       "kind": "structured",
@@ -3924,7 +3938,7 @@
       "kind": "structured",
       "observed": true,
       "license": "CC0-1.0 per the project repository (github.com/fawazahmed0/exchange-api); aggregated daily exchange rates, upstream sources not itemised by the project",
-      "attribution": "Credit the fawazahmed0 currency-api; the second source for a currency whose Yahoo quotes are unreliable, and the source of the 31 Dec 2025 and 31 Dec 2026 rates behind the currency moves on the World Wrapped 2026 page.",
+      "attribution": "Credit the fawazahmed0 currency-api; used for the year-on-year change of every currency, the 31 Dec 2025 and 31 Dec 2026 rates behind the World Wrapped 2026 page, and as the second source for a currency whose Yahoo quotes are unreliable.",
       "status": "terms-review",
       "references": [
         {
@@ -5809,6 +5823,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "espanol-liveali.cgtn.com",
+      "provider": "espanol-liveali.cgtn.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
+      "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "src/config/live-video-sources.ts"
         }
       ]
     },
@@ -10813,15 +10841,10 @@
       "host": "nrk-nrk1.akamaized.net",
       "provider": "nrk-nrk1.akamaized.net",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
       "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
-      "status": "excluded",
-      "references": [
-        {
-          "path": "src/config/live-video-sources.ts"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "nsidc.org",
@@ -14107,15 +14130,10 @@
       "host": "streaming-live.rtp.pt",
       "provider": "streaming-live.rtp.pt",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
       "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
-      "status": "excluded",
-      "references": [
-        {
-          "path": "src/config/live-video-sources.ts"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "sudantribune.net",
@@ -16429,6 +16447,20 @@
         },
         {
           "path": "server/worldmonitor/trade/v1/get-bilateral-tariff.ts"
+        }
+      ]
+    },
+    {
+      "host": "wl.tvrain.tv",
+      "provider": "wl.tvrain.tv",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
+      "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "src/config/live-video-sources.ts"
         }
       ]
     },
@@ -20165,9 +20197,6 @@
       "references": [
         {
           "path": "scripts/ais-relay.cjs"
-        },
-        {
-          "path": "src/components/AviationCommandBar.ts"
         },
         {
           "path": "src/components/MapPopup.ts"

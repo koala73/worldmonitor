@@ -1837,7 +1837,9 @@
       "live": "NA ŻYWO",
       "viewSource": "Zobacz źródło",
       "filterGeopolitics": "Geopolityka",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "Aktualizacje X są wstrzymane",
+      "updatesPausedWithTime": "Aktualizacje X są wstrzymane · ostatnia aktualizacja {{time}}"
     },
     "investments": {
       "infoTooltip": "Baza danych bezpośrednich inwestycji zagranicznych Arabii Saudyjskiej i Zjednoczonych Emiratów Arabskich w globalną infrastrukturę krytyczną. Kliknij wiersz, aby przejść do inwestycji na mapie.",
@@ -5269,10 +5271,9 @@
         },
         "related": {
           "0": "panel Inteligencja Linii Lotniczych",
-          "1": "Pasek poleceń lotnictwa",
-          "2": "Sygnały lotnicze w raporcie wywiadowczym",
-          "3": "Awarie statków powietrznych",
-          "4": "Zakłócenia nawigacyjne"
+          "1": "Sygnały lotnicze w raporcie wywiadowczym",
+          "2": "Awarie statków powietrznych",
+          "3": "Zakłócenia nawigacyjne"
         }
       },
       "ucdpEvents": {

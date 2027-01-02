@@ -7,18 +7,32 @@ export const JAPAN_X_ACCOUNT_ID = '864751444586397696';
 // One read per 12-hour UTC slot; the shared X budget holds a read for each.
 export const JAPAN_X_SLOT_MS = 12 * 60 * 60 * 1000;
 const WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+// Posts published just before the last successful read can be indexed after it.
+const CATCH_UP_OVERLAP_MS = 60 * 60 * 1000;
+// X answered, but the request or page was rejected. Reading the same long window
+// again could fail the same way forever, so the next read uses the normal one.
+const REJECTED_PAGE_CODE = /^JMOD_X_(INVALID_|MISSING_MEDIA$|COVERAGE_PARTIAL$|RESPONSE_TOO_LARGE$|HTTP_400$)/;
 const BUDGET_RETRY_MS = 60 * 60 * 1000;
 const MAX_POSTS = xPostBudget.JAPAN_MOD_X_SLOT_POSTS;
 const MAX_BYTES = 1024 * 1024;
 const MODE = 'official_joint_staff_x_review_candidates';
 
-export function parseJapanXPosts(body) {
+// After an outage longer than the normal window, read from the last success so
+// the missed posts still reach the review queue. MAX_POSTS bounds the cost.
+function readWindowStartMs(now, previousSource) {
+  const normal = now - WINDOW_MS;
+  const lastSuccess = Date.parse(previousSource?.lastSuccessAt ?? '');
+  if (!Number.isFinite(lastSuccess) || previousSource?.xDiscovery?.catchUpRejected) return normal;
+  return Math.min(normal, lastSuccess - CATCH_UP_OVERLAP_MS);
+}
+
+export function parseJapanXPosts(body, { allowTruncated = false } = {}) {
   if (body?.errors?.length || !Array.isArray(body?.data)
     || !Number.isInteger(body?.meta?.result_count)
     || body.meta.result_count !== body.data.length || body.data.length > MAX_POSTS) {
     throw new Error('JMOD_X_INVALID_RESPONSE');
   }
-  if (body.meta.next_token) throw new Error('JMOD_X_COVERAGE_PARTIAL');
+  if (body.meta.next_token && !allowTruncated) throw new Error('JMOD_X_COVERAGE_PARTIAL');
   const media = new Map((body.includes?.media ?? []).map(item => [item.media_key, item]));
   const candidates = [];
   for (const post of body.data) {
@@ -62,7 +76,8 @@ export async function fetchJapanXOutcome({
   token,
   now = Date.now(),
   previousSource = null,
-  maxCandidates = 15,
+  // The newest 15 plus one full catch-up page, so recovered posts stay queued.
+  maxCandidates = 15 + MAX_POSTS,
   fetchFn = globalThis.fetch,
   log = console.info,
   budget = xPostBudget.createXPostBudget({
@@ -85,7 +100,8 @@ export async function fetchJapanXOutcome({
       availableDocumentUrls: retained.map(row => row.sourceUrl), xDiscovery: previous };
   }
   const checkedAt = new Date(now).toISOString();
-  const windowStart = new Date(now - WINDOW_MS).toISOString();
+  const windowStartMs = readWindowStartMs(now, previousSource);
+  const windowStart = new Date(windowStartMs).toISOString();
   const runId = randomUUID();
   const slotUtc = new Date(slot * JAPAN_X_SLOT_MS).toISOString();
   const trace = (stage, fields) => {
@@ -139,16 +155,22 @@ export async function fetchJapanXOutcome({
     if (!result.result?.response.ok) throw new Error(`JMOD_X_HTTP_${result.result?.response.status ?? 'ERROR'}`);
     const body = result.result.body;
     if (!body.data && body.meta?.result_count === 0 && !body.errors?.length) body.data = [];
-    const rows = parseJapanXPosts(body);
+    const truncated = Boolean(body.meta?.next_token);
+    const rows = parseJapanXPosts(body, { allowTruncated: windowStartMs < now - WINDOW_MS });
+    // X returns newest first. A full catch-up page is still a complete normal
+    // read when it reaches past the three-day window; otherwise it is partial.
+    const coveredFrom = rows.at(-1)?.publicationTime;
+    if (truncated && !(Date.parse(coveredFrom) <= now - WINDOW_MS)) throw new Error('JMOD_X_COVERAGE_PARTIAL');
     if (!rows.length && previous?.ok === false) throw new Error('JMOD_X_EMPTY_AFTER_FAILURE');
     const candidates = [...new Map([...retained, ...rows].map(row => [row.sourceUrl, row])).values()]
       .sort((a, b) => Date.parse(b.publicationTime ?? b.publicationDay) - Date.parse(a.publicationTime ?? a.publicationDay))
       .slice(0, maxCandidates);
-    trace('outcome', { result: 'success', requestCount });
+    trace('outcome', { result: 'success', requestCount, ...(truncated ? { truncated, windowStart, coveredFrom } : {}) });
     return { ...base, ok: true, requestCount, acquiredAt: checkedAt,
       candidates, availableDocumentUrls: candidates.map(row => row.sourceUrl), errorCodes: [],
       xDiscovery: { checkedAt, ok: true, windowStart, windowEnd: new Date(now - 10000).toISOString(),
-        postCount: body.meta.result_count, errorCodes: [] } };
+        postCount: body.meta.result_count, errorCodes: [],
+        ...(truncated ? { truncated, coveredFrom } : {}) } };
   } catch (error) {
     trace('outcome', { result: 'failed', requestCount });
     const code = /^JMOD_X_[A-Z0-9_]+$/.test(error?.message) ? error.message : 'JMOD_X_REQUEST_FAILED';
@@ -166,7 +188,13 @@ export async function fetchJapanXOutcome({
         retry.consecutiveSourceFailures = Math.min(100, previous.consecutiveSourceFailures + 1);
       }
     }
+    // A failure that sent no request, such as a budget denial, learned nothing
+    // about the page, so it must not forget the rejection.
+    const catchUpRejected = REJECTED_PAGE_CODE.test(code)
+      ? windowStartMs < now - WINDOW_MS || previous?.catchUpRejected === true
+      : requestCount === 0 && previous?.catchUpRejected === true;
     return { ...base, ok: false, requestCount, errorCodes: [code],
-      xDiscovery: { checkedAt, ok: false, errorCodes: [code], ...retry } };
+      xDiscovery: { checkedAt, ok: false, errorCodes: [code], ...retry,
+        ...(catchUpRejected ? { catchUpRejected } : {}) } };
   }
 }

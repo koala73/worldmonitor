@@ -167,13 +167,20 @@ it('keeps a venue closed today when the report says it could open later', () => 
   }
 });
 
-it('distinguishes harbour and building fires from forest fires', () => {
+it('distinguishes harbour and building fires from forest fires and industrial fires', () => {
   for (const title of [
     'Hyères. Plusieurs bateaux détruits par les flammes dans le port',
     'Un incendie ravage trois bateaux à Hyères',
     'Hyères : plusieurs bateaux ont brûlé cette nuit',
     'Un feu ravage le garage d’une maison',
     'Une voiture dévorée par les flammes en centre-ville',
+  ]) {
+    assert.equal(classify(title).incidentClass, 'fire', title);
+  }
+  for (const title of [
+    'Un incendie ravage une usine à Lyon',
+    'Incendie dans un entrepôt à Lille',
+    'Incendie dans une raffinerie près de Marseille',
   ]) {
     assert.equal(classify(title).incidentClass, 'industrial_accident', title);
   }
@@ -383,4 +390,270 @@ it('avoids false substring context tokens and resident-city pins in French repor
   assert.equal(atHome.precision, 'locality');
   assert.equal(atHome.countryCode, 'FR');
   assert.equal(atHome.label, 'Lyon');
+});
+
+it('rejects French sports demonstration, farm ferme collisions, editorials, roundups, retrospectives, and far-future maintenance while keeping live emergencies', () => {
+  // English "demonstration" still classifies as civil_unrest, while French "démonstration" does not.
+  assert.equal(classify('Paris Basketball : nouvelle démonstration du leader parisien face à Strasbourg').inclusion.included, false);
+  assert.equal(classifyReport({
+    reportId: 'en-demo', language: 'en', source: 'Local News',
+    publishedAt: Date.UTC(2026, 11, 15), title: 'Large demonstration blocks downtown streets in Portland',
+  }).incidentClass, 'civil_unrest');
+  assert.equal(classify('Manifestation à Paris : affrontements avec la police').incidentClass, 'civil_unrest');
+
+  // Unaccented "ferme" (farm) does not trigger closure disruption, while real closures and farm fires stay included.
+  assert.equal(classify(
+    '« Jusqu’à 2 200 litres pour nettoyer la salle de traite » : comment cette ferme expérimentale a réduit sa consommation d’eau',
+    'La ferme expérimentale de la Blanche Maison, à Pont-Hébert (Manche), économise 700 litres d’eau.',
+  ).inclusion.included, false);
+  assert.equal(classify('Un incendie ravage une ferme expérimentale à Pont-Hébert').incidentClass, 'fire');
+  assert.equal(classify('La ferme ferme ses portes après une fuite de gaz à Pont-Hébert').inclusion.included, true);
+
+  // Editorial columns, cartoons, non-recent testimonies, faits-divers roundups, fundraising appeals,
+  // gardening advice, podcast concepts, weather previews, commercial/renovation closures, and
+  // far-future scheduled maintenance are excluded.
+  for (const [title, summary] of [
+    ['EDITO. Incendie de Crans-Montana : on avait dit plus jamais ça', 'Le drame ravive le souvenir de 1970.'],
+    ['Le dessin de Chaunu : la tempête Éric souffle sur la France', ''],
+    ['TÉMOIGNAGE. "Le pare-chocs était arraché" : Thibaut est mort à 20 ans sur le périphérique de Toulouse, sa famille se bat pour que l\'enquête reprenne', ''],
+    ['TÉMOIGNAGE. La fusillade de 2025 racontée aujourd’hui', ''],
+    ['Sud Alsace. Accident, effraction : les faits divers du 30 décembre', 'Pfetterhouse : accident de la route.'],
+    ['Région de Colmar. Feu de poubelle, le conduit prend feu : les faits divers de ce jeudi', ''],
+    ['Schillersdorf. Incendie de la rue des Puits : un appel aux dons lancé au profit des victimes', ''],
+    ['Comment protéger son jardin et son potager de la tempête ? Voici dix conseils à appliquer pour préserver les plantations des vents violents', ''],
+    ['Comment protéger son école d’une inondation ?', ''],
+    ['"La première soirée était complète en moins d\'une heure" : crimes, espionnage, braquage… c\'est quoi ce nouveau concept de soirées "podcast dans la vraie vie" à Toulouse ?', ''],
+    ['Eurométropole de Strasbourg. Pénurie de foin après la canicule : les écuries s’adaptent pour nourrir leurs chevaux', ''],
+    ['Tempête Eric : rafales jusqu’à 130 km/h, « intensités pluvieuses »… À quoi s’attendre pour le Nouvel an ?', ''],
+    ['Tempête à Lyon : à quoi s’attendre ?', ''],
+    ['Tempête attendue : une panne électrique pourrait toucher le réseau demain', ''],
+    ['Tempête attendue demain à Lyon', 'Aucun blessé n’est à déplorer.'],
+    ['Tempête attendue demain à Lyon', 'Les habitants ne sont pas privés de courant.'],
+    ['Tempête à Lyon : à quoi s’attendre ?', 'Demain, l’école sera fermée.'],
+    ['Tempête politique : le gouvernement en panne d’inspiration', ''],
+    ['Tempête : le pont sera fermé la semaine prochaine', ''],
+    ['Tempête : une fermeture du pont est envisagée pour demain', ''],
+    ['Météo : vers une tempête en France au Nouvel An ?', ''],
+    ['Cet hôtel de luxe azuréen, célèbre pour ses statues, se refait une beauté intérieure et change d’identité', 'Depuis octobre, l’AC Hotel Nice est fermé. Il est en train de rénover son intérieur.'],
+    ['La fermeture de la Maison du Goût de Nice laisse les producteurs sur le carreau', 'La mairie argue que les boutiques sont déficitaires.'],
+    ['« Ils sont dans l’œil du cyclone » : derrière la fermeture du célèbre BHV à Paris, la crise du modèle des grands magasins', ''],
+    ['Paris. Shein, loyers impayés, circulation… Comment en est-on arrivé à la fermeture du BHV ?', 'Aucune offre de reprise n’a été jugée suffisante par le tribunal.'],
+    ['Travaux SNCF : le trafic ferroviaire entre Nice et Monaco sera interrompu entre octobre et novembre 2027', 'Pour permettre des travaux de modernisation de deux ponts-rails.'],
+    ['Travaux SNCF : le trafic ferroviaire sera interrompu entre février et mars 2028', 'Travaux programmés sur la ligne.'],
+    ['Guerre en Ukraine. Le cessez-le-feu du Nouvel An tient difficilement, Kiev déplore six civils tués', 'Six civils tués dans des bombardements.'],
+    ['Guerre en Ukraine : un incendie ravage un immeuble à Kiev après des frappes russes', ''],
+    ['Guerre au Moyen-Orient : Les États-Unis et Israël frappent l’Iran, qui riposte… Le point sur la nuit', 'Plusieurs morts signalés après des frappes.'],
+    ['Bande de Gaza : au moins 13 morts dont deux enfants dans de nouvelles frappes israéliennes', ''],
+    ['En Colombie, au moins 29 morts dans un bombardement de l’armée contre des narcotrafiquants', ''],
+    ['Les violences s’intensifient dans le nord-ouest du Pakistan, 30 combattants ont été tués d’après l’armée', ''],
+  ] as const) {
+    assert.equal(classify(title, summary).inclusion.included, false, title);
+  }
+
+  // Court follow-ups and multi-month retrospectives classify as historical_reference (non-overridable by consensus).
+  for (const [title, summary] of [
+    ['Soupçonné d’être lié à une cyberattaque contre l\'hôpital de Perpignan, un hacker présumé de 22 ans bientôt jugé à Paris', ''],
+    ['Après la chute d’un salarié sur un chantier, l\'ancien patron confronté à ses manquements au tribunal', ''],
+    ['Tribunal : il sera jugé en mai pour la fusillade', ''],
+    ['Il sera jugé en mai pour une alerte à la bombe au palais de justice de Paris', ''],
+    ['Rachida Dati, Marine Le Pen, Cédric Jubillar, Nicolas Sarkozy… Les grands procès et les décisions de justice attendues en 2027', 'Procès de l’incendie mortel d’un gîte en Alsace.'],
+    ['« On se sent plus en sécurité » : à Nice, le soulagement prudent des habitants des Moulins, six mois après la dernière fusillade meurtrière', ''],
+    ['Six mois après la fusillade, les témoins parlent aujourd’hui', ''],
+    ['Trois mois à la rue après un incendie dans leur immeuble : une mère enceinte et ses enfants ont enfin retrouvé un logement', ''],
+  ] as const) {
+    const result = classify(title, summary);
+    assert.equal(result.inclusion.included, false, title);
+    assert.equal(result.inclusion.reportKind, 'historical_reference', title);
+  }
+
+  // Live emergencies in similar phrasing stay included.
+  for (const [title, summary] of [
+    ['TÉMOIGNAGE. Incendie ce matin dans un immeuble à Lyon : 20 habitants évacués', ''],
+    ['TÉMOIGNAGE. Fuite de gaz en cours à Lyon : 20 habitants évacués', ''],
+    ['TÉMOIGNAGE. Fuite de gaz détectée ce matin à Lyon : 20 habitants évacués', ''],
+    ['Attaque au couteau ce matin à Nantes : le suspect bientôt jugé', ''],
+    ['Un homme ouvre le feu au tribunal de Paris', ''],
+    ['Le tribunal de Paris évacué ce matin : un prévenu doit comparaître pour vol', ''],
+    ['Le tribunal de Paris sous alerte à la bombe ce matin : un prévenu doit comparaître pour vol', ''],
+    ['Fuite de gaz détectée ce matin au tribunal de Lyon où un prévenu doit comparaître pour vol', ''],
+    ['Six mois après la fusillade, une nouvelle fusillade éclate à Nice', ''],
+    ['Six mois après l’incendie, fuite de gaz en cours à Nice : une école évacuée', ''],
+    ['Six mois après l’incendie, fuite de gaz détectée ce matin à Lyon', ''],
+    ['Six mois après l\'incendie, une école évacuée pour une fuite de gaz ce matin à Lyon', ''],
+    ['Vigilance orange tempête Éric : comment protéger sa maison ?', ''],
+    ['Tempête à Lyon : comment protéger sa maison ?', 'La panne électrique interrompt le service des trains depuis ce matin.'],
+    ['Tempête à Lyon : comment protéger sa maison ?', 'L’école a fermé ses portes ce matin.'],
+    ['Tempête à Lyon : comment protéger son école ?', 'L’école de Lyon est fermée depuis ce matin.'],
+    ['Tempête à Lyon : à quoi s’attendre ?', 'L’école a fermé ses portes ce matin.'],
+    ['Tempête à Lyon : à quoi s’attendre ?', 'L’école a fermé ses portes ce matin, les vents devraient se renforcer demain.'],
+    ['Tempête à Nice : pont fermé, à quoi s’attendre pour la suite ?', ''],
+    ['Tempête : le pont est fermé, à quoi s’attendre ?', ''],
+    ['Tempête : le pont est fermé, les vents vont se renforcer, réouverture prévue demain', ''],
+    ['Après une canicule, 2 000 foyers sans électricité à Lyon', ''],
+    ['Incendie lors d’une soirée murder party à Lyon : 40 personnes évacuées', ''],
+    ['Écoles insalubres à Lyon : la mairie en ferme deux', ''],
+    ['École insalubre à Lyon : la mairie la ferme', ''],
+    ['Cette école, la mairie la ferme', ''],
+    ['Un hôpital déficitaire ferme son service des urgences à Nice', 'L’hôpital de Nice est fermé aux urgences.'],
+    ['À Nice, la mairie ferme une école pour travaux de rénovation', ''],
+    ['Fermeture de la mairie de Nice pour travaux de rénovation', 'Les services municipaux sont suspendus.'],
+    ['Effondrement d’un pont à Lyon : route coupée, des travaux de reconstruction seront menés entre octobre et novembre 2027', ''],
+    ['La SNCF annonce l’interruption du trafic ferroviaire entre Nice et Monaco en janvier et entre octobre et novembre 2027', 'Pour permettre des travaux de modernisation, le trafic ferroviaire sera interrompu.'],
+    ['Travaux SNCF : le trafic ferroviaire sera interrompu en octobre 2027', 'Une première interruption est prévue demain pour les travaux.'],
+    ['Travaux SNCF : le trafic ferroviaire sera interrompu entre février et mars 2028', 'Une panne de signalisation interrompt déjà le trafic ferroviaire depuis ce matin entre Lyon et Dijon.'],
+    ['Travaux SNCF : le trafic ferroviaire sera interrompu du 10 au 20 janvier 2027', 'Pour permettre des travaux sur la voie.'],
+    ['Travaux : le pont sera fermé à partir de lundi et jusqu’en juin 2027', ''],
+    ['Travaux : la route sera coupée dès lundi jusqu’en mars 2027', ''],
+    ['Travaux : la ligne sera coupée jusqu’en mars 2027', ''],
+    ['Manifestation pour un cessez-le-feu à Paris : heurts avec la police', ''],
+    ['Manifestations pour le cessez-le-feu à Paris : affrontements avec la police', ''],
+    ['Grève pour le cessez-le-feu à Paris : trafic ferroviaire interrompu', ''],
+    ['Alerte à la bombe à Lyon lors d’une conférence sur les frappes israéliennes', ''],
+    ['Les grands procès interrompus par une alerte à la bombe au palais de justice de Paris', ''],
+    ['Une évacuation pour une alerte à la bombe au tribunal de Paris interrompt le procès : un homme bientôt jugé', ''],
+    ['Guerre des gangs à Marseille : un homme blessé par balle', ''],
+    ['Guerre dans les quartiers nord de Marseille : un homme blessé par balle', ''],
+    ['Opération de police contre des narcotrafiquants à Marseille : des coups de feu échangés', ''],
+    ['Opération de police contre des djihadistes à Marseille : des coups de feu échangés', ''],
+  ] as const) {
+    assert.equal(classify(title, summary).inclusion.included, true, title);
+  }
+
+  // Cross-year ranges ("de décembre à janvier 2027") infer December 2026 when published in November 2026.
+  for (const title of [
+    'Travaux SNCF : le trafic ferroviaire sera interrompu de décembre à janvier 2027',
+    'Travaux SNCF : le trafic ferroviaire sera interrompu entre décembre et janvier 2027',
+  ]) {
+    const result = classifyReport({
+      reportId: 'nov-range', language: 'fr', source: 'Presse locale',
+      publishedAt: Date.UTC(2026, 10, 20), title, summary: 'Pour permettre des travaux.',
+    });
+    assert.equal(result.inclusion.included, true, title);
+  }
+});
+
+it('classifies French and English road crashes as traffic_accident and non-industrial fires as fire without false positives', () => {
+  const classifyEn = (title: string, summary = '') => classifyReport({
+    reportId: 'en-cls',
+    source: 'Local News',
+    authority: 'local_media',
+    language: 'en',
+    title,
+    summary,
+    publishedAt: Date.UTC(2026, 11, 15, 10),
+    ingestedAt: Date.UTC(2026, 11, 15, 10),
+  });
+
+  // French and English non-industrial fires -> fire.
+  for (const [title, summary] of [
+    ['Métropole de Lyon. Un incendie endommage une maison individuelle à Saint-Germain-au-Mont-d’Or', ''],
+    ['Une maison ravagée par les flammes au sud de Toulouse', 'Les flammes ont été attisées par la tempête Eric.'],
+    ['Un « feu d’habitation » se déclenche dans le centre-ville de Vallauris', ''],
+    ['Feu d’habitation à Lyon', ''],
+    ['Feu de voiture à Lyon', ''],
+    ['Feu de maison à Nice', ''],
+    ['Feu de garage à Lille', ''],
+    ['Feu de bateaux à Hyères', ''],
+    ['Métropole de Lyon. Quatre véhicules incendiés à Rillieux-la-Pape', ''],
+    ['Bastien, un sapeur-pompier de 29 ans, a perdu la vie en tentant d’éteindre un violent incendie', ''],
+  ] as const) {
+    assert.equal(classify(title, summary).incidentClass, 'fire', title);
+    assert.equal(classify(title, summary).inclusion.included, true, title);
+  }
+  for (const title of [
+    'Firefighters battle porch fire in Brattleboro',
+    'Allegheny County house fire',
+    'Fire at Texas home kills 2',
+    'Fire destroys 16-car garage in St. Paul',
+    'Fire reported at church building in South Charleston',
+    '1 dead, dog rescued after New Year\'s Eve fire in Tacoma, WA',
+    '18-wheeler fire shuts down I-20 WB in Anniston',
+  ]) {
+    assert.equal(classifyEn(title).incidentClass, 'fire', title);
+    assert.equal(classifyEn(title).inclusion.included, true, title);
+  }
+
+  // Industrial/hazmat/utility/wildfire/unrest fires keep their specific classes, and responder titles never trigger industrial_accident.
+  assert.equal(classifyEn('Oil tank catches fire above boiler at Nippon Dynawave plant in Longview').incidentClass, 'industrial_accident');
+  assert.equal(classifyEn('Two hospitalized after carbon monoxide emergency in Shelton').incidentClass, 'industrial_accident');
+  assert.equal(classifyEn('Massive fire at chemical plant in Baton Rouge').incidentClass, 'industrial_accident');
+  assert.equal(classifyEn('Firefighters battle fire at factory in Lyon').incidentClass, 'industrial_accident');
+  assert.equal(classify('Feu d’entrepôt à Lyon').incidentClass, 'industrial_accident');
+  assert.equal(classifyEn('Fire chief visits factory in Lyon').inclusion.included, false);
+  assert.equal(classifyEn('Wildfire destroys 20 homes in California').incidentClass, 'hazard_weather');
+  assert.equal(classifyEn('Power outage hits 12,000 homes after substation fire').incidentClass, 'infrastructure_outage');
+  assert.equal(classify('Colmar. Voitures brûlées, policiers caillassés et gaz lacrymogène : une nuit du Nouvel An agitée').incidentClass, 'civil_unrest');
+
+  // Fire responders, gunfire, and idioms never classify as fire.
+  for (const title of [
+    'Fire crews conduct water rescue in Lompoc',
+    'Fire department shares winter fire safety tips',
+    'City council under fire over transit budget',
+    'Police investigate shots fired near mall',
+  ]) {
+    assert.notEqual(classifyEn(title).incidentClass, 'fire', title);
+  }
+
+  // French and English road crashes -> traffic_accident.
+  for (const title of [
+    'Accident de la route en Tarn-et-Garonne : un jeune homme évacué par hélicoptère après une sortie de route',
+    'Trente blessés dont quatre graves dans un double carambolage sur l\'A64',
+    'Haut-Rhin. A36 : un piéton mortellement percuté par un camion',
+    'Jura. Une joggeuse renversée par une voiture à Lons-le-Saunier',
+    'Ostheim. Accident sur la RD83 entre Strasbourg et Colmar, des perturbations sur la route',
+    'Un automobiliste de 70 ans désincarcéré après un accident près de Grasse',
+    'Un bus transportant neuf passagers et son conducteur accidenté dans la Sarthe',
+    'Saint-Étienne. Il percute une borne incendie près de la gare de Châteaucreux',
+    'Rosenau. Un véhicule heurte un poteau électrique : quatre blessés',
+    'Ceyssac. Il ne voit pas le tracteur tourné et emboutit la remorque',
+  ]) {
+    assert.equal(classify(title).incidentClass, 'traffic_accident', title);
+  }
+  for (const title of [
+    'Man killed after being hit by vehicle in Muskegon',
+    '2 killed in Smith County crash',
+    'Bus driver strikes pedestrian in downtown Chicago',
+    '4 hospitalized after wrong-way crash on I-43 in Milwaukee',
+    '2 dead after multi-vehicle crash in Thurston County, WA',
+    'Pedestrian dies, struck by vehicle in West St. Paul',
+    'Tuscaloosa man hit, killed by vehicle in Sumter County',
+    'Bus carrying 32 passengers overturns, catches fire on I-65 in Barren County',
+    'Woman hospitalized after car ends up on train tracks in Worcester',
+    'Two cars collide in Dallas, leaving 2 injured',
+    '4 injured after fiery crash on I-10 in Chandler',
+  ]) {
+    assert.equal(classifyEn(title).incidentClass, 'traffic_accident', title);
+  }
+
+  // Highway closures and major crash queues stay transport_disruption, and non-traffic accidents/idioms never classify as traffic_accident.
+  for (const title of [
+    'Énorme carambolage dans les Pyrénées-Atlantiques : 10 blessés graves, fermeture de l\'autoroute',
+    'Carambolage à Lyon : 10 kilomètres de bouchons',
+  ]) {
+    assert.equal(classify(title).incidentClass, 'transport_disruption', title);
+  }
+  for (const title of [
+    'Une fillette de 6 ans meurt après un accident de manège dans l’Hérault',
+    'Deux hommes gravement blessés après un accident de chasse',
+    'Un ouvrier grièvement blessé dans un accident du travail à Lyon',
+    'Collision évitée de justesse : un Airbus A220 de Delta et un jet d\'affaires frôlent l\'accident',
+    'La réforme se heurte à un mur au Sénat',
+    'Une femme renverse la vapeur en finale de tennis',
+  ]) {
+    assert.notEqual(classify(title).incidentClass, 'traffic_accident', title);
+  }
+  for (const title of [
+    'Small plane crashes near airport, killing 2',
+    'Stock market crash wipes out tech gains',
+    'Amtrak train collision injures 5',
+    '2 dead after collision between two trains near Lyon',
+    'Two pilots injured in midair collision',
+    'Skier dies in collision on slopes',
+    'Bus driver hits lottery jackpot',
+    'Bus driver strikes deal with city',
+  ]) {
+    assert.notEqual(classifyEn(title).incidentClass, 'traffic_accident', title);
+  }
+  assert.equal(classifyEn('Bus driver hits lottery jackpot').inclusion.included, false);
+  assert.equal(classifyEn('Bus driver strikes deal with city').inclusion.included, false);
 });

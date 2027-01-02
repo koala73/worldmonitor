@@ -372,7 +372,7 @@ test('a trusted copy alerts when the copy that wrote its label was dropped by th
   const { upstash, llm, cycle, output } = await startRelay(t, { env: { RELAY_GATES_READY: '1' } });
   llm.state.levels = { [EGYPT_INDEPENDENT_TITLE]: 'high', [CNN_TITLE]: 'high' };
   // An explicit tier-4 source: labelled, then dropped before any alert.
-  await cycle([{ title: EGYPT_INDEPENDENT_TITLE, source: 'Agriculture' }]);
+  await cycle([{ title: EGYPT_INDEPENDENT_TITLE, source: 'Hacker News' }]);
   assert.deepEqual(upstash.alerts(), [], output());
   await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
   await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
@@ -385,7 +385,7 @@ test('a short headline alerts from a trusted copy when the copy that wrote its l
   const short = 'Iran invades Iraq';
   const { upstash, llm, cycle, output } = await startRelay(t, { env: { RELAY_GATES_READY: '1' } });
   llm.state.levels = { [short]: 'high' };
-  await cycle([{ title: short, source: 'Agriculture' }]);
+  await cycle([{ title: short, source: 'Hacker News' }]);
   assert.deepEqual(upstash.alerts(), [], output());
   await cycle([{ title: short, source: 'CNN World' }]);
   for (const key of [...upstash.store.keys()]) if (key.startsWith('wm:notif:scan-dedup:') && !key.includes(':story-')) upstash.store.delete(key);

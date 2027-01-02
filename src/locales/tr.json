@@ -2087,7 +2087,9 @@
       "live": "CANLI",
       "viewSource": "Kaynağı Görüntüle",
       "filterGeopolitics": "Jeopolitik",
-      "filterCyber": "Siber"
+      "filterCyber": "Siber",
+      "updatesPaused": "X güncellemeleri duraklatıldı",
+      "updatesPausedWithTime": "X güncellemeleri duraklatıldı · son güncelleme {{time}}"
     },
     "investments": {
       "infoTooltip": "Suudi Arabistan ve BAE'nin küresel kritik altyapılara doğrudan yabancı yatırımları veritabanı. Yatırımı haritada görmek için bir satıra tıklayın.",
@@ -5203,10 +5205,9 @@
         },
         "related": {
           "0": "«Havayolu İstihbaratı» paneli",
-          "1": "Havacılık komut çubuğu",
-          "2": "Ülke özetindeki havacılık sinyalleri",
-          "3": "Hava aracı acil durumları",
-          "4": "Navigasyon müdahalesi"
+          "1": "Ülke özetindeki havacılık sinyalleri",
+          "2": "Hava aracı acil durumları",
+          "3": "Navigasyon müdahalesi"
         }
       },
       "ucdpEvents": {
