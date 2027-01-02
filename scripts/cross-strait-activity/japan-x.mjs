@@ -22,8 +22,7 @@ const MODE = 'official_joint_staff_x_review_candidates';
 function readWindowStartMs(now, previousSource) {
   const normal = now - WINDOW_MS;
   const lastSuccess = Date.parse(previousSource?.lastSuccessAt ?? '');
-  if (!Number.isFinite(lastSuccess)
-    || REJECTED_PAGE_CODE.test(previousSource?.xDiscovery?.errorCodes?.[0] ?? '')) return normal;
+  if (!Number.isFinite(lastSuccess) || previousSource?.xDiscovery?.catchUpRejected) return normal;
   return Math.min(normal, lastSuccess - CATCH_UP_OVERLAP_MS);
 }
 
@@ -189,7 +188,13 @@ export async function fetchJapanXOutcome({
         retry.consecutiveSourceFailures = Math.min(100, previous.consecutiveSourceFailures + 1);
       }
     }
+    // A failure that sent no request, such as a budget denial, learned nothing
+    // about the page, so it must not forget the rejection.
+    const catchUpRejected = REJECTED_PAGE_CODE.test(code)
+      ? windowStartMs < now - WINDOW_MS || previous?.catchUpRejected === true
+      : requestCount === 0 && previous?.catchUpRejected === true;
     return { ...base, ok: false, requestCount, errorCodes: [code],
-      xDiscovery: { checkedAt, ok: false, errorCodes: [code], ...retry } };
+      xDiscovery: { checkedAt, ok: false, errorCodes: [code], ...retry,
+        ...(catchUpRejected ? { catchUpRejected } : {}) } };
   }
 }

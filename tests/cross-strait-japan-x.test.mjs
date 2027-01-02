@@ -351,12 +351,34 @@ test('normal reads and short outages keep the three-day window', async () => {
   assert.equal(await requestedStart(outage('JMOD_X_HTTP_402', 2)), normal);
 });
 
-test('a rejected page falls back to the three-day window so one bad old post cannot block recovery', async () => {
+test('a rejected catch-up falls back to the three-day window, even after a budget denial', async () => {
   const normal = new Date(now - 3 * DAY).toISOString();
-  for (const code of ['JMOD_X_INVALID_MEDIA', 'JMOD_X_INVALID_RESPONSE', 'JMOD_X_MISSING_MEDIA',
-    'JMOD_X_COVERAGE_PARTIAL', 'JMOD_X_RESPONSE_TOO_LARGE', 'JMOD_X_HTTP_400']) {
-    assert.equal(await requestedStart(outage(code)), normal, code);
+  const catchUp = new Date(now - 10 * DAY - 3600000).toISOString();
+  const nextSource = (source, outcome) => ({ ...source,
+    xDiscovery: { ...outcome.xDiscovery, checkedAt: new Date(now - JAPAN_X_SLOT_MS).toISOString() } });
+  const reply = (body, init) => async () => Response.json(body, init);
+  const badMedia = payload(); badMedia.includes.media = [];
+  const partial = payload(); partial.meta.next_token = 'more';
+  const deny = { withReturnedPosts: async () => ({ allowed: false, reason: 'monthly_limit' }) };
+  for (const [code, fetchFn] of [
+    ['JMOD_X_MISSING_MEDIA', reply(badMedia)], ['JMOD_X_COVERAGE_PARTIAL', reply(partial)],
+    ['JMOD_X_INVALID_RESPONSE', reply({ ...payload(), errors: [{ detail: 'partial' }] })], ['JMOD_X_HTTP_400', reply({}, { status: 400 })],
+    ['JMOD_X_RESPONSE_TOO_LARGE', async () => new Response('x'.repeat(1024 * 1024 + 1))],
+  ]) {
+    const source = outage('JMOD_X_HTTP_402');
+    const rejected = await fetchOutcome({ previousSource: source, fetchFn });
+    assert.deepEqual(rejected.errorCodes, [code]);
+    const afterRejection = nextSource(source, rejected);
+    assert.equal(await requestedStart(afterRejection), normal, code);
+    const denied = await fetchOutcome({ previousSource: afterRejection, budget: deny });
+    assert.deepEqual(denied.errorCodes, ['JMOD_X_BUDGET_MONTHLY_LIMIT']);
+    assert.equal(await requestedStart(nextSource(source, denied)), normal, `${code} then budget denial`);
   }
+  // A later outage is a new gap, so it gets its own catch-up read.
+  const source = outage('JMOD_X_HTTP_402');
+  const rejected = await fetchOutcome({ previousSource: source, fetchFn: reply(badMedia) });
+  const newOutage = await fetchOutcome({ previousSource: nextSource(source, rejected), fetchFn: reply({}, { status: 402 }) });
+  assert.equal(await requestedStart(nextSource(source, newOutage)), catchUp);
 });
 
 test('a full catch-up page is kept and marked truncated only when it still covers the three-day window', async () => {
