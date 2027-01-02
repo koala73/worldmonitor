@@ -487,7 +487,9 @@ function storyParts(title) {
 
 function tellsOneStory(title) {
   const [lead, ...rest] = storyParts(title);
-  return Boolean(lead) && rest.every(part => isDetail(part, lead));
+  // Two tolls at two places are two stories: "2 injured in Gaza, 5 injured in Kabul".
+  return Boolean(lead) && rest.every(part => isDetail(part, lead))
+    && rest.filter(part => TOLL_WITH_PLACE.test(part)).length <= 1;
 }
 
 function isThreatOnlyClause(clause) {
