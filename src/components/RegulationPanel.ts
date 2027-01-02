@@ -84,7 +84,7 @@ export class RegulationPanel extends Panel {
         ${showingLatest ? `<p class="regulation-note">${t('components.regulation.emptyActions')}</p>` : ''}
         <div class="timeline-header">
           <h4>${t(showingLatest ? 'components.regulation.latestActions' : 'components.regulation.recentActions')}</h4>
-          <span class="count">${t('components.regulation.actionsCount', { count: String(actions.length) })}</span>
+          <span class="count">${t('components.regulation.actionsCount', { count: actions.length })}</span>
         </div>
         <div class="timeline-list">
           ${actions.map(action => this.renderTimelineItem(action)).join('')}
@@ -145,7 +145,7 @@ export class RegulationPanel extends Panel {
         ${showingOther ? `<p class="regulation-note">${t('components.regulation.emptyDeadlines')}</p>` : ''}
         <div class="deadlines-header">
           <h4>${t(showingOther ? 'components.regulation.otherDeadlines' : 'components.regulation.upcomingDeadlines')}</h4>
-          <span class="count">${t('components.regulation.deadlinesCount', { count: String(deadlines.length) })}</span>
+          <span class="count">${t('components.regulation.deadlinesCount', { count: deadlines.length })}</span>
         </div>
         <div class="deadlines-list">
           ${deadlines.map(entry => this.renderDeadlineItem(entry)).join('')}
@@ -153,7 +153,7 @@ export class RegulationPanel extends Panel {
         ${laterDeadlines.length > 0 ? `
         <div class="deadlines-header">
           <h4>${t('components.regulation.otherDeadlines')}</h4>
-          <span class="count">${t('components.regulation.deadlinesCount', { count: String(laterDeadlines.length) })}</span>
+          <span class="count">${t('components.regulation.deadlinesCount', { count: laterDeadlines.length })}</span>
         </div>
         <div class="deadlines-list">
           ${laterDeadlines.map(entry => this.renderDeadlineItem(entry)).join('')}
