@@ -54,9 +54,10 @@ interface UsageSample {
 }
 
 /**
- * The open low-credit alert episode. `creditsAtOpen` keeps the credits level
- * the episode started from, so a top-up recorded on a same-day recompute is
- * still recognised after the pre-top-up sample is replaced.
+ * The open low-credit alert episode. `creditsAtOpen` is the latest credits
+ * level recorded while the episode is low, so a top-up seen on a same-day
+ * recompute is still recognised after the pre-top-up sample is replaced, while
+ * a top-up that left the account low still counts as spent once it is.
  */
 interface OpenRouterCreditsEpisode {
   eventKey: string;
@@ -273,7 +274,7 @@ export function evaluateOpenRouterCredits(
         // recompute can open a new one, which must not reuse the sent key.
         eventKey: previousEpisode?.eventKey ?? `openrouter_credit_low_${opts.period}_${opts.now}`,
         seenAt: opts.now,
-        creditsAtOpen: previousEpisode?.creditsAtOpen ?? totalCredits,
+        creditsAtOpen: totalCredits,
       }
     : previousEpisode && !clearable
       ? { ...previousEpisode, seenAt: opts.now }

@@ -439,6 +439,44 @@ describe("OpenRouter credit readout", () => {
     expect(recovered.snapshot).toMatchObject({ episode: null });
   });
 
+  test("an insufficient top-up followed by flat spend does not clear the episode", () => {
+    // 2027-01-04: $0.50 left opens the low episode.
+    const open = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 100.5, totalUsage: 100, usageWeekly: 0 })),
+      { period: "2027-01-04", now: at("2027-01-04") },
+    );
+    expect(open).toMatchObject({ verdict: "KILL" });
+    // 2027-01-05: a $100 top-up, spent almost at once down to $1. Still low, so
+    // the episode records the latest credits level, not the pre-top-up one.
+    const insufficient = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 200.5, totalUsage: 199.5, usageWeekly: 0 })),
+      { period: "2027-01-05", now: at("2027-01-05"), previousSnapshot: open.snapshot },
+    );
+    expect(insufficient).toMatchObject({ verdict: "KILL", needsAction: true });
+    expect(insufficient.immediateAlerts[0]?.eventKey).toBe(open.immediateAlerts[0]?.eventKey);
+    expect(insufficient.snapshot).toMatchObject({ episode: { creditsAtOpen: 200.5 } });
+    // 2027-01-13: the spend has left the sample window, so the retained samples
+    // are flat at $1 left; the already-spent top-up must not clear the episode.
+    const flat = Array.from({ length: 7 }, (_, i) => {
+      const day = addUtcDays("2027-01-13", -(7 - i));
+      return { day, at: at(day), usage: 199.5, credits: 200.5 };
+    });
+    const stalled = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 200.5, totalUsage: 199.5, usageWeekly: 0 })),
+      {
+        period: "2027-01-13",
+        now: at("2027-01-13"),
+        previousSnapshot: {
+          episode: (insufficient.snapshot as { episode: unknown }).episode,
+          samples: flat,
+        },
+      },
+    );
+    expect(stalled).toMatchObject({ verdict: "KILL", needsAction: true });
+    expect(stalled.immediateAlerts[0]?.eventKey).toBe(open.immediateAlerts[0]?.eventKey);
+    expect(stalled.snapshot).toMatchObject({ episode: { eventKey: open.immediateAlerts[0]?.eventKey } });
+  });
+
   test("reports unknown runway, not a false PASS, when no span has been measured yet", () => {
     // Exactly Monday 00:00 UTC: zero elapsed time and no earlier sample.
     const first = evaluateOpenRouterCredits(result(snapshot({ usageWeekly: 0 })), {
