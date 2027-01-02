@@ -6,6 +6,8 @@ import { fetchFxYoy, fxYoyContentMeta } from '../scripts/seed-fx-yoy.mjs';
 const { monthly, tables } = JSON.parse(readFileSync(new URL('./fixtures/fx-yoy-2027-01-02.json', import.meta.url), 'utf8'));
 const NOW = Date.UTC(2027, 0, 2, 7, 27);
 const CURRENCIES = { SEK: 'SE', PLN: 'PL', UAH: 'UA', QAR: 'QA' };
+// With a proxy set, a failed Yahoo request is retried through curl, which the fetch mock cannot stop.
+delete process.env.PROXY_URL;
 const realFetch = globalThis.fetch;
 const realNow = Date.now;
 afterEach(() => { globalThis.fetch = realFetch; Date.now = realNow; });
