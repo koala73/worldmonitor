@@ -447,7 +447,7 @@ const FR_TRANSFER_DESTINATION_PREFIX_RE =
 
 const FR_VENUE_TRAILING_PREP_RE = /^(?:a|au|aux|en|dans|sur|pres|vers|pour|par|avec|sans|apres|avant|suite|pendant|lors|de|du|des|d|la|le|les)$/;
 
-function frNamedVenues(rawTitle: string, location: IncidentLocation): Map<string, Set<string>> {
+function frNamedVenues(rawTitle: string, location: IncidentLocation): Set<string> {
   const { admin1 = '', admin2 = '' } = location.precision === 'locality' ? location.adminCodes : {};
   const placeLabels = [location.label, admin1, admin2]
     .filter(Boolean)
@@ -456,7 +456,7 @@ function frNamedVenues(rawTitle: string, location: IncidentLocation): Map<string
   const placeSet = new Set(placeLabels);
   // Fold accents while preserving uppercase initials so capitalized proper names stay detectable.
   const foldedTitle = rawTitle.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const venues = new Map<string, Set<string>>();
+  const venues = new Set<string>();
   for (const m of foldedTitle.matchAll(FR_VENUE_PREFIX_RE)) {
     const groups = m.groups;
     const matchIndex = m.index ?? 0;
@@ -489,30 +489,13 @@ function frNamedVenues(rawTitle: string, location: IncidentLocation): Map<string
     normName = trimmedTokens.join(' ');
     if (!normName || normName.length < 3 || placeSet.has(normName)) continue;
     if (trimmedTokens.every(t => GENERIC_FR_EVENT_WORDS.has(t))) continue;
-    let names = venues.get(kind);
-    if (!names) {
-      names = new Set<string>();
-      venues.set(kind, names);
-    }
-    names.add(normName);
+    venues.add(`${kind}:${normName}`);
   }
   return venues;
 }
 
-function frVenuesConflict(a: Map<string, Set<string>>, b: Map<string, Set<string>>): boolean {
-  if (a.size === 0 || b.size === 0) return false;
-  for (const [kind, aNames] of a) {
-    const bNames = b.get(kind);
-    if (bNames && ![...aNames].some(n => bNames.has(n))) return true;
-  }
-  // Same proper name used for two different venue categories (e.g. école Victor-Hugo vs centre commercial Victor-Hugo).
-  for (const [kindA, aNames] of a) {
-    for (const [kindB, bNames] of b) {
-      if (kindA === kindB) continue;
-      if (!a.has(kindB) && !b.has(kindA) && [...aNames].some(n => bNames.has(n))) return true;
-    }
-  }
-  return false;
+function frVenuesConflict(a: Set<string>, b: Set<string>): boolean {
+  return a.size > 0 && b.size > 0 && ![...a].some(v => b.has(v));
 }
 
 // Generic French news, seasonal, weather, event-type, transport-mode, and venue-category boilerplate.
@@ -526,7 +509,9 @@ const GENERIC_FR_EVENT_WORDS = new Set([
     fait faits faire etre etait etaient avait avaient sont avoir peut peuvent doit doivent veut
     nouvel nouvelle nouvelles nouveau nouveaux reveillon sylvestre saint noel fete annee hiver printemps automne
     tempete eric meteo vigilance orange rouge jaune alerte vent vents pluie pluies rafale rafales neige verglas
-    inondation inondations crue crues avalanche avalanches eboulement seisme effondrement
+    orage orages grele eaux submersion inondation inondations crue crues avalanche avalanches eboulement seisme effondrement
+    important importante importants importantes mobilise mobilisee mobilises mobilisees mobilisation
+    domicile domiciles caves eleve eleves intoxication intoxications
     route routes autoroute chaussee voie voies sens direction circulation trafic ligne lignes reseau service services
     perturbe perturbee perturbes perturbees perturbation perturbations interrompu interrompue interrompus interrompues
     bloque bloquee bloques bloquees annule annulee annules annulees supprime supprimee supprimes supprimees
@@ -578,7 +563,8 @@ const GENERIC_FR_EVENT_WORDS = new Set([
   `),
 ]);
 
-type FrEventKind = 'fire' | 'explosion' | 'crash' | 'rail' | 'cyber' | 'hazmat' | 'homicide' | 'fatality' | 'evacuation' | 'unrest';
+type FrEventKind = 'fire' | 'explosion' | 'crash' | 'weather' | 'rail' | 'cyber' | 'hazmat' | 'homicide' | 'fatality' | 'evacuation' | 'unrest';
+type FrPrimaryCause = 'fire' | 'explosion' | 'crash' | 'weather' | 'rail' | 'cyber' | 'hazmat' | 'unrest' | 'weapon';
 
 function frEventKinds(text: string): Set<FrEventKind> {
   const kinds = new Set<FrEventKind>();
@@ -588,6 +574,9 @@ function frEventKinds(text: string): Set<FrEventKind> {
   if (/\b(?:explosion|explose(?:nt|r|e)?|deflagration)\b/.test(text)) kinds.add('explosion');
   if (/\b(?:accident|collision|carambolage|percutee?s?|renversee?s?|deraillement|sortie de route|ecrasee?s?|ecraser)\b/.test(text)) {
     kinds.add('crash');
+  }
+  if (/\b(?:tempete|orages?|inondations?|crues?|grele|neige|verglas|vents? violents?|rafales?|pluies? intenses?|sous les eaux|submersion|avalanches?|vigilance (?:orange|rouge))\b/.test(text)) {
+    kinds.add('weather');
   }
   if (/\b(?:tgv|ter|rer|sncf|trains?|ferroviaire|voie ferree)\b/.test(text)) kinds.add('rail');
   if (/\b(?:cyberattaque|piratage|hacker|rancongiciel|ransomware)\b/.test(text)) kinds.add('cyber');
@@ -599,6 +588,41 @@ function frEventKinds(text: string): Set<FrEventKind> {
   if (/\b(?:evacuee?s?|evacuation)\b/.test(text)) kinds.add('evacuation');
   if (/\b(?:affrontements?|emeutes?|caillasse|gaz lacrymogene|debordements?)\b/.test(text)) kinds.add('unrest');
   return kinds;
+}
+
+const FR_WEAPON_SUBJECTS = new Set(['shooting', 'stabbing', 'bomb', 'robbery', 'hostage', 'terror']);
+
+// Distinct primary causes that may legitimately describe the same incident across outlets.
+const FR_COMPATIBLE_CAUSES: Readonly<Record<FrPrimaryCause, ReadonlySet<FrPrimaryCause>>> = {
+  fire: new Set(['fire', 'explosion', 'unrest']),
+  explosion: new Set(['explosion', 'fire', 'weapon']),
+  crash: new Set(['crash', 'weather', 'rail']),
+  weather: new Set(['weather', 'crash', 'rail']),
+  rail: new Set(['rail', 'crash', 'weather']),
+  cyber: new Set(['cyber']),
+  hazmat: new Set(['hazmat']),
+  unrest: new Set(['unrest', 'fire', 'weapon']),
+  weapon: new Set(['weapon', 'explosion', 'unrest']),
+};
+
+function frPrimaryCauses(kinds: Set<FrEventKind>, subjects: readonly string[]): Set<FrPrimaryCause> {
+  const causes = new Set<FrPrimaryCause>();
+  for (const k of ['fire', 'explosion', 'crash', 'weather', 'rail', 'cyber', 'hazmat', 'unrest'] as const) {
+    if (kinds.has(k)) causes.add(k);
+  }
+  if (subjects.some(s => FR_WEAPON_SUBJECTS.has(s))) causes.add('weapon');
+  return causes;
+}
+
+function frCausesConflict(a: Set<FrPrimaryCause>, b: Set<FrPrimaryCause>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  for (const ca of a) {
+    const compat = FR_COMPATIBLE_CAUSES[ca];
+    for (const cb of b) {
+      if (compat.has(cb)) return false;
+    }
+  }
+  return true;
 }
 
 function frEventDetails(text: string, location: IncidentLocation): Set<string> {
@@ -620,8 +644,6 @@ function frSharedDistinctiveDetails(a: RawIncidentReport, b: RawIncidentReport, 
   return shared;
 }
 
-const FR_WEAPON_SUBJECTS = new Set(['shooting', 'stabbing', 'bomb', 'robbery', 'hostage', 'terror']);
-
 function frEventsConflict(
   incoming: RawIncidentReport,
   prior: RawIncidentReport,
@@ -636,13 +658,9 @@ function frEventsConflict(
   const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
   const prKinds = frEventKinds(`${prTitle} ${normalizeIncidentText(prior.summary ?? '')}`);
   if (inKinds.has('cyber') !== prKinds.has('cyber')) return true;
-  const inHasWeapon = reportSubjects(inTitle, incoming.summary).some(s => FR_WEAPON_SUBJECTS.has(s));
-  const prHasWeapon = reportSubjects(prTitle, prior.summary).some(s => FR_WEAPON_SUBJECTS.has(s));
-  if ((inKinds.has('crash') && !inHasWeapon && prHasWeapon && !prKinds.has('crash')) ||
-      (prKinds.has('crash') && !prHasWeapon && inHasWeapon && !inKinds.has('crash'))) return true;
-  if ((inKinds.has('hazmat') && !inHasWeapon && prHasWeapon && !prKinds.has('hazmat')) ||
-      (prKinds.has('hazmat') && !prHasWeapon && inHasWeapon && !inKinds.has('hazmat'))) return true;
-  return false;
+  const inCauses = frPrimaryCauses(inKinds, reportSubjects(inTitle, incoming.summary));
+  const prCauses = frPrimaryCauses(prKinds, reportSubjects(prTitle, prior.summary));
+  return frCausesConflict(inCauses, prCauses);
 }
 
 function frEventsCorroborateByDetails(

@@ -2104,6 +2104,21 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
     { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo à Paris', consensus: 'unknown' },
     { source: 'Ouest-France', title: 'Évacuation du centre commercial Victor-Hugo à Paris', consensus: 'unknown' },
   ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo à Paris', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Évacuation du centre commercial Victor-Schoelcher à Paris', consensus: 'unknown' },
+  ]).length, 2);
+
+  // Incompatible primary causes (fire vs storm, road strike vs fire) never merge even when sharing ordinary words or fatality.
+  const lyonLoc = mkFrLoc('Lyon', '69123', 45.764, 4.8357, 'Auvergne-Rhône-Alpes', 'Rhône');
+  assert.equal(runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : un important incendie mobilise les pompiers dans un entrepôt', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Lyon : un important orage mobilise les secours, des caves sous les eaux', consensus: 'unknown' },
+  ]).length, 2);
+  assert.equal(runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : il meurt après avoir été percuté devant son domicile', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Lyon : un incendie devant son domicile, une femme meurt', consensus: 'unknown' },
+  ]).length, 2);
 
   // Distinct causes (crash vs shooting, gas leak vs bomb alert even at the same named school via a neutral bridge) never merge.
   const marseilleLoc = mkFrLoc('Marseille', '13055', 43.2965, 5.3698, "Provence-Alpes-Côte d'Azur", 'Bouches-du-Rhône');
