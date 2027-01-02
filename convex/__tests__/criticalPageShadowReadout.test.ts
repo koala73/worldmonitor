@@ -7,6 +7,7 @@ import {
   parsePageShadowCounts,
   parsePageShadowRow,
 } from "../readouts/adapters/redisShadow";
+import { runDailyReadoutDispatch } from "../readouts/dispatch";
 import { renderDailyDigestEmail } from "../readouts/renderDigest";
 import type { DigestRenderedData } from "../readouts/types";
 import {
@@ -177,7 +178,47 @@ describe("criticalPageShadow readout spec", () => {
     expect(pageDecision({ jev: { error: "http_500" }, gemini: null })).toBeNull();
   });
 
-  test("stays quiet and non-actionable before NEWS_PAGE_SHADOW_UNTIL is enabled", () => {
+  test("stays quiet for the first day after merge, then flags a trial that never started", () => {
+    const emptySnap = () =>
+      okSnap({
+        rows: [],
+        days: [],
+        totalAsked: 0,
+        totalFailed: 0,
+        totalSkipped: 0,
+        listLength: 0,
+        truncated: false,
+        malformedRows: 0,
+      });
+    // PR #13177 merged 2026-12-30 19:02 UTC; the day of grace has not passed yet.
+    const early = evaluateCriticalPageShadow(
+      emptySnap(),
+      { period: "2026-12-31", date: "2026-12-31", now: Date.parse("2026-12-31T12:00:00Z") },
+    );
+    expect(early.verdict).toBe("INCONCLUSIVE");
+    expect(early.needsAction).toBe(false);
+    expect(early.primaryValue).toBe("not started");
+    expect(early.guardrails.every((g) => !g.triggered)).toBe(true);
+    expect(early.immediateAlerts).toEqual([]);
+
+    // 2027-01-05: over 24h after merge and still no classify:page-shadow:v1 rows.
+    const ev = evaluateCriticalPageShadow(
+      emptySnap(),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+    expect(ev.verdict).toBe("INCONCLUSIVE");
+    expect(ev.needsAction).toBe(true);
+    expect(ev.primaryValue).toBe("not started");
+    expect(ev.nextAction).toContain("NEWS_PAGE_SHADOW_UNTIL");
+    expect(ev.nextAction).toContain("OPENROUTER_API_KEY");
+    expect(ev.cause).toContain("NEWS_PAGE_SHADOW_UNTIL");
+    expect(ev.cause).not.toContain("is unset");
+    expect(ev.guardrails.find((g) => g.id === "trial_not_started")?.triggered).toBe(true);
+    expect(ev.guardrails.find((g) => g.id === "loss_rate")?.triggered).toBe(false);
+    expect(ev.immediateAlerts).toEqual([]);
+  });
+
+  test("does not flag a trial whose earlier rows expired after it ran", () => {
     const ev = evaluateCriticalPageShadow(
       okSnap({
         rows: [],
@@ -189,14 +230,65 @@ describe("criticalPageShadow readout spec", () => {
         truncated: false,
         malformedRows: 0,
       }),
-      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+      {
+        period: "2027-02-20",
+        date: "2027-02-20",
+        now: Date.parse("2027-02-20T02:00:00Z"),
+        previousSnapshot: { started: true },
+      },
     );
-
     expect(ev.verdict).toBe("INCONCLUSIVE");
     expect(ev.needsAction).toBe(false);
-    expect(ev.primaryValue).toBe("not started");
-    expect(ev.guardrails.every((g) => !g.triggered)).toBe(true);
-    expect(ev.immediateAlerts).toEqual([]);
+    expect(ev.guardrails.find((g) => g.id === "trial_not_started")?.triggered).toBe(false);
+  });
+
+  test("keeps the start marker across eight failed reads so recovery does not re-flag a finished trial", () => {
+    let snapshot: unknown = { started: true };
+    for (let day = 1; day <= 8; day++) {
+      const ev = evaluateCriticalPageShadow(
+        {
+          source: "redis-shadow",
+          value: null,
+          coverage: { complete: false, partial: true, truncated: false, notes: [] },
+          freshness: { asOfMs: null, ageMs: null, stale: true },
+          error: {
+            code: "fetch_failed",
+            message: "redis down",
+            retryable: true,
+          },
+        },
+        {
+          period: `2027-02-0${day + 1}`,
+          date: `2027-02-0${day + 1}`,
+          now: Date.parse(`2027-02-0${day + 1}T02:00:00Z`),
+          previousSnapshot: snapshot,
+        },
+      );
+      expect(ev.verdict).toBe("BROKEN");
+      expect(ev.snapshot).toEqual({ started: true });
+      snapshot = ev.snapshot;
+    }
+    const recovered = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [],
+        days: [],
+        totalAsked: 0,
+        totalFailed: 0,
+        totalSkipped: 0,
+        listLength: 0,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      {
+        period: "2027-03-01",
+        date: "2027-03-01",
+        now: Date.parse("2027-03-01T02:00:00Z"),
+        previousSnapshot: snapshot,
+      },
+    );
+    expect(recovered.verdict).toBe("INCONCLUSIVE");
+    expect(recovered.needsAction).toBe(false);
+    expect(recovered.guardrails.find((g) => g.id === "trial_not_started")?.triggered).toBe(false);
   });
 
   test("reports healthy mid-trial progress, disagreements, and renders in daily digest email", () => {
@@ -478,6 +570,34 @@ describe("criticalPageShadow readout spec", () => {
     expect(ev.needsAction).toBe(true);
     expect(ev.guardrails.find((g) => g.id === "truncated_read")?.triggered).toBe(true);
     expect(ev.detailSlots[0]).toMatchObject({ kind: "alert_card", label: "Partial shadow read" });
+  });
+
+  test("puts a never-started trial in the digest Needs You list with its fix", async () => {
+    const now = Date.parse("2027-01-05T02:00:00Z");
+    const emptyRedis: typeof fetch = async () =>
+      Response.json([{ result: [] }, { result: 0 }, { result: [] }]);
+    const out = await runDailyReadoutDispatch(
+      { runQuery: async () => null, runMutation: async () => { throw Error("Unexpected write"); } },
+      { date: "2027-01-05", dryRun: true },
+      {
+        specs: [criticalPageShadowSpec],
+        now,
+        env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "t" },
+        fetchImpl: emptyRedis,
+      },
+    );
+    expect(out.renderedData.counts.inconclusiveAction).toBe(1);
+    expect(out.renderedData.needsYou).toHaveLength(1);
+    expect(out.renderedData.needsYou[0]).toMatchObject({
+      experimentId: "critical-page-shadow",
+      severity: "amber",
+      label: "Trial has not started since merge",
+      nextAction: expect.stringContaining("NEWS_PAGE_SHADOW_UNTIL"),
+    });
+    for (const body of [out.html, out.text]) {
+      expect(body).toContain("check NEWS_PAGE_SHADOW_UNTIL");
+      expect(body).toContain("Set NEWS_PAGE_SHADOW_UNTIL on ais-relay");
+    }
   });
 
   test("returns BROKEN when Redis credentials are missing", async () => {
