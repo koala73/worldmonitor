@@ -128,7 +128,9 @@
       "handle": null,
       "region": "na",
       "geo": null,
-      "sources": []
+      "sources": [
+        "https://amg00453-reuters-amg00453c1-xumo-us-2073.playouts.now.amagi.tv/reuters-reuters-hls/playlist.m3u8"
+      ]
     },
     {
       "id": "nasa",
@@ -208,14 +210,6 @@
       ]
     },
     {
-      "id": "the-guardian",
-      "name": "The Guardian",
-      "handle": null,
-      "region": "eu",
-      "geo": null,
-      "sources": []
-    },
-    {
       "id": "france24-en",
       "name": "France 24 English",
       "handle": "@France24_en",
@@ -258,9 +252,7 @@
         "PT",
         "BR"
       ],
-      "sources": [
-        "https://streaming-live.rtp.pt/livetvhlsDVR/rtpnHDdvr.smil/playlist.m3u8?DVR="
-      ]
+      "sources": []
     },
     {
       "id": "trt-haber",
@@ -299,7 +291,9 @@
       "handle": "@tvrain",
       "region": "eu",
       "geo": null,
-      "sources": []
+      "sources": [
+        "https://wl.tvrain.tv/transcode/ngrp:ses_all/playlist.m3u8"
+      ]
     },
     {
       "id": "rt",
@@ -347,7 +341,9 @@
       "handle": "@jovempannews",
       "region": "latam",
       "geo": null,
-      "sources": []
+      "sources": [
+        "https://www.youtube.com/channel/UCP391YRAjSOdM_bwievgaZA"
+      ]
     },
     {
       "id": "record-news",
@@ -453,7 +449,9 @@
       "handle": null,
       "region": "latam",
       "geo": null,
-      "sources": []
+      "sources": [
+        "https://espanol-liveali.cgtn.com/hls/LSveOGBaBw41Ea7ukkVAUdKQ220802LSTexu6xAuFH8VZNBLE1ZNEa220802cd/playlist.m3u8"
+      ]
     },
     {
       "id": "telesur-english",
@@ -982,9 +980,7 @@
       "geo": [
         "NO"
       ],
-      "sources": [
-        "https://nrk-nrk1.akamaized.net/21/0/hls/nrk_1/playlist.m3u8"
-      ]
+      "sources": []
     },
     {
       "id": "abc-news-au",
@@ -1028,7 +1024,6 @@
         "france24",
         "bbc-news",
         "gb-news",
-        "the-guardian",
         "france24-en",
         "phoenix",
         "rtp3",
