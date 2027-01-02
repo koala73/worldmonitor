@@ -225,7 +225,24 @@ describe('FX stress tab', () => {
     await mount(rows());
     expect(body()).toContain('2026-08-01');
     expect(body()).not.toContain('→ 2026-08-01');
-    expect(body()).toContain('Yahoo Finance, currency-api · 2026-08-01');
+  });
+
+  it('dates the drawdown source apart from the year-on-year source', async () => {
+    await mount(rows({
+      yoy: { rates: [
+        { countryCode: 'SE', currency: 'SEK', yoyChange: -13.6, drawdown24m: -16.3, asOf: '2027-01-02', drawdownAsOf: '2027-01-02' },
+        { countryCode: 'PL', currency: 'PLN', yoyChange: -14.8, drawdown24m: -15.2, asOf: '2027-01-02', drawdownAsOf: '2026-12-01' },
+      ] },
+    }));
+    expect(body()).toContain('Yahoo Finance · 2026-12-01 → 2027-01-02 · currency-api · 2027-01-02');
+  });
+
+  it('still dates the drawdowns when no year-on-year change could be priced', async () => {
+    await mount(rows({
+      yoy: { rates: [{ countryCode: 'SE', currency: 'SEK', yoyChange: null, drawdown24m: -16.3, asOf: null, drawdownAsOf: '2027-01-02' }] },
+    }));
+    expect(body()).toContain('Yahoo Finance · 2027-01-02');
+    expect(body()).not.toContain('currency-api');
   });
 
   it('counts the stressed currencies against the full set', async () => {

@@ -39,6 +39,8 @@ export type FxStressRow = {
   troughDate: string | null;
   /** Last day of the year-on-year window, the same for every currency in a run. */
   asOf: string | null;
+  /** Date of the newest Yahoo bar behind the drawdown. Null on payloads written before #13342, where `asOf` is that date. */
+  drawdownAsOf: string | null;
 };
 
 export type FxUsdSpotRow = {
@@ -235,6 +237,7 @@ export function toFxStressRows(payload: unknown): FxStressRow[] {
       troughRate: finiteNumber(entry.troughRate),
       troughDate: nonEmptyString(entry.troughDate),
       asOf: nonEmptyString(entry.asOf),
+      drawdownAsOf: nonEmptyString(entry.drawdownAsOf),
     });
   }
 

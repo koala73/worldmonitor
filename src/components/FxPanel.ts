@@ -80,6 +80,15 @@ const DEGRADED_RETRY_MS = 60_000;
 /** The stress tab is the panel's reason to exist, so it is where we land. */
 const DEFAULT_TAB: FxTabId = 'stress';
 
+/** One date when the rows agree, else the span, so an old row cannot hide behind the newest. */
+function dateSpan(values: Array<string | null>): string | null {
+  const dates = values.filter((d): d is string => d !== null).sort();
+  const oldest = dates[0];
+  const newest = dates[dates.length - 1];
+  if (oldest === undefined || newest === undefined) return null;
+  return oldest === newest ? newest : `${oldest} → ${newest}`;
+}
+
 export class FxPanel extends Panel {
   private stress: FxStressRow[] = [];
   private usd: FxUsdSpotRow[] = [];
@@ -300,15 +309,11 @@ export class FxPanel extends Panel {
         </tr>`;
     }));
 
-    // One run prices every currency over the same two days, so these dates agree.
-    // A payload written before #13342 can still carry different dates; show the
-    // span rather than the freshest row's date as the whole table's.
-    const dates = this.stress.map((r) => r.asOf).filter((d): d is string => d !== null);
-    const oldest = dates.length > 0 ? dates.reduce((a, b) => (a < b ? a : b)) : null;
-    const newest = dates.length > 0 ? dates.reduce((a, b) => (a > b ? a : b)) : null;
-    const asOf = oldest === null || newest === null
-      ? null
-      : oldest === newest ? newest : `${oldest} → ${newest}`;
+    // The drawdown and the year-on-year change come from different sources, so
+    // each source carries its own dates. Payloads written before #13342 have one
+    // Yahoo date for both, in `asOf`.
+    const barDates = dateSpan(this.stress.map((r) => r.drawdownAsOf ?? r.asOf));
+    const yoyDates = dateSpan(this.stress.map((r) => (r.drawdownAsOf === null ? null : r.asOf)));
     const stressedCount = this.stress.filter((r) => r.stressed).length;
 
     return safeHtml`
@@ -334,7 +339,7 @@ export class FxPanel extends Panel {
           // locale quoting a threshold the code no longer uses.
           threshold: `${FX_STRESS_THRESHOLD_PCT}%`,
         })}
-        · ${t('components.fx.sourceYahoo')}, currency-api${asOf ? ` · ${asOf}` : ''}
+        · ${t('components.fx.sourceYahoo')}${barDates ? ` · ${barDates}` : ''}${yoyDates ? ` · currency-api · ${yoyDates}` : ''}
       </div>`;
   }
 
