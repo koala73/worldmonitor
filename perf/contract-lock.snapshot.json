@@ -910,8 +910,8 @@
         "access-control-allow-origin": "https://www.worldmonitor.app"
       },
       "hasEtag": true,
-      "bodyBytes": 5771,
-      "bodySha256": "5da7702ebe4f4afa41acdad7d65e30fe7d9a3877941fde4b86ad47c673da80a1",
+      "bodyBytes": 5774,
+      "bodySha256": "0f6633b21efe83fc982d7dc50f056b5816425eff594a19836e6644658dfada82",
       "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":84,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/politics/2/article-0\",\"linkVerified\":false,\"locationName\":"
     },
     "list-source-items:session:3": {
