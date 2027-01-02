@@ -1974,10 +1974,10 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
   assert.equal(montataire[0]!.sources.length, 3);
 
   // Cross-class FR pairs merge when reporting the same specific event:
-  // civil_unrest <-> industrial_accident (school arson) and hazard_weather <-> transport_disruption (fallen tree).
+  // civil_unrest <-> industrial_accident (named school arson) and hazard_weather <-> transport_disruption (fallen tree).
   const wittenheim = runCluster(mkFrLoc('Wittenheim', '68376', 47.808, 7.337, 'Grand Est', 'Haut-Rhin'), [
     { source: "Dernières Nouvelles d'Alsace", title: 'Wittenheim. L’école Louis-Pasteur partiellement incendiée et des affrontements avec les forces de l’ordre pendant la nuit du Nouvel An' },
-    { source: 'ICI (France Bleu)', title: 'Une école maternelle visée par une intrusion et un incendie en Alsace pendant la nuit du Nouvel An', consensus: 'industrial_accident' },
+    { source: 'ICI (France Bleu)', title: 'Une école maternelle visée par une intrusion et un incendie en Alsace pendant la nuit du Nouvel An', summary: 'Le sinistre a touché le groupe scolaire Louis-Pasteur à Wittenheim.', consensus: 'industrial_accident' },
   ]);
   assert.equal(wittenheim.length, 1);
   assert.equal(wittenheim[0]!.sources.length, 2);
@@ -1988,6 +1988,61 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
   ]);
   assert.equal(toulouseTree.length, 1);
   assert.equal(toulouseTree[0]!.sources.length, 2);
+
+  // French multi_area cross-class pair merges on shared distinctive route details and stays separate otherwise.
+  const multiAreaFr = {
+    precision: 'multi_area' as const,
+    label: 'Normandie et Bretagne',
+    countryCodes: ['FR'],
+    areas: [
+      { name: 'Normandie', countryCode: 'FR' },
+      { name: 'Bretagne', countryCode: 'FR' },
+    ],
+    provenance: 'text_gazetteer' as const,
+    approximate: true,
+    eligibleForPreciseMapQuery: false,
+    redactedPersonalAddress: false,
+  };
+  const multiAreaTracker = new IncidentTracker(
+    () => multiAreaFr,
+    new Map([
+      ['ma-1', 'hazard_weather' as const],
+      ['ma-2', 'transport_disruption' as const],
+      ['ma-3', 'transport_disruption' as const],
+    ]),
+  );
+  multiAreaTracker.ingestBatch([
+    makeReport({
+      reportId: 'ma-1',
+      source: 'Ouest-France',
+      authority: 'local_media',
+      language: 'fr',
+      title: 'Tempête Éric : un caténaire arraché paralyse la liaison TGV Cherbourg-Caen',
+      publishedAt: BASE_TIME,
+      ingestedAt: BASE_TIME,
+    }),
+    makeReport({
+      reportId: 'ma-2',
+      source: 'ICI (France Bleu)',
+      authority: 'local_media',
+      language: 'fr',
+      title: 'Trafic ferroviaire coupé sur la ligne TGV Cherbourg-Caen après un caténaire arraché',
+      publishedAt: BASE_TIME + 15 * 60_000,
+      ingestedAt: BASE_TIME + 15 * 60_000,
+    }),
+    makeReport({
+      reportId: 'ma-3',
+      source: 'Le Progrès',
+      authority: 'local_media',
+      language: 'fr',
+      title: 'Perturbations sur le réseau de bus à Rennes et Rouen',
+      publishedAt: BASE_TIME + 20 * 60_000,
+      ingestedAt: BASE_TIME + 20 * 60_000,
+    }),
+  ]);
+  const multiAreaIncidents = multiAreaTracker.listAllIncidents().filter(inc => !inc.tombstone);
+  assert.equal(multiAreaIncidents.length, 2);
+  assert.equal(multiAreaIncidents.find(inc => inc.sources.some(s => s.reportId === 'ma-1'))?.sources.length, 2);
 
   // Conflicting arrondissements stay separate for both shootings and fires.
   const parisLoc = mkFrLoc('Paris', '75056', 48.8566, 2.3522, 'Île-de-France', 'Paris');
@@ -2000,22 +2055,46 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
     { source: 'Ouest-France', title: 'Incendie dans un immeuble du XVIIIe arrondissement de Paris : cinq habitants évacués' },
   ]).length, 2);
 
-  // Ordinal separate-event markers stay separate.
+  // Ordinal separate-event markers compare normalized ordinal values: 1st vs 2nd and 2nd vs 3rd stay separate,
+  // while equivalent 2nd-event wordings ("deuxième" / "second") merge.
   assert.equal(runCluster(parisLoc, [
     { source: 'BFMTV Police-Justice', title: 'Fusillade à Paris : un homme gravement blessé' },
     { source: 'Ouest-France', title: 'Deuxième fusillade à Paris : un homme blessé par balles' },
   ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Deuxième accident de manège à Paris : une fillette blessée', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Troisième accident de manège à Paris : un enfant blessé', consensus: 'unknown' },
+  ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Deuxième accident de manège à Paris : une fillette blessée', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Second accident de manège à Paris : un enfant blessé', consensus: 'unknown' },
+  ]).length, 1);
 
-  // Distinct causes (crash vs shooting, gas leak vs bomb alert even with a neutral bridge) never merge.
+  // Event-type words and generic venue/school descriptors alone cannot merge separate sites,
+  // while reports naming the same school merge.
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Évacuation d’une école à Paris', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Évacuation d’un centre commercial à Paris', consensus: 'unknown' },
+  ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école maternelle Victor-Hugo à Paris : les enfants mis à l’abri', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Fuite de gaz dans l’école maternelle Jean-Jaurès à Paris : plusieurs enfants évacués', consensus: 'unknown' },
+  ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école maternelle Victor-Hugo à Paris : les enfants mis à l’abri', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Fuite de gaz dans l’école maternelle Victor-Hugo à Paris : plusieurs enfants évacués', consensus: 'unknown' },
+  ]).length, 1);
+
+  // Distinct causes (crash vs shooting, gas leak vs bomb alert even at the same named school via a neutral bridge) never merge.
   const marseilleLoc = mkFrLoc('Marseille', '13055', 43.2965, 5.3698, "Provence-Alpes-Côte d'Azur", 'Bouches-du-Rhône');
   assert.equal(runCluster(marseilleLoc, [
     { source: 'BFMTV Police-Justice', title: 'Marseille : un adolescent de 15 ans tué par balles' },
     { source: 'Ouest-France', title: 'Marseille : un adolescent de 15 ans meurt dans un accident de scooter', consensus: 'unknown' },
   ]).length, 2);
   assert.equal(runCluster(parisLoc, [
-    { source: 'Le Parisien', title: 'Évacuation d’une école à Paris : les élèves mis à l’abri', consensus: 'unknown' },
-    { source: 'Ouest-France', title: 'Évacuation d’une école à Paris suite à une alerte à la bombe' },
-    { source: 'BFMTV Police-Justice', title: 'Évacuation d’une école à Paris après une fuite de gaz', consensus: 'unknown' },
+    { source: 'Le Parisien', title: 'Évacuation de l’école Victor-Hugo à Paris : les élèves mis à l’abri', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Évacuation de l’école Victor-Hugo à Paris suite à une alerte à la bombe' },
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo à Paris après une fuite de gaz', consensus: 'unknown' },
   ]).length, 2);
 
   // Unrelated cross-class storm impacts (closed parks vs cancelled trains) stay separate.

@@ -394,7 +394,16 @@ const FR_CROSS_CLASS_PAIRS: Readonly<Partial<Record<IncidentClass, readonly Inci
 };
 
 const FR_ORDINAL_EVENT_RE =
-  /\b(?:deuxieme|2e|2eme|seconde?|troisieme|3e|3eme|autre)\s+(?:fusillade|incendie|accident|agression|attaque|explosion|braquage|drame)\b/;
+  /\b(deuxieme|2e|2eme|seconde?|troisieme|3e|3eme|quatrieme|4e|4eme|autre)\s+(?:fusillade|incendie|accident|agression|attaque|explosion|braquage|drame)\b/;
+
+function frEventOrdinal(text: string): string | null {
+  const raw = text.match(FR_ORDINAL_EVENT_RE)?.[1];
+  if (!raw) return null;
+  if (raw === 'deuxieme' || raw === '2e' || raw === '2eme' || raw === 'second' || raw === 'seconde') return '2';
+  if (raw === 'troisieme' || raw === '3e' || raw === '3eme') return '3';
+  if (raw === 'quatrieme' || raw === '4e' || raw === '4eme') return '4';
+  return raw;
+}
 
 function frDistrictNumbers(text: string): Set<number> {
   const found = new Set<number>();
@@ -407,14 +416,14 @@ function frDistrictNumbers(text: string): Set<number> {
   return found;
 }
 
-const FR_SHORT_DETAIL_WORDS = new Set(['tgv', 'ter', 'rer', 'bus', 'gaz', 'crs', 'bac', 'chu', 'erp']);
+const FR_SHORT_DETAIL_WORDS = new Set(['tgv', 'ter', 'rer', 'bus', 'crs', 'bac', 'chu', 'erp']);
 
 const frTokens = (text: string): string[] =>
   (text.match(/[a-z]{3,}/g) ?? [])
     .filter(word => word.length >= 4 || FR_SHORT_DETAIL_WORDS.has(word))
     .map(word => (word.length >= 5 ? word.replace(/(?:ne|e+)?s?$/, '') : word));
 
-// Generic French news, seasonal, weather, and routine incident boilerplate.
+// Generic French news, seasonal, weather, event-type, and venue-category boilerplate.
 // Two same-commune reports sharing only these words must not merge.
 const GENERIC_FR_EVENT_WORDS = new Set([
   ...GENERIC_ASSAULT_WORDS,
@@ -425,10 +434,11 @@ const GENERIC_FR_EVENT_WORDS = new Set([
     fait faits faire etre etait etaient avait avaient sont avoir peut peuvent doit doivent veut
     nouvel nouvelle nouvelles nouveau nouveaux reveillon sylvestre saint noel fete annee hiver printemps automne
     tempete eric meteo vigilance orange rouge jaune alerte vent vents pluie pluies rafale rafales neige verglas
+    inondation inondations crue crues avalanche avalanches eboulement seisme effondrement
     route routes autoroute chaussee voie voies sens direction circulation trafic ligne lignes reseau service services
     perturbe perturbee perturbes perturbees perturbation perturbations interrompu interrompue interrompus interrompues
     bloque bloquee bloques bloquees annule annulee annules annulees supprime supprimee supprimes supprimees
-    ralenti ralentie ralentis ralenties circule circulent
+    ralenti ralentie ralentis ralenties circule circulent panne pannes retard retards ferroviaire ferree
     ferme fermee fermes fermees fermeture fermees ouvert ouverte ouverts ouvertes
     secours pompier pompiers sapeur sapeurs policier policiers gendarme gendarmes mairie maire prefecture procureur
     enquete garde interpelle interpellee interpelles interpellees arrete arretee arretes arretees
@@ -440,9 +450,23 @@ const GENERIC_FR_EVENT_WORDS = new Set([
     mort morts morte mortes mortel mortelle decede decedee decedes decedees deces tuee tues meurt
     blesse blessee blesses blessees blessures grave graves grievement leger legerement urgence urgences absolue
     hopital hospitalise hospitalisee hospitalises hospitalisees secouru secourue secourus secourues
-    sauve sauvee sauves sauvees evacue evacuee evacues evacuees transporte transportee transportes transportees
-    accident accidents collision carambolage incendie incendies flamme flammes fumee fumees drame tragedie
+    sauve sauvee sauves sauvees evacue evacuee evacues evacuees evacuation evacuations
+    transporte transportee transportes transportees
+    accident accidents collision carambolage deraillement percute percutee percutes renverse renversee renverses
+    ecrase ecrasee ecrases ecraser sortie
+    incendie incendies incendiee incendier flamme flammes fumee fumees brasier
+    explosion explosions explose explosent exploser explosee deflagration
+    cyberattaque cyberattaques piratage hacker hackers rancongiciel ransomware
+    fuite toxique monoxyde carbone produit produits chimique chimiques
+    assassinat homicide meurtre abattu abattue abattus decouverte
+    affrontement affrontements emeute emeutes caillasse lacrymogene debordement debordements
+    fusillade fusillades braquage braquages attentat attentats attaque attaques otage otages
+    bombe bombes colis couteau couteaux arme armes blanche balle balles tirs coup coups drame tragedie
     immeuble maison appartement logement batiment entrepot garage hangar local locaux
+    ecole ecoles maternelle maternelles college colleges lycee lycees primaire primaires elementaire elementaires
+    universite universites commercial commerciaux magasin magasins supermarche supermarches commerce commerces
+    restaurant restaurants hotel hotels clinique cliniques parking parkings station stations gare gares
+    cite cites parc parcs jardin jardins
     vehicule vehicules voiture voitures moto camion poids lourd train trains sncf
     sait bilan direct replay point cours lieu suite cause origine raison niveau cote pres proche loin nord ouest
     grand grande grands petit petite petits premier premiere dernier derniere france francais francaise
@@ -508,7 +532,7 @@ const FR_WEAPON_SUBJECTS = new Set(['shooting', 'stabbing', 'bomb', 'robbery', '
 function frEventsConflict(incoming: RawIncidentReport, prior: RawIncidentReport): boolean {
   const inTitle = normalizeIncidentText(incoming.title);
   const prTitle = normalizeIncidentText(prior.title);
-  if (FR_ORDINAL_EVENT_RE.test(inTitle) !== FR_ORDINAL_EVENT_RE.test(prTitle)) return true;
+  if (frEventOrdinal(inTitle) !== frEventOrdinal(prTitle)) return true;
   const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
   const prKinds = frEventKinds(`${prTitle} ${normalizeIncidentText(prior.summary ?? '')}`);
   if (inKinds.has('cyber') !== prKinds.has('cyber')) return true;
@@ -1261,8 +1285,9 @@ export class IncidentTracker {
       classified.inclusion.included &&
       (classified.inclusion.reportKind === 'correction' || classified.inclusion.reportKind === 'denial');
 
-    const isFrLocality = location.precision === 'locality' && location.countryCode === 'FR';
-    const frCrossClasses = isFrLocality && !isCorrectionOrDenial && classified.lifecycleSignal === 'active'
+    const isFrScope = (location.precision === 'locality' && location.countryCode === 'FR')
+      || (location.precision === 'multi_area' && location.countryCodes.includes('FR'));
+    const frCrossClasses = isFrScope && !isCorrectionOrDenial && classified.lifecycleSignal === 'active'
       ? (FR_CROSS_CLASS_PAIRS[classified.incidentClass] ?? [])
       : [];
     const pools =
@@ -1316,7 +1341,7 @@ export class IncidentTracker {
             !inc.sources.every(source => source.isLowConfidenceSignal)) {
           const title = normalizeIncidentText(report.title);
           const incomingDistricts = frDistrictNumbers(title);
-          const incomingOrdinal = FR_ORDINAL_EVENT_RE.test(title);
+          const incomingOrdinal = frEventOrdinal(title);
           const supportingPriors = inc.sources.flatMap(source => {
             if (source.isLowConfidenceSignal || source.reportKind === 'denial') return [];
             const prior = this.reportSnapshots.get(source.reportId);
@@ -1328,7 +1353,7 @@ export class IncidentTracker {
             return priorDistricts.size > 0 && ![...incomingDistricts].some(d => priorDistricts.has(d));
           })) continue;
           if (supportingPriors.some(prior =>
-            FR_ORDINAL_EVENT_RE.test(normalizeIncidentText(prior.title)) !== incomingOrdinal)) continue;
+            frEventOrdinal(normalizeIncidentText(prior.title)) !== incomingOrdinal)) continue;
 
           const isCrossClass = classified.incidentClass !== inc.incidentClass
             && classified.incidentClass !== 'unknown'
