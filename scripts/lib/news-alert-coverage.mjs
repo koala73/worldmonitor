@@ -193,21 +193,22 @@ export function matchedAnchorId(decision, variant) {
 }
 
 /**
- * The canonical same-edition anchors (`[{ id, title }]`) when a compound
- * rewrite check unanimously matched two or more single-event anchors on
- * `variant`, or null for a single-anchor match, split vote, cooldown,
- * cross-edition match, or when any matched anchor is itself a multi-event
- * roundup (where folding could grant a receipt for an unseen clause).
+ * The earlier same-edition alerts (`[{ id, title }]`) this headline is folded
+ * into: whoever it reaches is recorded on them instead of on an anchor of its
+ * own. That is the one alert the check matched, or every alert a compound
+ * headline unanimously matched. Empty when nothing matched, the votes named
+ * different alerts, or a compound headline matched a roundup, whose recipients
+ * count as having a second story this headline may not carry.
  */
-export function matchedCompoundAnchors(decision, variant) {
-  if (!decision || decision.cooldown || !decision.compound || !decision.unanimousCompound) return null;
-  if (typeof variant !== 'string' || !variant || !Array.isArray(decision.anchors) || decision.anchors.length < 2) return null;
-  const prefix = `${variant}:`;
-  return decision.anchors.every(a =>
-    typeof a?.id === 'string' && a.id.startsWith(prefix)
-    && typeof a.title === 'string' && !isMultiEventAnchorTitle(a.title))
-    ? decision.anchors
-    : null;
+export function foldTargetsFor(decision, variant) {
+  if (!decision?.anchor || decision.cooldown || !variant) return [];
+  const sameEdition = a => a.id.startsWith(`${variant}:`);
+  if (decision.anchorIds?.length === 1) {
+    const { id, title } = decision.anchor;
+    return sameEdition(decision.anchor) ? [{ id, title }] : [];
+  }
+  if (!decision.unanimousCompound) return [];
+  return decision.anchors.every(a => sameEdition(a) && !isMultiEventAnchorTitle(a.title)) ? decision.anchors : [];
 }
 
 /** Whether the event can be checked against earlier alerts at all. */
@@ -1068,146 +1069,72 @@ function mergeReceiptTimestamps(target, source, cutoff, now) {
   }
 }
 
+// Drop a receipt set's expired rows, add the new ones, and keep it for its window.
+const receiptWrites = (key, receipts, windowMs, now) => [
+  ['ZREMRANGEBYSCORE', key, '-inf', now - windowMs],
+  ['ZADD', key, 'GT', ...[...receipts].flatMap(([member, at]) => [at, member])],
+  ['EXPIRE', key, windowMs / 1000],
+];
+
+// One delivered alert is one delivery receipt per user, whatever number of
+// stories it was folded into, because cluster pacing counts stories with a
+// receipt. It goes on the first story where the user holds no fresh one: a user
+// who had A and now gets A+B counts two, a user who had neither counts one.
+// Unreadable receipts put everyone on the first story.
+async function deliveriesByStory(storyIds, userIds, { now, pipeline }) {
+  const rows = storyIds.length > 1
+    ? await readUserAnchorScores(deliveryRecipientsKey, storyIds, userIds, pipeline)
+    : null;
+  const cutoff = now - STORY_COOLDOWN_WINDOW_MS;
+  const byStory = new Map();
+  userIds.forEach((userId, u) => {
+    const open = rows ? rows.findIndex(row => !(Number(row.result[u] ?? NaN) > cutoff)) : 0;
+    const storyId = storyIds[Math.max(open, 0)];
+    if (!byStory.has(storyId)) byStory.set(storyId, new Map());
+    byStory.get(storyId).set(userId, now);
+  });
+  return byStory;
+}
+
 /**
- * Make a delivered (or held) headline an anchor for 48 hours and add the users
- * it reached. When `matchedAnchorId` names an existing canonical anchor on the
- * same edition, fold the new recipients directly into that canonical anchor
- * (without spawning a duplicate anchor entry) so shortlist slots stay clean
- * and recipients never drift across copies of the same story. When
- * `matchedAnchors` names two or more unanimously matched constituent anchors
- * from a compound roundup on the same edition, fold the newly reached (and
- * cross-edition/deduped) recipients into each constituent anchor without
- * spawning a partial-recipient compound anchor that could later hijack single-
- * story matches and re-page already-alerted subscribers. `dedupedUserIds`
- * (users already alerted via exact-title dedup or another edition) are written
- * to `recipientsKey` only, never `deliveryRecipientsKey`, so they are skipped
- * on later rewrites without inflating cluster pacing counts.
- * `exactOnlyUserTimestamps` (e.g. primary-skipped users on a compound fold who
- * already hold per-anchor receipts) are written only to the headline's own
- * exact-title `recipientsKey` for Stage 2a cross-edition checks. Best effort.
+ * Record who a delivered (or held) headline reached, for 48 hours. With
+ * `foldTargets` (foldTargetsFor) they are added to each of those anchors and
+ * the headline gets no anchor of its own: an anchor holding only the users a
+ * repeat reached would match later wordings and alert everyone else again.
+ * Without it the headline becomes an anchor.
+ *
+ * `dedupedUserTimestamps` (userId -> ms) are users who already had this exact
+ * headline, here or on another edition; they count as recipients but not as
+ * deliveries, which pace a cluster. `exactOnlyUserTimestamps` are users skipped
+ * because they had the matched alerts. Everyone is recorded on the headline's
+ * own exact title, which the cross-edition check reads. Best effort.
  */
 export async function recordAlertAnchor(event, userIds, {
-  now = Date.now(), pipeline = defaultRedisPipeline, matchedAnchorId = null, matchedAnchorTitle = null,
-  matchedAnchors = null, dedupedUserIds = [], dedupedUserTimestamps = null, exactOnlyUserTimestamps = null,
+  now = Date.now(), pipeline = defaultRedisPipeline, foldTargets = [],
+  dedupedUserTimestamps = null, exactOnlyUserTimestamps = null,
 } = {}) {
   if (!rewriteCheckApplies(event)) return false;
   const directUsers = [...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean))];
   const cutoff = now - REWRITE_WINDOW_MS;
-  const receiptByUser = new Map();
-  mergeReceiptTimestamps(receiptByUser, dedupedUserTimestamps, cutoff, now);
-  for (const uid of (Array.isArray(dedupedUserIds) ? dedupedUserIds : [])) {
-    if (uid && !receiptByUser.has(uid)) receiptByUser.set(uid, now);
-  }
-  for (const uid of directUsers) receiptByUser.set(uid, now);
-  const exactReceiptByUser = new Map(receiptByUser);
-  mergeReceiptTimestamps(exactReceiptByUser, exactOnlyUserTimestamps, cutoff, now);
-  const id = anchorIdFor(event.variant, event.payload.title);
-  const matched = typeof matchedAnchorId === 'string' && matchedAnchorId.startsWith(`${event.variant}:`) && matchedAnchorId !== id
-    ? matchedAnchorId : null;
-  const compoundTargets = !matched && Array.isArray(matchedAnchors)
-    ? matchedAnchors.filter((a, i, arr) =>
-      typeof a?.id === 'string' && a.id.startsWith(`${event.variant}:`) && a.id !== id
-      && typeof a?.title === 'string' && !isMultiEventAnchorTitle(a.title)
-      && arr.findIndex(b => b?.id === a.id) === i)
-    : [];
-  const foldedCompound = compoundTargets.length >= 2;
-  if (!foldedCompound && !receiptByUser.size) return false;
-  if (foldedCompound && !receiptByUser.size && !exactReceiptByUser.size) return false;
-  const allReceipts = [...receiptByUser.entries()].flatMap(([userId, ts]) => [ts, userId]);
-  const exactReceipts = [...exactReceiptByUser.entries()].flatMap(([userId, ts]) => [ts, userId]);
-  const directReceipts = directUsers.flatMap(userId => [now, userId]);
-  const maxReceiptTs = receiptByUser.size ? Math.max(...receiptByUser.values()) : 0;
-  let commands;
-  if (foldedCompound) {
-    commands = [];
-    if (allReceipts.length) {
-      let refreshedAnchor = false;
-      for (const target of compoundTargets) {
-        if (typeof target.title === 'string' && target.title.length > 0) {
-          commands.push(['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: target.id, title: target.title.slice(0, 2000) })]);
-          refreshedAnchor = true;
-        }
-        commands.push(
-          ['ZREMRANGEBYSCORE', recipientsKey(target.id), '-inf', cutoff],
-          ['ZADD', recipientsKey(target.id), 'GT', ...allReceipts],
-          ['EXPIRE', recipientsKey(target.id), REWRITE_WINDOW_MS / 1000],
-        );
-      }
-      if (refreshedAnchor) {
-        commands.push(['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000]);
-      }
-      // Record each user's compound delivery in one constituent anchor's
-      // deliveryRecipientsKey — choosing the first constituent anchor where
-      // that user does not already hold a fresh delivery receipt — so a user
-      // who previously got A and now receives A+B counts as 2 deliveries for
-      // cluster pacing, while a user who had neither still counts as 1.
-      if (directUsers.length) {
-        const cooldownCutoff = now - STORY_COOLDOWN_WINDOW_MS;
-        const deliveryTargetIds = compoundTargets.map(t => t.id);
-        const existingDeliveries = await readUserAnchorScores(
-          deliveryRecipientsKey, deliveryTargetIds, directUsers, pipeline, 1, 1_000,
-        );
-        const deliveriesByTarget = new Map();
-        for (let u = 0; u < directUsers.length; u++) {
-          let chosenId = compoundTargets[0].id;
-          if (existingDeliveries) {
-            for (let t = 0; t < deliveryTargetIds.length; t++) {
-              const raw = existingDeliveries[t]?.result?.[u];
-              const score = raw != null ? Number(raw) : NaN;
-              if (!Number.isFinite(score) || score <= cooldownCutoff) {
-                chosenId = deliveryTargetIds[t];
-                break;
-              }
-            }
-          }
-          if (!deliveriesByTarget.has(chosenId)) deliveriesByTarget.set(chosenId, []);
-          deliveriesByTarget.get(chosenId).push(now, directUsers[u]);
-        }
-        for (const [targetId, pairs] of deliveriesByTarget) {
-          commands.push(
-            ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', cooldownCutoff],
-            ['ZADD', deliveryRecipientsKey(targetId), ...pairs],
-            ['EXPIRE', deliveryRecipientsKey(targetId), STORY_COOLDOWN_WINDOW_MS / 1000],
-          );
-        }
-      }
+  const receipts = new Map();
+  mergeReceiptTimestamps(receipts, dedupedUserTimestamps, cutoff, now);
+  for (const uid of directUsers) receipts.set(uid, now);
+  const ownReceipts = new Map(receipts);
+  mergeReceiptTimestamps(ownReceipts, exactOnlyUserTimestamps, cutoff, now);
+  if (!ownReceipts.size) return false;
+
+  const { title } = event.payload;
+  const id = anchorIdFor(event.variant, title);
+  const commands = receiptWrites(recipientsKey(id), ownReceipts, REWRITE_WINDOW_MS, now);
+  if (receipts.size) {
+    const stories = foldTargets.length ? foldTargets : [{ id, title }];
+    const latest = Math.max(...receipts.values());
+    const members = new Map(stories.map(story => [JSON.stringify({ id: story.id, title: String(story.title).slice(0, 2000) }), latest]));
+    commands.push(...receiptWrites(anchorsKey(event.variant), members, REWRITE_WINDOW_MS, now));
+    for (const target of foldTargets) commands.push(...receiptWrites(recipientsKey(target.id), receipts, REWRITE_WINDOW_MS, now));
+    for (const [storyId, deliveries] of await deliveriesByStory(stories.map(story => story.id), directUsers, { now, pipeline })) {
+      commands.push(...receiptWrites(deliveryRecipientsKey(storyId), deliveries, STORY_COOLDOWN_WINDOW_MS, now));
     }
-    if (exactReceipts.length) {
-      commands.push(
-        ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', cutoff],
-        ['ZADD', recipientsKey(id), 'GT', ...exactReceipts],
-        ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
-      );
-    }
-  } else {
-    const targetId = matched ?? id;
-    const refreshCanonical = matched && typeof matchedAnchorTitle === 'string' && matchedAnchorTitle.length > 0;
-    commands = [
-      ...(!matched ? [
-        ['ZREMRANGEBYSCORE', anchorsKey(event.variant), '-inf', cutoff],
-        ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id, title: String(event.payload.title).slice(0, 2000) })],
-        ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
-      ] : refreshCanonical ? [
-        ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: matched, title: matchedAnchorTitle.slice(0, 2000) })],
-        ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
-      ] : []),
-      ['ZREMRANGEBYSCORE', recipientsKey(targetId), '-inf', cutoff],
-      ['ZADD', recipientsKey(targetId), 'GT', ...allReceipts],
-      ['EXPIRE', recipientsKey(targetId), REWRITE_WINDOW_MS / 1000],
-      // When folding headline B into canonical anchor A, also record B's own
-      // recipientsKey (without creating an anchor or delivery receipt) so Stage 2a
-      // exact-title cross-edition checks still find B after the 30m dedup TTL expires.
-      ...(matched ? [
-        ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', cutoff],
-        ['ZADD', recipientsKey(id), 'GT', ...allReceipts],
-        ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
-      ] : []),
-      ...(directReceipts.length ? [
-        ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', now - STORY_COOLDOWN_WINDOW_MS],
-        ['ZADD', deliveryRecipientsKey(targetId), ...directReceipts],
-        ['EXPIRE', deliveryRecipientsKey(targetId), STORY_COOLDOWN_WINDOW_MS / 1000],
-      ] : []),
-    ];
   }
   try {
     const rows = await pipeline(commands, { timeoutMs: 1_000 });

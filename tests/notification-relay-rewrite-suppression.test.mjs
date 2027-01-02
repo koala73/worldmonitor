@@ -1837,7 +1837,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     await recordAlertAnchor(alert(A1, 'full'), ['user-1'], { now: t0, pipeline });
     const canonicalId = `full:${newsPublisherCoverageKey(A1).split(':').pop()}`;
     await recordAlertAnchor(alert(A2, 'full'), ['user-2'], {
-      now: t46h, pipeline, matchedAnchorId: canonicalId, matchedAnchorTitle: A1,
+      now: t46h, pipeline, foldTargets: [{ id: canonicalId, title: A1 }],
     });
     // At t49h (> 48h after t0, 3h after t46h), canonical anchor is still retrievable
     // for user-2 while user-1's t0 receipt has expired past REWRITE_WINDOW_MS.
