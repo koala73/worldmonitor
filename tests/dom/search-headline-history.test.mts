@@ -121,6 +121,7 @@ function registerLoadedNews(): void {
     id: `https://loaded.example/${index}`,
     title,
     subtitle: 'Loaded Source',
+    publishedAt: NOW - HOUR,
     data: { link: `https://loaded.example/${index}` },
   })));
   loadedText = new Map(loadedNews.map((title) => [headlineTitleKey(title), `${title}\nLoaded Source`.toLowerCase()]));
@@ -177,8 +178,50 @@ describe('Cmd+K headline history', () => {
       el.querySelector('.search-result-title')?.textContent, el.querySelector('.search-result-subtitle')?.textContent,
     ]);
     expect(rows).toEqual([
-      [loadedNews[0], 'The National · 5h ago · 3 sources'],
       ['Abu Dhabi reports one person hurt by falling debris on building', 'Reuters World · 1h ago'],
+      [loadedNews[0], 'The National · 5h ago · 3 sources'],
+    ]);
+  });
+
+  it.each(['desktop', 'mobile'] as const)('ranks fresher unserved breaking news above older loaded news (%s)', async (viewport) => {
+    loadedNews = ['Abu Dhabi tourism numbers rose last quarter'];
+    serverAnswers.set('abu dhabi', [
+      headline("1 injured as debris falls in Abu Dhabi's Sweihan", 'https://www.khaleejtimes.com/sweihan', 'Khaleej Times', 0.25),
+    ]);
+    openModal(viewport);
+    modal!.registerSource('news', [{
+      id: 'https://loaded.example/old',
+      title: loadedNews[0]!,
+      subtitle: 'The National · 48h ago',
+      matchSubtitle: 'The National',
+      publishedAt: NOW - 48 * HOUR,
+      data: { link: 'https://loaded.example/old' },
+    }]);
+    await search('abu dhabi');
+    expect(rows().map((row) => row.title)).toEqual([
+      "1 injured as debris falls in Abu Dhabi's Sweihan",
+      'Abu Dhabi tourism numbers rose last quarter',
+    ]);
+  });
+
+  it('ranks an exact pasted unserved title above a loaded item containing it as a substring', async () => {
+    const pasted = 'Abu Dhabi: Nepali national injured by falling debris';
+    loadedNews = [`Updates: ${pasted} and airport delays`];
+    serverAnswers.set(pasted.toLowerCase(), [
+      headline(pasted, 'https://gulfnews.com/debris', 'Gulf News', 2),
+    ]);
+    openModal();
+    modal!.registerSource('news', [{
+      id: 'https://loaded.example/sub',
+      title: loadedNews[0]!,
+      subtitle: 'BBC World · 1h ago',
+      matchSubtitle: 'BBC World',
+      publishedAt: NOW - HOUR,
+      data: { link: 'https://loaded.example/sub' },
+    }]);
+    await search(pasted);
+    expect(rows().map((row) => [row.title, row.subtitle])).toEqual([
+      [pasted, 'Gulf News · 2h ago · 2 sources'],
     ]);
   });
 
@@ -510,13 +553,13 @@ describe('Cmd+K headline history', () => {
     await search('hormuz');
     expect(rows().map((row) => row.title).slice(0, 3)).toEqual([
       'Hormuz shipping insurance rises',
-      'Strait of Hormuz tanker seized',
       'Hormuz patrols doubled',
+      'Hormuz transit fees proposed',
     ]);
     expect(rows()).toHaveLength(5);
     // The phone sheet hides subtitles; history headlines carry the class that keeps theirs.
     const marked = [...document.querySelectorAll('.search-result-item.search-result-headline .search-result-title')]
       .map((title) => title.textContent);
-    expect(marked).toEqual(['Strait of Hormuz tanker seized', 'Hormuz patrols doubled']);
+    expect(marked).toEqual(['Hormuz patrols doubled', 'Hormuz transit fees proposed']);
   });
 });

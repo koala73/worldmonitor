@@ -31,8 +31,16 @@ export interface StoryHeadline {
 }
 
 const SAME_STORY_WINDOW_MS = 24 * 60 * 60 * 1000;
-const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-const NUMBER_RE = new RegExp(`\\d+(?:[.,]\\d+)*|\\b(?:${NUMBER_WORDS.join('|')})\\b`, 'g');
+const NUMBER_WORDS: Readonly<Record<string, number | string>> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5,
+  six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+  thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  hundred: 100, thousand: 1000, million: 1_000_000, billion: 1_000_000_000,
+  dozen: 12, dozens: 'dozens',
+};
+const NUMBER_RE = new RegExp(`\\d+(?:[.,]\\d+)*|\\b(?:${Object.keys(NUMBER_WORDS).join('|')})\\b`, 'g');
 const MAX_REMEMBERED_TITLES = 1000;
 
 /** Digits of any script as 0-9: a script's digits are consecutive code points, zero first. */
@@ -48,16 +56,30 @@ function asciiDigits(text: string): string {
     .replace(/\u066C/g, ',');
 }
 
-interface TitleFeatures { vector: StoryVector | null; numbers: Set<number> }
+/**
+ * Canonical value for one matched number token. Never returns NaN: multi-dot
+ * versions or dates ("3.1.2", "02.01.2027") stay distinct strings instead of
+ * collapsing to NaN (which Set.has treats as equal to itself).
+ */
+function parseNumberToken(text: string): number | string {
+  const word = NUMBER_WORDS[text];
+  if (word !== undefined) return word;
+  // Single comma with 1-2 trailing digits is a decimal comma ("2,4"), never a thousands separator.
+  if (/^\d+,\d{1,2}$/.test(text)) return Number(text.replace(',', '.'));
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text) || /^\d+(?:\.\d+)?$/.test(text)) {
+    const parsed = Number(text.replace(/,/g, ''));
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return text;
+}
+
+interface TitleFeatures { vector: StoryVector | null; numbers: Set<number | string> }
 const features = new Map<string, TitleFeatures>();
 
 function titleFeatures(title: string): TitleFeatures {
   let known = features.get(title);
   if (!known) {
-    const numbers = new Set((asciiDigits(title.toLowerCase()).match(NUMBER_RE) ?? []).map((text) => {
-      const word = NUMBER_WORDS.indexOf(text);
-      return word >= 0 ? word : Number(text.replace(/,/g, ''));
-    }));
+    const numbers = new Set((asciiDigits(title.toLowerCase()).match(NUMBER_RE) ?? []).map(parseNumberToken));
     known = { vector: storyVector(title), numbers };
     if (features.size >= MAX_REMEMBERED_TITLES) features.clear();
     features.set(title, known);

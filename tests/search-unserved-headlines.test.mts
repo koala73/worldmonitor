@@ -193,6 +193,46 @@ describe('headlines the digest had no slot for', () => {
     revoked = [SWEIHAN_GULF.link];
     assert.deepEqual((await find('nepali')).headlines, []);
   });
+
+  it('finds English unserved headlines when searching from a non-English dashboard edition', async () => {
+    await unserved([SWEIHAN_GULF], [], [], 'en');
+    for (const lang of ['ar', 'fr']) {
+      history.resetPools();
+      assert.deepEqual(
+        (await find('abu dhabi', HEADLINE_HISTORY_FREE_HOURS, lang)).headlines.map(h => h.link),
+        [SWEIHAN_GULF.link],
+        `${lang} edition fetches English feeds and must find English unserved headlines`,
+      );
+    }
+  });
+
+  it('keeps served history searchable when unserved-slot reads fail', async () => {
+    await writeHeadlineHistory([THIRD_TREMOR], 'full', 'en', Date.now());
+    const baseFetch = globalThis.fetch;
+    const warn = mock.method(console, 'warn', () => {});
+    try {
+      globalThis.fetch = async (input, init) => {
+        const batch = JSON.parse(String(init?.body)) as string[][];
+        if (batch.every(([verb, key]) => verb === 'HVALS' && String(key).startsWith('news:headline-unserved:'))) {
+          return Response.json(batch.map(() => ({ error: 'fixture unserved timeout' })));
+        }
+        return baseFetch(input, init);
+      };
+      history.resetPools();
+      const result = await find('abu dhabi', HEADLINE_HISTORY_FREE_HOURS);
+      assert.equal(result.state, 'complete');
+      assert.deepEqual(result.headlines.map(h => h.link), [THIRD_TREMOR.link]);
+    } finally {
+      warn.mock.restore();
+      globalThis.fetch = baseFetch;
+    }
+  });
+
+  it('keeps INTEL_SOURCES headlines through the persist link gate and into history', async () => {
+    const intel = row('Defense One', 'Pentagon tests new counter-drone interceptor in Gulf', 'https://www.defenseone.com/defense-systems/2027/01/counter-drone/1', '2027-01-02T06:15:00Z');
+    assert.equal(await unserved([intel]), true);
+    assert.deepEqual((await find('counter drone')).headlines.map(h => h.link), [intel.link]);
+  });
 });
 
 describe('rows past the per-feed cap', () => {
@@ -218,6 +258,11 @@ describe('rows past the per-feed cap', () => {
       await unserved([], [], rows, 'fr');
       assert.deepEqual((await find('drone toulon', HEADLINE_HISTORY_FREE_HOURS, 'fr')).headlines.map(h => h.source), ['Franceinfo'], variant);
     }
+  });
+
+  it('caps searchOverflowItems per feed so one busy feed cannot bloat cached entries', () => {
+    const late: [string, number][] = Array.from({ length: 80 }, (_, i) => [`Dépêche régionale numéro ${i}`, i + 1]);
+    assert.equal(parse(FRANCEINFO, 'www.franceinfo.fr', late).length, 50);
   });
 
   it('are kept when they are no use to the alert pool, each once', () => {
@@ -322,10 +367,15 @@ describe('one row per story', () => {
     assert.ok(links.includes('https://www.cnbc.com/b'), `the markets story stays listed: ${links}`);
   });
 
-  it('reads numbers in any script', () => {
+  it('reads numbers in any script, keeps versions/dates and word counts >10 apart, and equates comma decimals', () => {
     assert.equal(near('زلزال بقوة ٢٫٢ درجة يضرب أبوظبي اليوم', 'زلزال بقوة ٢٫٤ درجة يضرب أبوظبي اليوم'), false, 'Arabic digits');
     assert.equal(near('زلزال بقوة ٢٫٤ درجة يضرب أبوظبي اليوم', 'زلزال بقوة 2.4 درجة يضرب أبوظبي اليوم'), true, 'one number, two scripts');
     assert.equal(near('दिल्ली में ३ मंजिला इमारत गिरी, राहत कार्य जारी', 'दिल्ली में ५ मंजिला इमारत गिरी, राहत कार्य जारी'), false, 'Devanagari digits');
+    assert.equal(near('Security advisory for OpenSSL 3.1.2 critical flaw', 'Security advisory for OpenSSL 3.4.5 critical flaw'), false, 'multi-dot versions never collapse to NaN');
+    assert.equal(near('Advisory published 02.01.2027 for regional airspace', 'Advisory published 03.01.2027 for regional airspace'), false, 'dotted dates never collapse to NaN');
+    assert.equal(near('One killed in Abu Dhabi building debris strike', 'Eleven killed in Abu Dhabi building debris strike'), false, 'number words past ten still conflict');
+    assert.equal(near('2 killed in Abu Dhabi building debris strike', 'Dozens killed in Abu Dhabi building debris strike'), false, 'digit vs dozens still conflicts');
+    assert.equal(near('Séisme de magnitude 2,4 enregistré à Abou Dabi', 'Séisme de magnitude 2.4 enregistré à Abou Dabi'), true, 'European decimal comma matches dot');
   });
 
   it('lists a second article of a publisher the row already names', async () => {

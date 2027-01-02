@@ -233,6 +233,9 @@ const COUNTRY_ITEMS_PER_FEED = 100;
 // for the alert pool (#11492), decoupling breaking-wire alert ingestion from
 // the dashboard's ITEMS_PER_FEED=5 UI cap while bounding per-feed cache size.
 const ALERT_OVERFLOW_MAX_PER_FEED = 50;
+// Bounds per-feed searchOverflowItems so one busy feed cannot bloat rss:feed:v11
+// past encodeFeedEntry's 128 KiB limit across all 62 warmed full:* builds.
+const SEARCH_OVERFLOW_MAX_PER_FEED = ALERT_OVERFLOW_MAX_PER_FEED;
 const MAX_ITEMS_PER_CATEGORY = 20;
 function capCategory(items: ParsedItem[]): ParsedItem[] {
   return items.slice(0, MAX_ITEMS_PER_CATEGORY);
@@ -2125,7 +2128,9 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
           }
         }
         if (forAlerts) alertOverflowItems.push(overflowItem);
-        else if (fresh && link) searchOverflowItems.push(overflowItem);
+        else if (fresh && link && searchOverflowItems.length < SEARCH_OVERFLOW_MAX_PER_FEED) {
+          searchOverflowItems.push(overflowItem);
+        }
       }
       continue;
     }
@@ -4111,16 +4116,14 @@ function expectedPublisherHostsForItem(
 // server-owned registry, never from upstream item metadata. Build once so
 // each story lookup stays independent of the number of configured feeds.
 const registeredFeedHostsBySource = new Map<string, Set<string>>();
-for (const categories of Object.values(VARIANT_FEEDS)) {
-  for (const feeds of Object.values(categories)) {
-    for (const feed of feeds) {
-      const host = feedPublisherHost(feed.url);
-      if (!host) continue;
-      const hosts = registeredFeedHostsBySource.get(feed.name) ?? new Set<string>();
-      hosts.add(host);
-      for (const linkHost of feed.linkHosts ?? []) hosts.add(linkHost);
-      registeredFeedHostsBySource.set(feed.name, hosts);
-    }
+for (const feeds of [...Object.values(VARIANT_FEEDS).flatMap((categories) => Object.values(categories)), INTEL_SOURCES]) {
+  for (const feed of feeds) {
+    const host = feedPublisherHost(feed.url);
+    if (!host) continue;
+    const hosts = registeredFeedHostsBySource.get(feed.name) ?? new Set<string>();
+    hosts.add(host);
+    for (const linkHost of feed.linkHosts ?? []) hosts.add(linkHost);
+    registeredFeedHostsBySource.set(feed.name, hosts);
   }
 }
 
@@ -4323,6 +4326,42 @@ function historyHeadline(item: AlertOverflowItem): ServedHeadline {
   };
 }
 
+/** Project unserved candidates into slim rows before handing off to waitUntil so full ParsedItems can GC. */
+function collectUnservedHeadlines(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  overflow: readonly AlertOverflowItem[],
+  lang: string,
+  now: number,
+): ServedHeadline[] {
+  // By wording, as history stores them: two feeds can title one article differently.
+  const wording = (item: AlertOverflowItem): string => `${item.link}\n${headlineTitleKey(item.title)}`;
+  const shown = new Set(served.map(wording));
+  return [...servable, ...overflow]
+    .filter((item) => item.publishedAt >= now - UNSERVED_MAX_AGE_MS && !shown.has(wording(item)) && isHeadlineInLanguage(item, lang))
+    .map(historyHeadline);
+}
+
+async function writeUnservedHeadlinesChecked(
+  items: readonly ServedHeadline[],
+  variant: string,
+  lang: string,
+  now: number,
+): Promise<boolean> {
+  try {
+    const confirmed = await writeUnservedHeadlines(items, variant, lang, now);
+    if (!confirmed) console.warn(`[digest] unserved headline write not confirmed for ${variant}:${lang}`);
+    return confirmed;
+  } catch (err) {
+    console.warn(`[digest] unserved headline write failed for ${variant}:${lang}:`, err);
+    captureSilentError(err, {
+      tags: { surface: 'news', component: 'headline-history', stage: 'write-unserved', variant, lang },
+      fingerprint: ['headline-history', 'write-unserved-threw'],
+    });
+    return false;
+  }
+}
+
 /**
  * Record the headlines this build fetched and had no slot for, so Cmd+K finds
  * a story the category and feed caps kept off the dashboard. In the digest's
@@ -4337,15 +4376,8 @@ async function recordUnservedHeadlines(
   now: number,
 ): Promise<boolean> {
   try {
-    // By wording, as history stores them: two feeds can title one article differently.
-    const wording = (item: AlertOverflowItem): string => `${item.link}\n${headlineTitleKey(item.title)}`;
-    const shown = new Set(served.map(wording));
-    const items = [...servable, ...overflow]
-      .filter((item) => item.publishedAt >= now - UNSERVED_MAX_AGE_MS && !shown.has(wording(item)) && isHeadlineInLanguage(item, lang))
-      .map(historyHeadline);
-    const confirmed = await writeUnservedHeadlines(items, variant, lang, now);
-    if (!confirmed) console.warn(`[digest] unserved headline write not confirmed for ${variant}:${lang}`);
-    return confirmed;
+    const items = collectUnservedHeadlines(servable, served, overflow, lang, now);
+    return await writeUnservedHeadlinesChecked(items, variant, lang, now);
   } catch (err) {
     console.warn(`[digest] unserved headline write failed for ${variant}:${lang}:`, err);
     captureSilentError(err, {
@@ -5229,10 +5261,11 @@ async function buildDigest(
     trace?.mark('writes');
     const headlineHistoryWrite = recordServedHeadlines(allSliced, variant, lang, storyTrackingDeadlineAt);
     // About ten times the served rows, so it never runs on the response's time:
-    // the platform finishes it after the response. Without one (tests, self-host
-    // without waitUntil) it runs detached.
+    // project slim rows now so full ParsedItems (with descriptions) can GC, then
+    // let the platform finish the Redis write after the response.
+    const unservedItems = collectUnservedHeadlines(servableItems, allSliced, unservedOverflow, lang, now);
     const unservedWrite = new Promise<void>((resolve) => setTimeout(resolve, 0))
-      .then(() => recordUnservedHeadlines(servableItems, allSliced, unservedOverflow, variant, lang, now));
+      .then(() => writeUnservedHeadlinesChecked(unservedItems, variant, lang, now));
     getUsageScope()?.ctx?.waitUntil(unservedWrite);
 
     // Record changes before persisting the new labels: a story whose entry

@@ -154,16 +154,16 @@ const MAX_INDEXES = 6;
  * with no copy, 12 is three four-request queries in ten minutes, and after
  * that the loaded headlines are still searched; only the history rows wait.
  *
- * What it caps. One caller reads at most 72 indexes an hour. A 24-hour read
- * of a large cell is about 0.6 to 1 MB, so about 70 MB an hour, where the
- * route limit alone (60 requests a minute) allowed about 3.6 GB. The Pro
- * route reads at most about 4 MB (English, 7 days; a 3-day language about
- * 3 MB, a 1-day language the same as the 24-hour route), so at most about
- * 290 MB an hour, and that route needs a Pro account.
- * Cell sizes, estimated on production 2026-11-17 from the digest accumulators
- * at 300 bytes a value: 37 cells read 0.5 MB or more for 24 hours, and 34 of
- * them are not English (full/pt, tech/zh and full/zh are as large as full/en),
- * so the language is no discount.
+ * What it caps. One caller reads at most 72 indexes an hour. With unserved
+ * headlines included (~3 MB for full/en), a 24-hour read of a large cell is
+ * about 4 MB (about 290 MB an hour, where the route limit alone at 60 req/min
+ * would allow over 14 GB). The Pro route reads at most about 7 MB (English,
+ * 7 days served + 24 hours unserved; a 3-day language about 6 MB), so at most
+ * about 500 MB an hour, and that route needs a Pro account.
+ * Served cell sizes, estimated on production 2026-11-17 from the digest
+ * accumulators at 300 bytes a value: 37 cells read 0.5 MB or more for 24 hours,
+ * and 34 of them are not English (full/pt, tech/zh and full/zh are as large as
+ * full/en), so the language is no discount.
  */
 const INDEX_READ_SCOPE = 'headline-history-index-read:caller';
 const INDEX_READS_PER_CALLER = 12;
@@ -383,36 +383,58 @@ const UNREADABLE: HeadlineIndex = { readable: false, entries: [] };
 
 async function readIndex(variant: string, lang: string, windowHours: number, nowMs: number): Promise<HeadlineIndex> {
   const cutoff = nowMs - windowHours * HOUR_MS;
-  const keys: string[] = [];
+  const servedKeyList: string[] = [];
   for (let day = Math.floor(cutoff / DAY_MS); day <= Math.floor(nowMs / DAY_MS); day += 1) {
-    keys.push(headlineHistoryBucketKey(variant, lang, day * DAY_MS));
+    servedKeyList.push(headlineHistoryBucketKey(variant, lang, day * DAY_MS));
   }
-  const servedKeys = keys.length;
   const unservedMs = Math.min(windowHours, UNSERVED_HOURS) * HOUR_MS;
-  for (let slot = Math.floor((nowMs - unservedMs) / UNSERVED_SLOT_MS); slot <= Math.floor(nowMs / UNSERVED_SLOT_MS); slot += 1) {
-    keys.push(unservedSlotKey(variant, lang, slot * UNSERVED_SLOT_MS));
+  const unservedKeyList: string[] = [];
+  // Non-English editions also fetch and serve English feeds (isServerFeedReachableForLanguage),
+  // while unserved writes stay language-scoped to avoid 62x write amplification.
+  // Reading the edition's English unserved slots alongside the locale's own keeps
+  // non-English Cmd+K users from missing ~95% of unserved headlines at zero write cost.
+  const unservedLangs = lang === 'en' ? ['en'] : [lang, 'en'];
+  for (const unservedLang of unservedLangs) {
+    for (let slot = Math.floor((nowMs - unservedMs) / UNSERVED_SLOT_MS); slot <= Math.floor(nowMs / UNSERVED_SLOT_MS); slot += 1) {
+      unservedKeyList.push(unservedSlotKey(variant, unservedLang, slot * UNSERVED_SLOT_MS));
+    }
   }
-  const results = await runRedisPipeline(keys.map((key) => ['HVALS', key]), false);
-  // A short or errored read is not an empty index.
-  if (results.length !== keys.length) return UNREADABLE;
-  if (results.some((result) => result?.error || !Array.isArray(result?.result))) return UNREADABLE;
+  // Keep served and unserved reads in separate pipelines: a slow or failed
+  // unserved-slot read degrades to served history instead of failing search closed.
+  const [servedResults, unservedResults] = await Promise.all([
+    runRedisPipeline(servedKeyList.map((key) => ['HVALS', key]), false),
+    runRedisPipeline(unservedKeyList.map((key) => ['HVALS', key]), false),
+  ]);
+  // A short or errored served read is not an empty index.
+  if (servedResults.length !== servedKeyList.length) return UNREADABLE;
+  if (servedResults.some((result) => result?.error || !Array.isArray(result?.result))) return UNREADABLE;
+
+  const unservedFailed = unservedResults.length !== unservedKeyList.length
+    || unservedResults.some((result) => result?.error || !Array.isArray(result?.result));
+  if (unservedFailed) {
+    console.warn(`[headline-history] unserved slot read degraded for ${variant}:${lang}`);
+  }
 
   // A headline served on several days is in several buckets: keep the copy
   // served last. A copy is one wording of one URL, so an article that was
   // retitled keeps a row for each wording it was served under.
   const byWording = new Map<string, PoolEntry>();
-  for (const [index, result] of results.entries()) {
-    const windowMs = index < servedKeys ? windowHours * HOUR_MS : unservedMs;
-    for (const raw of result.result as unknown[]) {
-      const entry = parseEntry(raw, windowMs);
-      if (!entry || entry.until < nowMs) continue;
-      const id = `${entry.link}\n${entry.key}`;
-      const seen = byWording.get(id);
-      // Served, then fetched without a slot: the newer copy, for the longer window.
-      if (seen) entry.until = seen.until = Math.max(entry.until, seen.until);
-      if (!seen || entry.lastServedAt > seen.lastServedAt) byWording.set(id, entry);
+  const ingest = (results: typeof servedResults, windowMs: number) => {
+    for (const result of results) {
+      if (result?.error || !Array.isArray(result?.result)) continue;
+      for (const raw of result.result as unknown[]) {
+        const entry = parseEntry(raw, windowMs);
+        if (!entry || entry.until < nowMs) continue;
+        const id = `${entry.link}\n${entry.key}`;
+        const seen = byWording.get(id);
+        // Served, then fetched without a slot: the newer copy, for the longer window.
+        if (seen) entry.until = seen.until = Math.max(entry.until, seen.until);
+        if (!seen || entry.lastServedAt > seen.lastServedAt) byWording.set(id, entry);
+      }
     }
-  }
+  };
+  ingest(servedResults, windowHours * HOUR_MS);
+  ingest(unservedResults, unservedMs);
   // Last served first, so a search that walks the entries in order meets the
   // copy to list for a title before its older copies, and so the wordings
   // kept for a URL are the ones served last.

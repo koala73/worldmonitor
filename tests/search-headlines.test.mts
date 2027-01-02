@@ -393,7 +393,11 @@ describe('headline search', () => {
       const reads = servedReads().map(command => command[1]!);
       assert.equal(reads.length, buckets, `${lang}: ${buckets} day buckets read`);
       assert.ok(reads.every(key => key.includes(`:full:${lang}:`)));
-      assert.equal(unservedReads().length, 5, `${lang}: unserved headlines are searched for 24 hours on every route`);
+      assert.equal(
+        unservedReads().length,
+        lang === 'en' ? 5 : 10,
+        `${lang}: unserved headlines are searched for 24 hours on every route (plus English fallback on non-English editions)`,
+      );
       const expected = [`Budget vote today ${lang}`];
       if (hours >= 72) expected.push(`Budget vote two days ago ${lang}`);
       if (hours >= 168) expected.push(`Budget vote six days ago ${lang}`);

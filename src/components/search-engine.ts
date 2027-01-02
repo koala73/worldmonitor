@@ -319,7 +319,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
     };
   }
 
-  const byType = new Map<SearchResultType, (SearchResult & { _score: number; _publishedAt?: number; _sources?: string[]; _joinOnly?: boolean })[]>();
+  const byType = new Map<SearchResultType, (SearchResult & { _score: number; _newsRank?: number; _publishedAt?: number; _sources?: string[]; _joinOnly?: boolean })[]>();
   let flightCallsign: string | null = null;
   const flightArg = query.startsWith('flight ') ? query.slice(7).trim() : '';
   const flightPrefixAllowed = (
@@ -386,7 +386,10 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
       }
       if (!wholeMatch && !multiWordMatch) continue;
 
+      const isHeadlineType = source.type === 'news' || source.type === 'headline';
       const matches = byType.get(source.type) ?? [];
+      const exactTitle = wholeMatch && titleLower.trim() === entityQuery;
+      const inTitleOrSubtitle = titleLower.includes(entityQuery) || subtitleLower.includes(entityQuery);
       const result = {
         type: source.type,
         id: item.id,
@@ -394,16 +397,21 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
         subtitle: item.subtitle,
         data: item.data,
         // A title that is the whole query outranks a prefix match, so a
-        // pasted headline lists the item it names first.
+        // pasted headline lists the item it names first. Exclude `headline`'s
+        // synthetic `searchText` pass-through from prefix scoring.
         _score: wholeMatch
           ? (
-            titleLower.trim() === entityQuery ? 3 : (
+            exactTitle ? 3 : (
               titleLower.startsWith(entityQuery)
               || subtitleLower.startsWith(entityQuery)
-              || searchTextLower.startsWith(entityQuery)
+              || (source.type !== 'headline' && searchTextLower.startsWith(entityQuery))
             ) ? 2 : 1
           )
           : 1,
+        // Headlines sort by the server's 3-tier rank (whole title 3 > phrase anywhere
+        // in title/subtitle 2 > out-of-order words 1), then newest first, so fresh
+        // breaking news beats older items regardless of where the query sits in the title.
+        _newsRank: isHeadlineType ? (exactTitle ? 3 : inTitleOrSubtitle ? 2 : 1) : undefined,
         _publishedAt: item.publishedAt ?? 0,
         _sources: [item.matchSubtitle ?? '', ...(item.otherSources ?? [])].filter(Boolean),
         _joinOnly: item.joinOnly,
@@ -427,9 +435,27 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
   // outlet's copy of a listed story adds its name to that row, not a row.
   const stories: { members: [StoryHeadline, ...StoryHeadline[]]; result: SearchResult; sources: string[] }[] = [];
   for (const type of RESULT_TYPE_PRIORITY) {
-    const matches = byType.get(type) ?? [];
-    matches.sort((left, right) => (right._score - left._score) || ((right._publishedAt ?? 0) - (left._publishedAt ?? 0)));
+    // Loaded news and server headline history both render as "News" to the user:
+    // rank them together by match quality then recency so fresh unserved breaking
+    // news (or an exact pasted title) is never buried under older loaded items.
+    // joinOnly rows run last so they always find their listed loaded row first.
+    if (type === 'headline') continue;
+    const isNewsPass = type === 'news';
+    const matches = isNewsPass
+      ? [...(byType.get('news') ?? []), ...(byType.get('headline') ?? [])]
+      : (byType.get(type) ?? []);
+    if (isNewsPass) {
+      matches.sort((left, right) =>
+        (Number(Boolean(left._joinOnly)) - Number(Boolean(right._joinOnly)))
+        || ((right._newsRank ?? 0) - (left._newsRank ?? 0))
+        || ((right._publishedAt ?? 0) - (left._publishedAt ?? 0))
+        || (right._score - left._score)
+        || (left.type === right.type ? 0 : left.type === 'news' ? -1 : 1));
+    } else {
+      matches.sort((left, right) => (right._score - left._score) || ((right._publishedAt ?? 0) - (left._publishedAt ?? 0)));
+    }
     let acceptedForType = 0;
+    const acceptedNewsByType = { news: 0, headline: 0 };
     for (const match of matches) {
       const candidate: SearchEntityMatch = {
         kind: 'result',
@@ -444,7 +470,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
       };
       const identity = searchMatchIdentity(candidate);
       if (seenIdentities.has(identity)) continue;
-      if (type === 'news' || type === 'headline') {
+      if (isNewsPass) {
         const headline = { title: match.title, source: match._sources?.[0] ?? '', publishedAt: match._publishedAt ?? 0 };
         const sources = onePerPublisher(match._sources ?? []);
         // A title typed or pasted whole is listed as itself.
@@ -459,15 +485,17 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
           if (story.sources.length > 1) story.result.storySources = story.sources;
           continue;
         }
-        if (match._joinOnly || acceptedForType >= resultPerTypeLimit(type, options.isMobile)) continue;
+        const matchKind = match.type === 'headline' ? 'headline' : 'news';
+        if (match._joinOnly || acceptedNewsByType[matchKind] >= resultPerTypeLimit(matchKind, options.isMobile)) continue;
         if (sources.length > 1) candidate.result.storySources = sources;
         stories.push({ members: [headline], result: candidate.result, sources });
+        acceptedNewsByType[matchKind] += 1;
       }
       seenIdentities.add(identity);
       entityMatches.push(candidate);
       acceptedForType += 1;
       // Headlines past the limit are still read: they may be copies of a listed story.
-      if (type !== 'news' && type !== 'headline' && acceptedForType >= resultPerTypeLimit(type, options.isMobile)) break;
+      if (!isNewsPass && acceptedForType >= resultPerTypeLimit(type, options.isMobile)) break;
     }
     if (entityMatches.length >= maxEntityResults) break;
   }
