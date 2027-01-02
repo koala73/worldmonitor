@@ -3,7 +3,7 @@ import type { AirportDelayAlert as ProtoAlert, AirportOpsSummary as ProtoOpsSumm
 import { createCircuitBreaker } from '@/utils/circuit-breaker';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
 import { AviationServiceClient } from '@/services/generated-rpc-clients';
-import { premiumFetch } from '@/services/premium-fetch';
+import { proFreshRpcFetch } from '@/services/premium-fetch';
 
 // ---- Consumer-friendly display types ----
 
@@ -320,11 +320,11 @@ function toDisplayDatePrice(p: ProtoDatePriceEntry): DatePrice {
 
 // ---- Client + circuit breakers ----
 
-// premiumFetch, not raw fetch: the three AviationStack-metered routes are in
-// PREMIUM_RPC_PATHS, and only premiumFetch attaches the Clerk Bearer for them.
-// Injection is path-gated inside premiumFetch, so the free aviation methods on
-// this same client (delays, ops summary, news, tracking) are unaffected.
-const client = new AviationServiceClient(getRpcBaseUrl(), { fetch: premiumFetch });
+// proFreshRpcFetch delegates all PREMIUM_RPC_PATHS methods to premiumFetch and
+// also attaches the Clerk Bearer for signed-in Pro users on optional-auth
+// flight searches (/api/aviation/v1/search-google-flights) without breaking
+// anonymous wms_ sessions on the free aviation routes.
+const client = new AviationServiceClient(getRpcBaseUrl(), { fetch: proFreshRpcFetch });
 
 function reviveDate(value: unknown): Date {
   if (value instanceof Date) {

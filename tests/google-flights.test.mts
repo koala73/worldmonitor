@@ -8,10 +8,11 @@ process.env.RELAY_SHARED_SECRET = 'test-secret';
 delete process.env.TREG_TOKEN;
 
 const { searchGoogleFlights } = await import('../server/worldmonitor/aviation/v1/search-google-flights.ts');
+const { __resetTregGuardsForTest } = await import('../server/worldmonitor/aviation/v1/_providers/treg_flights.ts');
 const { searchGoogleDates } = await import('../server/worldmonitor/aviation/v1/search-google-dates.ts');
 const { aviationHandler } = await import('../server/worldmonitor/aviation/v1/handler.ts');
 const { serverOptions } = await import('../server/gateway.ts');
-const { createAviationServiceRoutes } = await import('../src/generated/server/worldmonitor/aviation/v1/service_server.ts');
+const { ApiError, ValidationError, createAviationServiceRoutes } = await import('../src/generated/server/worldmonitor/aviation/v1/service_server.ts');
 
 type MockFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -378,18 +379,108 @@ describe('search error sanitization', () => {
 describe('searchGoogleFlights — Treg / Parallel backend', () => {
   const savedRelayUrl = process.env.WS_RELAY_URL;
   const savedTregToken = process.env.TREG_TOKEN;
+  const savedTregBudget = process.env.TREG_FLIGHTS_DAILY_BUDGET;
+  const savedValidKeys = process.env.WORLDMONITOR_VALID_KEYS;
+  const savedRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const savedRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  const TREG_API_KEY = 'treg-test-enterprise-key';
+  const entitledCtx = () => ({
+    request: new Request('https://api.worldmonitor.app/api/aviation/v1/search-google-flights', {
+      headers: { 'X-WorldMonitor-Key': TREG_API_KEY },
+    }),
+    pathParams: {},
+    headers: {},
+  }) as never;
+
+  const futureDate = (daysFromNow: number): string => {
+    const ms = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z') + daysFromNow * 86_400_000;
+    return new Date(ms).toISOString().slice(0, 10);
+  };
+
+  beforeEach(() => {
+    __resetTregGuardsForTest();
+    process.env.WORLDMONITOR_VALID_KEYS = TREG_API_KEY;
+    delete process.env.TREG_FLIGHTS_DAILY_BUDGET;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  });
 
   afterEach(() => {
+    __resetTregGuardsForTest();
     globalThis.fetch = originalFetch;
     if (savedRelayUrl === undefined) delete process.env.WS_RELAY_URL;
     else process.env.WS_RELAY_URL = savedRelayUrl;
     if (savedTregToken === undefined) delete process.env.TREG_TOKEN;
     else process.env.TREG_TOKEN = savedTregToken;
+    if (savedTregBudget === undefined) delete process.env.TREG_FLIGHTS_DAILY_BUDGET;
+    else process.env.TREG_FLIGHTS_DAILY_BUDGET = savedTregBudget;
+    if (savedValidKeys === undefined) delete process.env.WORLDMONITOR_VALID_KEYS;
+    else process.env.WORLDMONITOR_VALID_KEYS = savedValidKeys;
+    if (savedRedisUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+    else process.env.UPSTASH_REDIS_REST_URL = savedRedisUrl;
+    if (savedRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = savedRedisToken;
   });
 
-  it('calls Treg Parallel endpoint without needing WS_RELAY_URL and normalizes itineraries', async () => {
+  it('rejects anonymous callers before any Treg call when TREG_TOKEN is set', async () => {
     delete process.env.WS_RELAY_URL;
     process.env.TREG_TOKEN = 'treg_test_token_123';
+    let tregCalls = 0;
+    mockFetch(async (input) => {
+      if (urlOf(input).includes('treg.to')) tregCalls++;
+      return Response.json({ results: [] });
+    });
+
+    await assert.rejects(
+      searchGoogleFlights(mockCtx, {
+        origin: 'AUH',
+        destination: 'LHR',
+        departureDate: futureDate(10),
+        returnDate: '',
+        cabinClass: '',
+        maxStops: '',
+        departureWindow: '',
+        airlines: [],
+        sortBy: '',
+        passengers: 1,
+      }),
+      (err: unknown) => err instanceof ApiError && err.statusCode === 403,
+    );
+    assert.equal(tregCalls, 0);
+  });
+
+  it('rejects out-of-horizon dates before any Treg call', async () => {
+    process.env.TREG_TOKEN = 'treg_test_token_123';
+    let tregCalls = 0;
+    mockFetch(async (input) => {
+      if (urlOf(input).includes('treg.to')) tregCalls++;
+      return Response.json({ results: [] });
+    });
+
+    await assert.rejects(
+      searchGoogleFlights(entitledCtx(), {
+        origin: 'AUH',
+        destination: 'LHR',
+        departureDate: futureDate(400),
+        returnDate: '',
+        cabinClass: '',
+        maxStops: '',
+        departureWindow: '',
+        airlines: [],
+        sortBy: '',
+        passengers: 1,
+      }),
+      (err: unknown) => err instanceof ValidationError && err.violations[0]?.field === 'departure_date',
+    );
+    assert.equal(tregCalls, 0);
+  });
+
+  it('calls Treg Parallel endpoint for entitled callers without WS_RELAY_URL and normalizes itineraries', async () => {
+    delete process.env.WS_RELAY_URL;
+    process.env.TREG_TOKEN = 'treg_test_token_123';
+    const depDate = futureDate(20);
+    const retDate = futureDate(27);
 
     let capturedUrl = '';
     let capturedInit: RequestInit | undefined;
@@ -403,9 +494,9 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
             price: 799.8,
             outbound: {
               departure_airport: 'AUH',
-              departure_time: '2027-04-10 10:40',
+              departure_time: `${depDate} 10:40`,
               arrival_airport: 'LHR',
-              arrival_time: '2027-04-10 14:30',
+              arrival_time: `${depDate} 14:30`,
               duration_minutes: 470,
               stops: 0,
               segments: [
@@ -413,18 +504,18 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
                   airline: 'Etihad',
                   flight_number: 'EY 65',
                   departure_airport: 'AUH',
-                  departure_time: '2027-04-10 10:40',
+                  departure_time: `${depDate} 10:40`,
                   arrival_airport: 'LHR',
-                  arrival_time: '2027-04-10 14:30',
+                  arrival_time: `${depDate} 14:30`,
                   duration_minutes: 470,
                 },
               ],
             },
             inbound: {
               departure_airport: 'LHR',
-              departure_time: '2027-04-17 15:50',
+              departure_time: `${retDate} 15:50`,
               arrival_airport: 'AUH',
-              arrival_time: '2027-04-18 02:40',
+              arrival_time: `${retDate} 23:40`,
               duration_minutes: 410,
               stops: 0,
               segments: [
@@ -432,9 +523,9 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
                   airline: 'Etihad',
                   flight_number: 'EY 66',
                   departure_airport: 'LHR',
-                  departure_time: '2027-04-17 15:50',
+                  departure_time: `${retDate} 15:50`,
                   arrival_airport: 'AUH',
-                  arrival_time: '2027-04-18 02:40',
+                  arrival_time: `${retDate} 23:40`,
                   duration_minutes: 410,
                 },
               ],
@@ -449,17 +540,17 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
                 {
                   flight_number: '3L 125',
                   departure_airport: 'AUH',
-                  departure_time: '2027-04-10 23:55',
+                  departure_time: `${depDate} 23:55`,
                   arrival_airport: 'BAH',
-                  arrival_time: '2027-04-11 00:15',
+                  arrival_time: `${depDate} 23:59`,
                   duration_minutes: 80,
                 },
                 {
                   flight_number: 'GF7',
                   departure_airport: 'BAH',
-                  departure_time: '2027-04-11 02:20',
+                  departure_time: `${depDate} 02:20`,
                   arrival_airport: 'LHR',
-                  arrival_time: '2027-04-11 06:35',
+                  arrival_time: `${depDate} 06:35`,
                   duration_minutes: 435,
                 },
               ],
@@ -469,11 +560,11 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
       });
     });
 
-    const result = await searchGoogleFlights(mockCtx, {
+    const result = await searchGoogleFlights(entitledCtx(), {
       origin: 'auh',
       destination: 'lhr',
-      departureDate: '2027-04-10',
-      returnDate: '2027-04-17',
+      departureDate: depDate,
+      returnDate: retDate,
       cabinClass: 'BUSINESS',
       maxStops: '1',
       departureWindow: '18-24',
@@ -490,8 +581,8 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
     assert.deepEqual(JSON.parse(String(capturedInit?.body)), {
       origin: 'AUH',
       destination: 'LHR',
-      departure_date: '2027-04-10',
-      return_date: '2027-04-17',
+      departure_date: depDate,
+      return_date: retDate,
       adults: 2,
       cabin: 'business',
       max_stops: 1,
@@ -511,8 +602,8 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
             flightNumber: '65',
             departureAirport: 'AUH',
             arrivalAirport: 'LHR',
-            departureDatetime: '2027-04-10T10:40',
-            arrivalDatetime: '2027-04-10T14:30',
+            departureDatetime: `${depDate}T10:40`,
+            arrivalDatetime: `${depDate}T14:30`,
             durationMinutes: 470,
           },
         ],
@@ -527,8 +618,8 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
             flightNumber: '125',
             departureAirport: 'AUH',
             arrivalAirport: 'BAH',
-            departureDatetime: '2027-04-10T23:55',
-            arrivalDatetime: '2027-04-11T00:15',
+            departureDatetime: `${depDate}T23:55`,
+            arrivalDatetime: `${depDate}T23:59`,
             durationMinutes: 80,
           },
           {
@@ -536,8 +627,8 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
             flightNumber: '7',
             departureAirport: 'BAH',
             arrivalAirport: 'LHR',
-            departureDatetime: '2027-04-11T02:20',
-            arrivalDatetime: '2027-04-11T06:35',
+            departureDatetime: `${depDate}T02:20`,
+            arrivalDatetime: `${depDate}T06:35`,
             durationMinutes: 435,
           },
         ],
@@ -548,14 +639,106 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
     ]);
   });
 
+  it('rejects unpriced, zero, or negative fare rows instead of inventing $0', async () => {
+    process.env.TREG_TOKEN = 'treg_test_token_123';
+    const depDate = futureDate(21);
+    const validSegment = [{
+      flight_number: 'EY 65',
+      departure_airport: 'AUH',
+      departure_time: `${depDate} 10:40`,
+      arrival_airport: 'LHR',
+      arrival_time: `${depDate} 14:30`,
+      duration_minutes: 470,
+    }];
+
+    // All unpriced/non-positive rows fail degraded instead of returning $0 fares.
+    mockFetch(async () => Response.json({
+      results: [
+        { outbound: { duration_minutes: 470, stops: 0, segments: validSegment } },
+        { price: 0, outbound: { duration_minutes: 470, stops: 0, segments: validSegment } },
+        { price: -50, outbound: { duration_minutes: 470, stops: 0, segments: validSegment } },
+      ],
+    }));
+
+    const result = await searchGoogleFlights(entitledCtx(), {
+      origin: 'AUH',
+      destination: 'LHR',
+      departureDate: depDate,
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    });
+    assert.deepEqual(result, { flights: [], degraded: true, error: 'search failed' });
+  });
+
+  it('includes layovers or rejects connecting flights when outbound.duration_minutes is omitted', async () => {
+    process.env.TREG_TOKEN = 'treg_test_token_123';
+    const depDate = futureDate(22);
+    const segments = [
+      {
+        flight_number: 'GF 547',
+        departure_airport: 'AUH',
+        departure_time: `${depDate} 10:00`,
+        arrival_airport: 'BAH',
+        arrival_time: `${depDate} 11:20`,
+        duration_minutes: 80,
+      },
+      {
+        flight_number: 'GF 7',
+        departure_airport: 'BAH',
+        departure_time: `${depDate} 13:25`,
+        arrival_airport: 'LHR',
+        arrival_time: `${depDate} 18:40`,
+        duration_minutes: 435,
+      },
+    ];
+
+    mockFetch(async () => Response.json({
+      results: [
+        {
+          // Omitted group duration AND omitted layovers -> must be rejected.
+          price: 500,
+          outbound: { stops: 1, segments },
+        },
+        {
+          // Omitted group duration WITH complete layovers -> total includes layover (80 + 435 + 125 = 640).
+          price: 650,
+          outbound: { stops: 1, segments, layovers: [{ airport: 'BAH', duration_minutes: 125 }] },
+        },
+      ],
+    }));
+
+    const result = await searchGoogleFlights(entitledCtx(), {
+      origin: 'AUH',
+      destination: 'LHR',
+      departureDate: depDate,
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    });
+
+    assert.equal(result.degraded, false);
+    assert.equal(result.flights.length, 1);
+    assert.equal(result.flights[0]?.price, 650);
+    assert.equal(result.flights[0]?.durationMinutes, 640);
+  });
+
   it('treats empty Treg results as a healthy empty search', async () => {
     process.env.TREG_TOKEN = 'treg_test_token_123';
     mockFetch(async () => Response.json({ results: [] }));
 
-    const result = await searchGoogleFlights(mockCtx, {
+    const result = await searchGoogleFlights(entitledCtx(), {
       origin: 'BTI',
       destination: 'LHR',
-      departureDate: '2027-04-11',
+      departureDate: futureDate(23),
       returnDate: '',
       cabinClass: '',
       maxStops: '',
@@ -568,14 +751,20 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
     assert.deepEqual(result, { flights: [], degraded: false, error: '' });
   });
 
-  it('maps Treg 429 to provider cooldown and sanitizes other HTTP errors', async () => {
+  it('enforces the daily Treg spend budget and arms cooldown on 429/402', async () => {
     process.env.TREG_TOKEN = 'treg_test_token_123';
+    process.env.TREG_FLIGHTS_DAILY_BUDGET = '1';
 
-    mockFetch(async () => new Response('rate limited', { status: 429 }));
-    const throttled = await searchGoogleFlights(mockCtx, {
+    let tregCalls = 0;
+    mockFetch(async () => {
+      tregCalls++;
+      return Response.json({ results: [] });
+    });
+
+    const first = await searchGoogleFlights(entitledCtx(), {
       origin: 'DXB',
       destination: 'JED',
-      departureDate: '2027-04-12',
+      departureDate: futureDate(24),
       returnDate: '',
       cabinClass: '',
       maxStops: '',
@@ -584,13 +773,37 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
       sortBy: '',
       passengers: 1,
     });
-    assert.deepEqual(throttled, { flights: [], degraded: true, error: 'provider cooldown' });
+    assert.equal(first.degraded, false);
+    assert.equal(tregCalls, 1);
 
-    mockFetch(async () => new Response('{"detail":"insufficient credit"}', { status: 402 }));
-    const paymentErr = await searchGoogleFlights(mockCtx, {
+    const second = await searchGoogleFlights(entitledCtx(), {
+      origin: 'DXB',
+      destination: 'RUH',
+      departureDate: futureDate(25),
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    });
+    assert.deepEqual(second, { flights: [], degraded: true, error: 'provider cooldown' });
+    assert.equal(tregCalls, 1, 'budget exhaustion must block further Treg calls');
+
+    // Reset guards and verify HTTP 402 arms cooldown so the next call does not hit Treg.
+    __resetTregGuardsForTest();
+    process.env.TREG_FLIGHTS_DAILY_BUDGET = '10';
+    let callsAfterReset = 0;
+    mockFetch(async () => {
+      callsAfterReset++;
+      return new Response('{"detail":"insufficient credit"}', { status: 402 });
+    });
+
+    const paymentErr = await searchGoogleFlights(entitledCtx(), {
       origin: 'DXB',
       destination: 'CAI',
-      departureDate: '2027-04-13',
+      departureDate: futureDate(26),
       returnDate: '',
       cabinClass: '',
       maxStops: '',
@@ -600,16 +813,32 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
       passengers: 1,
     });
     assert.deepEqual(paymentErr, { flights: [], degraded: true, error: 'search failed' });
+    assert.equal(callsAfterReset, 1);
+
+    const cooled = await searchGoogleFlights(entitledCtx(), {
+      origin: 'DXB',
+      destination: 'MCT',
+      departureDate: futureDate(27),
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    });
+    assert.deepEqual(cooled, { flights: [], degraded: true, error: 'provider cooldown' });
+    assert.equal(callsAfterReset, 1, '402 cooldown must suppress subsequent Treg calls');
   });
 
   it('marks malformed non-empty Treg results as degraded instead of returning empty', async () => {
     process.env.TREG_TOKEN = 'treg_test_token_123';
     mockFetch(async () => Response.json({ results: [{ price: 100 }] }));
 
-    const result = await searchGoogleFlights(mockCtx, {
+    const result = await searchGoogleFlights(entitledCtx(), {
       origin: 'DXB',
       destination: 'DOH',
-      departureDate: '2027-04-14',
+      departureDate: futureDate(28),
       returnDate: '',
       cabinClass: '',
       maxStops: '',

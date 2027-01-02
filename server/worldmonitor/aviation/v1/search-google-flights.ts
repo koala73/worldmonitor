@@ -4,9 +4,9 @@ import type {
   SearchGoogleFlightsResponse,
 } from '../../../../src/generated/server/worldmonitor/aviation/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/aviation/v1/service_server';
-import { IATA_RE } from './_shared';
+import { IATA_RE, requireLiveAviationAccess } from './_shared';
 import { clientSearchError } from './_search-error';
-import { searchTregFlights } from './_providers/treg_flights';
+import { searchTregFlights, TREG_MAX_HORIZON_DAYS } from './_providers/treg_flights';
 // @ts-expect-error — JS module, no declaration file
 import { sha256Hex } from '../../../../api/_crypto.js';
 import { getRelayBaseUrl, getRelayHeaders, relayFailureMessage } from '../../../_shared/relay';
@@ -39,7 +39,8 @@ export async function searchGoogleFlights(
   const departureDate = bounded('departure_date', req.departureDate, 10);
   const returnDate = bounded('return_date', req.returnDate, 10);
   const departureTime = parseDate('departure_date', departureDate);
-  if (returnDate && parseDate('return_date', returnDate) < departureTime) invalid('return_date', 'Return date must not precede departure date');
+  const returnTime = returnDate ? parseDate('return_date', returnDate) : null;
+  if (returnTime !== null && returnTime < departureTime) invalid('return_date', 'Return date must not precede departure date');
   const cabinClass = bounded('cabin_class', req.cabinClass, 32).toUpperCase() || 'ECONOMY';
   if (!['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS', 'FIRST'].includes(cabinClass)) invalid('cabin_class', 'Invalid cabin class');
   const stopValue = bounded('max_stops', req.maxStops, 32).toUpperCase() || 'ANY';
@@ -64,6 +65,21 @@ export async function searchGoogleFlights(
   if (!['', 'CHEAPEST', 'DURATION', 'DEPARTURE_TIME', 'ARRIVAL_TIME'].includes(sortBy)) invalid('sort_by', 'Invalid sort order');
 
   const tregToken = (process.env.TREG_TOKEN ?? '').trim();
+  if (tregToken) {
+    // Treg is billed per cache miss — gate with the shared live-aviation
+    // entitlement check before any Redis read or upstream spend, and bound
+    // dates to Parallel's 330-day search window to prevent cache-key churn.
+    await requireLiveAviationAccess(_ctx.request);
+    const todayUtcMs = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+    const minDateMs = todayUtcMs - 86_400_000;
+    const maxDateMs = todayUtcMs + TREG_MAX_HORIZON_DAYS * 86_400_000;
+    if (departureTime < minDateMs || departureTime > maxDateMs) {
+      invalid('departure_date', `Departure date must be within the next ${TREG_MAX_HORIZON_DAYS} days`);
+    }
+    if (returnTime !== null && returnTime > maxDateMs) {
+      invalid('return_date', `Return date must be within the next ${TREG_MAX_HORIZON_DAYS} days`);
+    }
+  }
   const relayBaseUrl = tregToken ? null : getRelayBaseUrl();
   if (!tregToken && !relayBaseUrl) {
     return { flights: [], degraded: true, error: 'relay unavailable' };

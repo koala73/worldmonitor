@@ -204,7 +204,11 @@ function isOptionalAuthRpcTarget(input: RequestInfo | URL): boolean {
   try {
     const href = input instanceof Request ? input.url : String(input);
     const path = new URL(href, globalThis.location?.href ?? 'https://worldmonitor.app').pathname;
-    return PRO_FRESH_CACHE_RPC_PATHS.has(path) || path === '/api/intelligence/v1/get-country-history';
+    return (
+      PRO_FRESH_CACHE_RPC_PATHS.has(path)
+      || path === '/api/intelligence/v1/get-country-history'
+      || path === '/api/aviation/v1/search-google-flights'
+    );
   } catch {
     return false;
   }
