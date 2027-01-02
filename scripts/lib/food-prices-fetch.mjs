@@ -316,7 +316,6 @@ export async function collectFoodSource(id, {
       const collectDay = async (date, required) => {
         const rows = [];
         const reports = [];
-        let empty = true;
         for (const product of products) {
           const query = new URLSearchParams({ fechaInicio: dmy(date), fechaFinal: dmy(date), ProductoId: product.id, OrigenId: '-1', Origen: 'Todos', DestinoId: '-1', Destino: 'Todos', PreciosPorId: '2', RegistrosPorPagina: '500' });
           const url = new URL(`ResultadosConsultaFechaFrutasYHortalizas.aspx?${query}`, SNIIM_QUERY).href;
@@ -324,7 +323,8 @@ export async function collectFoodSource(id, {
             const html = await get(url);
             const parsed = parseSniim(html, product.name, date);
             if (parsed.some(row => row.date !== date)) throw new Error('SNIIM report date mismatch');
-            if (parsed.length || !html.includes('NO HAY REGISTROS')) empty = false;
+            // Without SNIIM's own "no records" text, a page with no prices is a layout change, not an empty day.
+            if (!parsed.length && !html.includes('NO HAY REGISTROS')) throw new Error('sniim has no dated records');
             rows.push(...parsed);
             reports.push({ date, item: product.name });
           } catch (error) {
@@ -332,18 +332,16 @@ export async function collectFoodSource(id, {
             console.warn(`SNIIM prior-week report unavailable: ${error.message}`);
           }
         }
-        return { rows, reports, empty };
+        return { rows, reports };
       };
-      // Markets do not report on public holidays. Step back only when SNIIM itself says every product has no
-      // records; any other page without prices is a layout change and must not publish older prices.
+      // Markets do not report on public holidays, so step back while SNIIM says every product has no records.
       const latest = new Date(`${dated(now, 0)}T00:00:00Z`);
       let day;
-      for (let attempt = 0; attempt < SNIIM_LOOKBACK_BUSINESS_DAYS && (!day || day.empty); attempt++) {
+      for (let attempt = 0; attempt < SNIIM_LOOKBACK_BUSINESS_DAYS && !day?.rows.length; attempt++) {
         do latest.setUTCDate(latest.getUTCDate() - 1); while ([0, 6].includes(latest.getUTCDay()));
         day = await collectDay(dated(latest, 0), true);
       }
-      if (day.empty) throw new Error(`SNIIM has no prices in the last ${SNIIM_LOOKBACK_BUSINESS_DAYS} business days`);
-      if (!day.rows.length) throw new Error('sniim has no dated records');
+      if (!day.rows.length) throw new Error(`SNIIM has no prices in the last ${SNIIM_LOOKBACK_BUSINESS_DAYS} business days`);
       const prior = await collectDay(dated(latest, -7), false);
       observations.push(...day.rows, ...prior.rows);
       refreshedReports.push(...day.reports, ...prior.reports);

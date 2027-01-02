@@ -141,6 +141,11 @@ test('SNIIM still fails on an unreadable report or a long run of empty days', as
   const changed = [];
   await assert.rejects(run(() => '<table><tr><td>new layout</td></tr></table>', changed), /no dated records/);
   assert.deepEqual([...new Set(changed)], ['01/01/2027'], 'a layout change must not fall back to older prices');
+  let requests = 0;
+  await assert.rejects(
+    run(day => (day === '01/01/2027' ? SNIIM_EMPTY : requests++ === 0 ? '<p>new layout</p>' : SNIIM_ROWS), []),
+    /no dated records/, 'one unreadable product must not be reported as refreshed beside valid ones',
+  );
   const empty = [];
   await assert.rejects(run(() => SNIIM_EMPTY, empty), /SNIIM has no prices in the last 5 business days/);
   assert.deepEqual([...new Set(empty)], ['01/01/2027', '31/12/2026', '30/12/2026', '29/12/2026', '28/12/2026']);
