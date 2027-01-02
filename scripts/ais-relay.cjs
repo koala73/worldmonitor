@@ -92,6 +92,7 @@ const {
 } = require('./lib/x-post-budget.cjs');
 const {
   buildClassifyCandidateMap,
+  buildDisplayLabelCandidateMap,
   effectiveCandidateRecencyAt,
   isStaleDigestReplay,
   POOL_CLASSIFIED_TTL_SECONDS,
@@ -5621,6 +5622,9 @@ async function startCyberThreatsSeedLoop() {
 // its digest is rebuilt.
 const CLASSIFY_SEED_INTERVAL_MS = 15 * 60 * 1000;
 const CLASSIFY_CACHE_TTL = 86400;
+// #13302: a display-only label covers the digest's 96 h serving window, so an
+// old headline is not asked again every day it stays on the dashboard.
+const CLASSIFY_DISPLAY_CACHE_TTL = 4 * 86400;
 const CLASSIFY_SKIP_TTL = 180;
 const CLASSIFY_BATCH_SIZE = 50;
 // Every edition the news digest serves, generated from shared/news-catalog.json
@@ -6390,7 +6394,7 @@ async function crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPu
   chunk.forEach((title, i) => {
     const level = acceptedLevels.get(i);
     const meta = allTitles.get(title);
-    if (!meta || meta.fromX || (level !== 'critical' && level !== 'high')) return;
+    if (!meta || meta.fromX || meta.displayOnly || (level !== 'critical' && level !== 'high')) return;
     // The digest's families name the publisher behind a topic feed's copy.
     const families = observedPublishers.get(title);
     sightings.push({ title, source: meta.source, level, families });
@@ -6527,6 +6531,13 @@ async function seedClassifyForVariant(variant, seenTitles) {
     } catch { /* an unreadable record is recorded again below */ }
   }
   const allTitles = buildClassifyCandidateMap(digest, xCandidates, variant, classifyNow, RECENCY_GATE_MS, undefined, poolItems);
+  // #13302: served headlines past the recency gate still sit on the dashboard.
+  // Label them too, display-only, so the badge is the LLM's, not the keyword
+  // level; they never alert and stay out of the country threat summary.
+  for (const [title, meta] of buildDisplayLabelCandidateMap(digest, variant, classifyNow, RECENCY_GATE_MS)) {
+    if (!allTitles.has(title)) allTitles.set(title, meta);
+  }
+  const displayOnly = (title) => Boolean(allTitles.get(title)?.displayOnly);
   // #10978: a pool headline keeps its own label per edition. The relay
   // publishes only on a fresh label, so a shared one written from one
   // edition's pool would stop an edition that serves the headline from alerting.
@@ -6571,8 +6582,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
   // as a quiet cycle. A title that names no country cannot change byCountry.
   let unlabelled = 0;
   // Pool headlines (#10978) are not on the dashboard, so they stay out of the
-  // country threat summary.
-  const inSummary = (title) => !allTitles.get(title)?.fromPool;
+  // country threat summary. Old display-only labels (#13302) are already in
+  // every earlier summary and must not change it.
+  const inSummary = (title) => !allTitles.get(title)?.fromPool && !allTitles.get(title)?.displayOnly;
   const countUnlabelled = (title) => { if (inSummary(title) && threatSummaryCountries(title).length > 0) unlabelled++; };
 
   let classified = 0;
@@ -6606,6 +6618,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
     if (meta.fromPool && classifyNow < poolBacklogUntil && poolBacklog?.has(classifyKeyFor(title))) return;
     // A feed in another language is labelled for the dashboard, never alerted.
     if (meta.otherLanguage) return;
+    // #13302: an old headline's label is for the dashboard only.
+    if (meta.displayOnly) return;
     // Relay gates: when RELAY_GATES_READY is set the relay enforces source tier and
     // recency checks that the client path previously handled.
     // Explicit tier-4 keys only — unlisted names (including platform source
@@ -6725,7 +6739,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
   });
   // A cached critical or high copy is scored again on today's coverage.
   const cachedAlertable = titleArr.filter((t, i) =>
-    !allTitles.get(t)?.fromX && ['critical', 'high'].includes(parsedRows[i]?.level));
+    !allTitles.get(t)?.fromX && !allTitles.get(t)?.displayOnly && ['critical', 'high'].includes(parsedRows[i]?.level));
   const cachedObserved = await readObservedPublishers(cachedAlertable);
 
   for (let i = 0; i < titleArr.length; i++) {
@@ -6785,7 +6799,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     }
     // Every copy of an alertable story, each on its own coverage.
     const observedPublishers = await readObservedPublishers(chunk.flatMap((title, i) =>
-      ['critical', 'high'].includes(acceptedLevels.get(i)) ? copiesOf(title).filter((t) => !allTitles.get(t)?.fromX) : []));
+      ['critical', 'high'].includes(acceptedLevels.get(i)) ? copiesOf(title).filter((t) => !allTitles.get(t)?.fromX && !allTitles.get(t)?.displayOnly) : []));
     const crossWording = accepted.length ? await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers) : new Map();
     const labelWrites = [];
     const labelled = [];
@@ -6794,9 +6808,12 @@ async function seedClassifyForVariant(variant, seenTitles) {
       const corroboratedBy = level === 'critical' ? crossWording.get(asked)?.families : undefined;
       const value = { level, category, timestamp: Date.now(), ...(corroboratedBy ? { corroboratedBy } : {}) };
       const alertable = level === 'critical' || level === 'high';
+      // #13302: an old headline's display-only label lives for the digest's
+      // serving window, so it is not asked again on each build it appears in.
+      const labelTtl = displayOnly(asked) ? CLASSIFY_DISPLAY_CACHE_TTL : CLASSIFY_CACHE_TTL;
       // Keep each time-sensitive alert adjacent to its own cache attempt.
-      if (alertable) await upstashSet(classifyKeyFor(asked), value, CLASSIFY_CACHE_TTL, { deadlineMs: 5000 });
-      else labelWrites.push(['SET', classifyKeyFor(asked), JSON.stringify(value), 'EX', String(CLASSIFY_CACHE_TTL)]);
+      if (alertable) await upstashSet(classifyKeyFor(asked), value, labelTtl, { deadlineMs: 5000 });
+      else labelWrites.push(['SET', classifyKeyFor(asked), JSON.stringify(value), 'EX', String(labelTtl)]);
       classified++;
       labelled.push({ title: asked, level });
       for (const title of copiesOf(asked)) {
@@ -6856,10 +6873,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // Last, and read-only: the cache and alert attempts have already run.
     // A feed in another language never alerts, so it has no page decision.
     try {
-      pageShadow.observe(variant, labelled.filter(({ title }) => !allTitles.get(title)?.otherLanguage)
+      pageShadow.observe(variant, labelled.filter(({ title }) => !allTitles.get(title)?.otherLanguage && !allTitles.get(title)?.displayOnly)
         .map(({ title, level }) => ({ title, source: allTitles.get(title)?.source, llm: level, guarded: notNewEvent(title) })));
     } catch (e) { console.warn('[page-shadow] observe failed:', e?.message || e); }
-    const observed = await observeJevShadow(variant, labelled).catch(() => null);
+    const observed = await observeJevShadow(variant, labelled.filter(({ title }) => !allTitles.get(title)?.displayOnly)).catch(() => null);
     if (observed) {
       for (const k of Object.keys(shadow)) shadow[k] += observed[k];
     }

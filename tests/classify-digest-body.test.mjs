@@ -12,6 +12,7 @@ const {
   poolClassifiedDayKey,
   poolClassifiedField,
   buildClassifyCandidateMap,
+  buildDisplayLabelCandidateMap,
   effectiveCandidateRecencyAt,
 } = require('../scripts/lib/digest-stale-gate.cjs');
 const { reachesRealtimeRules, reachesLocalRules } = require('../scripts/lib/news-story-key.cjs');
@@ -38,6 +39,7 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     CHROME_UA: 'fixture', RELAY_API_KEY: '', RELAY_API_LOOP_SKIP_REASON: null, console: { log() {}, warn() {} },
     AbortSignal, setTimeout, clearTimeout,
     isStaleDigestReplay: () => false,
+    buildDisplayLabelCandidateMap,
     xNewsAccounts: { collectXAlertCandidates: () => [] }, xState: { items: [] },
     upstashGet, upstashPipeline,
     upstashSet: async (key, value, ttl) => upstashPipeline([['SET', key, JSON.stringify(value), 'EX', String(ttl)]]),
@@ -713,4 +715,47 @@ test('relay recency gate honors firstSeen for re-headlined/SWR stories and relay
     },
   })('full', new Set()));
   assert.deepEqual(published, ['Reheadlined 12h live blog strike']);
+});
+
+test('an old served headline gets a display-only label that never alerts or changes the threat summary (#13302)', async t => {
+  const now = Date.now();
+  const oldTitle = 'China nuclear warhead production slows, Pentagon unsure why';
+  const server = http.createServer((_req, response) => response.end(JSON.stringify({
+    categories: { world: { items: [{ title: oldTitle, source: 'Reuters World', publishedAt: now - 38 * 3_600_000, link: 'https://www.reuters.com/x' }] } },
+  })));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const published = [];
+  const writes = [];
+  const asked = [];
+  const store = new Map();
+  const run = () => bounded(loadVariant(`http://127.0.0.1:${server.address().port}/digest`, [], {
+    extra: {
+      buildClassifyCandidateMap: () => new Map(),
+      classifyCacheKey: title => `label:${title}`,
+      upstashMGet: async keys => keys.map(key => store.get(key) ?? null),
+      classifyFetchLlm: async chunk => { asked.push(...chunk); return chunk.map((_t, i) => ({ i, l: 'critical', c: 'conflict' })); },
+      upstashSet: async (key, value, ttl) => { writes.push([key, (typeof value === 'string' ? JSON.parse(value) : value).level, ttl]); store.set(key, value); return true; },
+      publishNotificationEvent: async event => { published.push(event.payload.title); },
+      threatSummaryCountries: () => ['CN'], matchCountryNamesInText: () => [], countriesNamedInHeadline: () => [],
+      notifyPolicy: { primaryNewsCountryCode: () => null, resolvePrimaryNewsCountryCode: () => null },
+      relayComputeImportanceScore: () => 88, newsAlertClaimKey: () => 'news-story:realtime:x',
+      RELAY_GATES_READY: true, RELAY_RECENCY_MS: 45 * 60_000,
+      recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+      CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
+      CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 180, CLASSIFY_CACHE_TTL: 86_400,
+      CLASSIFY_DISPLAY_CACHE_TTL: 4 * 86_400,
+    },
+  })('full', new Set()));
+  const stats = await run();
+  assert.deepEqual(asked, [oldTitle], 'the old headline is asked once');
+  assert.deepEqual(published, [], 'a display-only label never alerts');
+  assert.deepEqual(Object.keys(stats.byCountry), [], 'a display-only label leaves the country threat summary alone');
+  assert.deepEqual(writes, [[`label:${oldTitle}`, 'critical', 4 * 86_400]], 'the label lives through the digest serving window');
+  // Next build reads the stored critical label; it still never alerts, and is not asked again.
+  const second = await run();
+  assert.deepEqual(asked, [oldTitle], 'the cached display label is not bought twice');
+  assert.deepEqual(published, [], 'a cached display-only label never alerts');
+  assert.deepEqual(Object.keys(second.byCountry), [], 'a cached display-only label leaves the summary alone');
 });

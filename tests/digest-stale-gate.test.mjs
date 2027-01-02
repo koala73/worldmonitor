@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
   buildClassifyCandidateMap,
+  buildDisplayLabelCandidateMap,
   isStaleDigestReplay,
   candidateLinkFor,
 } = require('../scripts/lib/digest-stale-gate.cjs');
@@ -405,5 +406,34 @@ describe('relay rss_alert publisher-link gate (#8398)', () => {
       '',
     );
     assert.equal(candidateLinkFor({ link: '', source: 'Reuters World' }, () => 'reuters'), '');
+  });
+});
+
+describe('display-only label candidates for old served headlines (#13302)', () => {
+  const now = Date.parse('2027-01-02T08:17:17Z');
+  const recencyMs = 6 * 60 * 60 * 1000;
+  const digestFor = (items) => ({ categories: { world: { items } } });
+
+  it('selects served headlines past the recency gate, flagged displayOnly, with their link', () => {
+    const old = buildDisplayLabelCandidateMap(digestFor([
+      { title: 'old served headline', source: 'Reuters World', publishedAt: now - 38 * 3_600_000, link: 'https://www.reuters.com/x', linkVerified: true },
+      { title: 'fresh served headline', source: 'Reuters World', publishedAt: now - 60_000 },
+    ]), 'full', now, recencyMs);
+    assert.deepEqual([...old.keys()], ['old served headline']);
+    assert.equal(old.get('old served headline').displayOnly, true);
+    assert.equal(old.get('old served headline').link, 'https://www.reuters.com/x');
+    assert.equal(old.get('old served headline').source, 'Reuters World');
+  });
+
+  it('is empty for a stale replay or a digest without categories', () => {
+    const items = [{ title: 'old', source: 'Reuters World', publishedAt: now - 38 * 3_600_000 }];
+    assert.equal(buildDisplayLabelCandidateMap({ ...digestFor(items), coverage: { servedStale: true } }, 'full', now, recencyMs).size, 0);
+    assert.equal(buildDisplayLabelCandidateMap({}, 'full', now, recencyMs).size, 0);
+    assert.equal(buildDisplayLabelCandidateMap(null, 'full', now, recencyMs).size, 0);
+  });
+
+  it('leaves the alert candidate map unchanged, so old headlines still never alert', () => {
+    const digest = digestFor([{ title: 'old', source: 'Reuters World', publishedAt: now - 38 * 3_600_000 }]);
+    assert.equal(buildClassifyCandidateMap(digest, [], 'full', now, recencyMs).size, 0);
   });
 });
