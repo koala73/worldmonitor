@@ -514,6 +514,53 @@ function frVenuesConflict(a: Map<string, Set<string>>, b: Map<string, Set<string
   return !anyShared;
 }
 
+const FR_STREET_PREFIX_RE =
+  /(?<!\p{L})(?<!\b(?:au|en|sur|mis en|mise en|prises? en|prend(?:re)?|pris)\s+)(?<kind>rue|avenue|boulevard|place|impasse|allee|quai|cours|square|esplanade|passage|chemin|faubourg|parvis|porte)\s+(?<prep>(?:de\s+la|de\s+l['’]|du|des|de|d['’])\s+)?/giu;
+
+// Internal thoroughfare key for clustering only (never surfaced in public output).
+// Preserves street names whose words are generic elsewhere (e.g. "rue de la Gare")
+// and detects conflicting streets/squares in the same city ("rue Garibaldi" vs "place Bellecour").
+function frStreetLocations(rawText: string, location: IncidentLocation): Set<string> {
+  const { admin1 = '', admin2 = '' } =
+    location.precision === 'locality' || location.precision === 'region' ? location.adminCodes : {};
+  const placeLabels = [location.label, admin1, admin2]
+    .filter(Boolean)
+    .map(s => normalizeIncidentText(s).replace(/[^a-z0-9]+/g, ' ').trim())
+    .filter(Boolean);
+  const placeSet = new Set(placeLabels);
+  const folded = rawText.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const streets = new Set<string>();
+  for (const m of folded.matchAll(FR_STREET_PREFIX_RE)) {
+    const matchIndex = m.index ?? 0;
+    if (FR_TRANSFER_DESTINATION_PREFIX_RE.test(folded.slice(Math.max(0, matchIndex - 60), matchIndex))) continue;
+    const kind = normalizeIncidentText(m.groups?.kind ?? '');
+    if (!kind) continue;
+    const prep = normalizeIncidentText(m.groups?.prep ?? '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const tail = folded.slice(matchIndex + m[0].length);
+    const rawName = tail.match(FR_VENUE_PROPER_NAME_RE)?.[1];
+    if (!rawName) continue;
+    let normName = normalizeIncidentText(rawName).replace(/[^a-z0-9]+/g, ' ').trim();
+    for (const place of placeLabels) {
+      if (normName.endsWith(` ${place}`)) {
+        normName = normName.slice(0, -place.length - 1).trim();
+      }
+    }
+    const trimmedTokens = normName.split(/\s+/).filter(Boolean);
+    while (trimmedTokens.length > 0 && FR_VENUE_TRAILING_PREP_RE.test(trimmedTokens[trimmedTokens.length - 1]!)) {
+      trimmedTokens.pop();
+    }
+    normName = trimmedTokens.join(' ');
+    if (!normName || normName.length < 3 || (!prep && placeSet.has(normName))) continue;
+    streets.add([kind, prep, normName].filter(Boolean).join(' '));
+  }
+  return streets;
+}
+
+function frStreetsConflict(a: Set<string>, b: Set<string>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  return ![...a].some(s => b.has(s));
+}
+
 // Generic French news, seasonal, weather, event-type, transport-mode, and venue-category boilerplate.
 // Two same-commune reports sharing only these words must not merge.
 const GENERIC_FR_EVENT_WORDS = new Set([
@@ -584,7 +631,7 @@ type FrPrimaryCause = 'fire' | 'explosion' | 'crash' | 'weather' | 'rail' | 'cyb
 
 function frEventKinds(text: string): Set<FrEventKind> {
   const kinds = new Set<FrEventKind>();
-  if (/\b(?:incendiee?s?|incendier|prend(?:re)? feu|pris feu|en flammes?|flammes?|brasier|calcinee?s?|brulee?s?|feux? de joie)\b/.test(text)) {
+  if (/\b(?:incendiee?s?|incendier|prend(?:re)? feu|pris feu|en feu|en flammes?|flammes?|brasier|calcinee?s?|brulee?s?|feux? de joie|feu (?:de |d[' ]?)(?:habitation|immeuble|maison|appartement|garage|voiture|vehicule|camion|bus|poids lourd|bateaux?|navires?|ferme|hangar|toiture|cheminee|local|locaux|commerce|restaurant|usine|entrepot|raffinerie))\b/.test(text)) {
     kinds.add('fire');
   }
   if (/\b(?:explosion|explose(?:nt|r|e)?|deflagration)\b/.test(text)) kinds.add('explosion');
@@ -683,6 +730,9 @@ function frEventsConflict(
   const inVenues = frNamedVenues(incoming.title, location);
   const prVenues = frNamedVenues(prior.title, location);
   if (frVenuesConflict(inVenues, prVenues)) return true;
+  const inStreets = frStreetLocations(incoming.title, location);
+  const prStreets = frStreetLocations(prior.title, location);
+  if (frStreetsConflict(inStreets, prStreets)) return true;
   const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
   const prKinds = frEventKinds(`${prTitle} ${normalizeIncidentText(prior.summary ?? '')}`);
   if (inKinds.has('cyber') !== prKinds.has('cyber')) return true;
@@ -701,6 +751,13 @@ function frEventsCorroborateByDetails(
   const prTitle = normalizeIncidentText(prior.title);
   const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
   const prKinds = frEventKinds(`${prTitle} ${normalizeIncidentText(prior.summary ?? '')}`);
+  const inStreets = frStreetLocations(`${incoming.title} ${incoming.summary ?? ''}`, location);
+  const prStreets = frStreetLocations(`${prior.title} ${prior.summary ?? ''}`, location);
+  if ([...inStreets].some(s => prStreets.has(s))) {
+    for (const kind of inKinds) {
+      if (prKinds.has(kind)) return true;
+    }
+  }
   const sharedDetails = frSharedDistinctiveDetails(incoming, prior, location);
   if (sharedDetails.size >= 2) return true;
   if (sharedDetails.size === 1) {
@@ -1210,6 +1267,7 @@ export class IncidentTracker {
   private readonly incidentEventKeys = new Map<IncidentId, readonly string[]>();
   private readonly activeIncidentIds = new Set<IncidentId>();
   private readonly activeByClass = new Map<IncidentClass, Set<IncidentId>>();
+  private readonly incidentIndexedClasses = new Map<IncidentId, readonly IncidentClass[]>();
   private readonly incidentMatchTime = new Map<IncidentId, number>();
 
   static fromSnapshot(snapshot: SerializedIncidentStore): IncidentTracker {
@@ -1273,11 +1331,15 @@ export class IncidentTracker {
   private unindexIncident(prev: IncidentRecord): void {
     const id = prev.id;
     this.activeIncidentIds.delete(id);
-    const classSet = this.activeByClass.get(prev.incidentClass);
-    if (classSet) {
-      classSet.delete(id);
-      if (classSet.size === 0) this.activeByClass.delete(prev.incidentClass);
+    const prevClasses = this.incidentIndexedClasses.get(id) ?? [prev.incidentClass];
+    for (const cls of prevClasses) {
+      const classSet = this.activeByClass.get(cls);
+      if (classSet) {
+        classSet.delete(id);
+        if (classSet.size === 0) this.activeByClass.delete(cls);
+      }
     }
+    this.incidentIndexedClasses.delete(id);
     this.incidentMatchTime.delete(id);
     const prevKeys = this.incidentEventKeys.get(id);
     if (prevKeys) {
@@ -1321,12 +1383,26 @@ export class IncidentTracker {
 
     if (!inc.tombstone) {
       this.activeIncidentIds.add(id);
-      let classSet = this.activeByClass.get(inc.incidentClass);
-      if (!classSet) {
-        classSet = new Set();
-        this.activeByClass.set(inc.incidentClass, classSet);
+      // Index under both the canonical class and every non-withdrawn supporting report class
+      // so canonical class changes cannot hide an incident from later compatible reports.
+      const indexed = new Set<IncidentClass>([inc.incidentClass]);
+      for (const s of inc.sources) {
+        if (s.isLowConfidenceSignal || s.reportKind === 'denial') continue;
+        const raw = this.reportSnapshots.get(s.reportId);
+        if (!raw) continue;
+        const c = this.getClassified(raw);
+        if (c.lifecycleSignal !== 'withdrawn') indexed.add(c.incidentClass);
       }
-      classSet.add(id);
+      const classList = [...indexed];
+      this.incidentIndexedClasses.set(id, classList);
+      for (const cls of classList) {
+        let classSet = this.activeByClass.get(cls);
+        if (!classSet) {
+          classSet = new Set();
+          this.activeByClass.set(cls, classSet);
+        }
+        classSet.add(id);
+      }
       this.incidentMatchTime.set(id, computeIncidentMatchTime(inc));
     }
   }
@@ -1451,9 +1527,12 @@ export class IncidentTracker {
       ? usEventEvidence(report, location) : undefined;
 
     const candidates: IncidentRecord[] = [];
+    const seenCandidateIds = new Set<IncidentId>();
     for (const pool of pools) {
       if (!pool) continue;
       for (const id of pool) {
+        if (seenCandidateIds.has(id)) continue;
+        seenCandidateIds.add(id);
         const inc = this.incidents.get(id);
         if (!inc || inc.tombstone) continue;
 

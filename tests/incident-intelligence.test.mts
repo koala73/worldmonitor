@@ -2216,4 +2216,34 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
   ]);
   assert.equal(schoolFire.length, 1);
   assert.equal(schoolFire[0]!.sources.length, 2);
+
+  // Conflicting street/square locations never merge across fire/security_threat even with shared descriptors,
+  // while reports naming the same street/address (including generic-word streets like "rue de la Gare") still merge.
+  assert.equal(runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : une voiture électrique prend feu rue Garibaldi' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : périmètre de sécurité après une voiture électrique en flammes place Bellecour' },
+  ]).length, 2);
+  const sameSquare = runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : une voiture électrique prend feu place Bellecour' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : périmètre de sécurité après une voiture électrique en flammes place Bellecour' },
+  ]);
+  assert.equal(sameSquare.length, 1);
+  assert.equal(sameSquare[0]!.sources.length, 2);
+  const sameGenericStreet = runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : un incendie ravage une maison au 12 rue de la Gare' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : une maison au 12 rue de la Gare ravagée par les flammes' },
+  ]);
+  assert.equal(sameGenericStreet.length, 1);
+  assert.equal(sameGenericStreet[0]!.sources.length, 2);
+
+  // Canonical class change (fire -> industrial_accident) still keeps the incident reachable for later compatible traffic_accident reports.
+  const shiftedCanonical = runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : un poids lourd prend feu sur l’A7' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : incendie et fuite chimique sur un poids lourd sur l’A7', consensus: 'industrial_accident' },
+    { source: 'Ouest-France', title: 'Lyon : intervention hazmat après le feu de poids lourd sur l’A7', consensus: 'industrial_accident' },
+    { source: 'BFMTV Police-Justice', title: 'Lyon : accident d’un poids lourd sur l’A7, le véhicule prend feu' },
+  ]);
+  assert.equal(shiftedCanonical.length, 1);
+  assert.equal(shiftedCanonical[0]!.incidentClass, 'industrial_accident');
+  assert.equal(shiftedCanonical[0]!.sources.length, 4);
 });

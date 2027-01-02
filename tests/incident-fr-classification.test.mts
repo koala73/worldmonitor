@@ -549,26 +549,37 @@ it('classifies French and English road crashes as traffic_accident and non-indus
     ['Métropole de Lyon. Un incendie endommage une maison individuelle à Saint-Germain-au-Mont-d’Or', ''],
     ['Une maison ravagée par les flammes au sud de Toulouse', 'Les flammes ont été attisées par la tempête Eric.'],
     ['Un « feu d’habitation » se déclenche dans le centre-ville de Vallauris', ''],
+    ['Feu d’habitation à Lyon', ''],
+    ['Feu de voiture à Lyon', ''],
+    ['Feu de maison à Nice', ''],
+    ['Feu de garage à Lille', ''],
+    ['Feu de bateaux à Hyères', ''],
     ['Métropole de Lyon. Quatre véhicules incendiés à Rillieux-la-Pape', ''],
     ['Bastien, un sapeur-pompier de 29 ans, a perdu la vie en tentant d’éteindre un violent incendie', ''],
   ] as const) {
     assert.equal(classify(title, summary).incidentClass, 'fire', title);
+    assert.equal(classify(title, summary).inclusion.included, true, title);
   }
   for (const title of [
     'Firefighters battle porch fire in Brattleboro',
     'Allegheny County house fire',
+    'Fire at Texas home kills 2',
     'Fire destroys 16-car garage in St. Paul',
     'Fire reported at church building in South Charleston',
     '1 dead, dog rescued after New Year\'s Eve fire in Tacoma, WA',
     '18-wheeler fire shuts down I-20 WB in Anniston',
   ]) {
     assert.equal(classifyEn(title).incidentClass, 'fire', title);
+    assert.equal(classifyEn(title).inclusion.included, true, title);
   }
 
-  // Industrial/hazmat/utility/wildfire/unrest fires keep their specific classes.
+  // Industrial/hazmat/utility/wildfire/unrest fires keep their specific classes, and responder titles never trigger industrial_accident.
   assert.equal(classifyEn('Oil tank catches fire above boiler at Nippon Dynawave plant in Longview').incidentClass, 'industrial_accident');
   assert.equal(classifyEn('Two hospitalized after carbon monoxide emergency in Shelton').incidentClass, 'industrial_accident');
   assert.equal(classifyEn('Massive fire at chemical plant in Baton Rouge').incidentClass, 'industrial_accident');
+  assert.equal(classifyEn('Firefighters battle fire at factory in Lyon').incidentClass, 'industrial_accident');
+  assert.equal(classify('Feu d’entrepôt à Lyon').incidentClass, 'industrial_accident');
+  assert.equal(classifyEn('Fire chief visits factory in Lyon').inclusion.included, false);
   assert.equal(classifyEn('Wildfire destroys 20 homes in California').incidentClass, 'hazard_weather');
   assert.equal(classifyEn('Power outage hits 12,000 homes after substation fire').incidentClass, 'infrastructure_outage');
   assert.equal(classify('Colmar. Voitures brûlées, policiers caillassés et gaz lacrymogène : une nuit du Nouvel An agitée').incidentClass, 'civil_unrest');
@@ -600,6 +611,8 @@ it('classifies French and English road crashes as traffic_accident and non-indus
   }
   for (const title of [
     'Man killed after being hit by vehicle in Muskegon',
+    '2 killed in Smith County crash',
+    'Bus driver strikes pedestrian in downtown Chicago',
     '4 hospitalized after wrong-way crash on I-43 in Milwaukee',
     '2 dead after multi-vehicle crash in Thurston County, WA',
     'Pedestrian dies, struck by vehicle in West St. Paul',
@@ -612,11 +625,13 @@ it('classifies French and English road crashes as traffic_accident and non-indus
     assert.equal(classifyEn(title).incidentClass, 'traffic_accident', title);
   }
 
-  // Highway closures stay transport_disruption, and non-traffic accidents/idioms never classify as traffic_accident.
-  assert.equal(
-    classify('Énorme carambolage dans les Pyrénées-Atlantiques : 10 blessés graves, fermeture de l\'autoroute').incidentClass,
-    'transport_disruption',
-  );
+  // Highway closures and major crash queues stay transport_disruption, and non-traffic accidents/idioms never classify as traffic_accident.
+  for (const title of [
+    'Énorme carambolage dans les Pyrénées-Atlantiques : 10 blessés graves, fermeture de l\'autoroute',
+    'Carambolage à Lyon : 10 kilomètres de bouchons',
+  ]) {
+    assert.equal(classify(title).incidentClass, 'transport_disruption', title);
+  }
   for (const title of [
     'Une fillette de 6 ans meurt après un accident de manège dans l’Hérault',
     'Deux hommes gravement blessés après un accident de chasse',
@@ -631,7 +646,14 @@ it('classifies French and English road crashes as traffic_accident and non-indus
     'Small plane crashes near airport, killing 2',
     'Stock market crash wipes out tech gains',
     'Amtrak train collision injures 5',
+    '2 dead after collision between two trains near Lyon',
+    'Two pilots injured in midair collision',
+    'Skier dies in collision on slopes',
+    'Bus driver hits lottery jackpot',
+    'Bus driver strikes deal with city',
   ]) {
     assert.notEqual(classifyEn(title).incidentClass, 'traffic_accident', title);
   }
+  assert.equal(classifyEn('Bus driver hits lottery jackpot').inclusion.included, false);
+  assert.equal(classifyEn('Bus driver strikes deal with city').inclusion.included, false);
 });

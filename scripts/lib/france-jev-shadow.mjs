@@ -51,7 +51,7 @@ export function shadowTrial(startUtc, geminiForTrialUtc, extendForTrialUtc) {
   return {
     start, end: start + (extended ? 14 : 7) * DAY,
     limit: extended ? 10_000 : DEFAULT_LIMIT,
-    gemini: geminiForTrialUtc === startUtc, key: 'incidents:fr:jev-shadow:v1:' + start,
+    gemini: geminiForTrialUtc === startUtc, key: 'incidents:fr:jev-shadow:v2:' + start,
   };
 }
 
