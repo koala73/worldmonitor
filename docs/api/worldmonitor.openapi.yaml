@@ -30557,10 +30557,14 @@ paths:
                                 "headlines":
                                     - "lastServedAt": 1717200000000
                                       "link": "https://example.com/worldmonitor"
+                                      "otherHeadlines":
+                                          - "link": "https://example.com/worldmonitor"
+                                            "publishedAt": 1717200000000
+                                            "source": "Reuters World"
+                                            "title": "Strait of Hormuz tanker seized by patrol boats"
                                       "otherSources":
                                           - "example"
                                       "publishedAt": 1717200000000
-                                      "source": "Reuters World"
                                 "newestServedAt": 1717200000000
                                 "searchedHeadlines": 1
                                 "state": "complete"
@@ -30700,10 +30704,14 @@ paths:
                                 "headlines":
                                     - "lastServedAt": 1717200000000
                                       "link": "https://example.com/worldmonitor"
+                                      "otherHeadlines":
+                                          - "link": "https://example.com/worldmonitor"
+                                            "publishedAt": 1717200000000
+                                            "source": "Reuters World"
+                                            "title": "Strait of Hormuz tanker seized by patrol boats"
                                       "otherSources":
                                           - "example"
                                       "publishedAt": 1717200000000
-                                      "source": "Reuters World"
                                 "newestServedAt": 1717200000000
                                 "searchedHeadlines": 1
                                 "state": "complete"
@@ -63548,7 +63556,27 @@ components:
                     items:
                         type: string
                         description: Up to 10 other outlets whose headline for the same story also matched.
+                otherHeadlines:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_news_v1_HeadlineOutlet'
             description: 'HeadlineMatch is one story: a headline the edition served inside the search window, or fetched in the last 24 hours and had no slot for.'
+        worldmonitor_news_v1_HeadlineOutlet:
+            type: object
+            properties:
+                source:
+                    type: string
+                    description: 'Publisher name: trusted origin publisher or registered feed name.'
+                title:
+                    type: string
+                link:
+                    type: string
+                    description: Article URL.
+                publishedAt:
+                    type: integer
+                    format: int64
+                    description: 'Publication time in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
+            description: HeadlineOutlet is another outlet's headline folded into a HeadlineMatch story.
         worldmonitor_news_v1_ListSentAlertsRequest:
             type: object
         worldmonitor_news_v1_ListSentAlertsResponse:

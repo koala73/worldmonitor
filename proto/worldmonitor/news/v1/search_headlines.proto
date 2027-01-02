@@ -25,6 +25,17 @@ message SearchHeadlinesRequest {
   ];
 }
 
+// HeadlineOutlet is another outlet's headline folded into a HeadlineMatch story.
+message HeadlineOutlet {
+  // Publisher name: trusted origin publisher or registered feed name.
+  string source = 1;
+  string title = 2;
+  // Article URL.
+  string link = 3;
+  // Publication time in Unix epoch milliseconds.
+  int64 published_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}
+
 // HeadlineMatch is one story: a headline the edition served inside the search window, or fetched in the last 24 hours and had no slot for.
 message HeadlineMatch {
   // Publisher name: trusted origin publisher or registered feed name.
@@ -38,6 +49,8 @@ message HeadlineMatch {
   int64 last_served_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
   // Up to 10 other outlets whose headline for the same story also matched.
   repeated string other_sources = 6;
+  // Metadata for each outlet in other_sources so clients can revalidate story membership when merging with loaded headlines.
+  repeated HeadlineOutlet other_headlines = 7;
 }
 
 // SearchHeadlinesResponse holds the matching headlines and how much was searched.

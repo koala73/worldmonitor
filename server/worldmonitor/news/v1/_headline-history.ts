@@ -194,10 +194,19 @@ export interface HeadlineHistoryEntry {
   lastServedAt: number;
 }
 
+export interface HeadlineOutlet {
+  source: string;
+  title: string;
+  link: string;
+  publishedAt: number;
+}
+
 /** One row of a search answer: a story, under the headline that ranked first. */
 export interface HeadlineSearchRow extends HeadlineHistoryEntry {
   /** Other publishers whose copy of the story also matched, in rank order. One newsroom's desks are one publisher. */
   otherSources: string[];
+  /** Metadata for each outlet in otherSources so clients can revalidate membership when merging with loaded rows. */
+  otherHeadlines: HeadlineOutlet[];
 }
 
 function utcDay(ms: number): string {
@@ -619,7 +628,7 @@ export async function searchHeadlineHistory(
   // rank order is listed: the wording that holds the query as a phrase (the
   // title an alert quoted), otherwise the wording served last.
   const links = new Set<string>();
-  const listed: Array<{ members: [PoolEntry, ...PoolEntry[]]; otherSources: string[]; families: Set<string> }> = [];
+  const listed: Array<{ members: [PoolEntry, ...PoolEntry[]]; otherSources: string[]; otherHeadlines: HeadlineOutlet[]; families: Set<string> }> = [];
   for (const { entry, copies } of matches.slice(0, MAX_STORY_SCAN)) {
     if (links.has(entry.link)) continue;
     links.add(entry.link);
@@ -632,7 +641,7 @@ export async function searchHeadlineHistory(
       outlets.unshift(entry);
     } else {
       if (listed.length >= HEADLINE_SEARCH_MAX_RESULTS) continue;
-      story = { members: [entry], otherSources: [], families: new Set([family]) };
+      story = { members: [entry], otherSources: [], otherHeadlines: [], families: new Set([family]) };
       listed.push(story);
     }
     for (const outlet of outlets) {
@@ -640,17 +649,26 @@ export async function searchHeadlineHistory(
       if (story.families.has(outletFamily) || !joinsStory(story.members, outlet)) continue;
       story.families.add(outletFamily);
       story.members.push(outlet);
-      if (story.otherSources.length < MAX_OTHER_SOURCES) story.otherSources.push(outlet.source);
+      if (story.otherSources.length < MAX_OTHER_SOURCES) {
+        story.otherSources.push(outlet.source);
+        story.otherHeadlines.push({
+          source: outlet.source,
+          title: outlet.title,
+          link: outlet.link,
+          publishedAt: outlet.publishedAt,
+        });
+      }
     }
   }
   return {
-    headlines: listed.map(({ members: [entry], otherSources }) => ({
+    headlines: listed.map(({ members: [entry], otherSources, otherHeadlines }) => ({
       title: entry.title,
       source: entry.source,
       link: entry.link,
       publishedAt: entry.publishedAt,
       lastServedAt: entry.lastServedAt,
       otherSources,
+      otherHeadlines,
     })),
     searchedHeadlines: titles.size,
     windowHours,

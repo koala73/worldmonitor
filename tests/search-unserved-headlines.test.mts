@@ -120,6 +120,10 @@ describe('headlines the digest had no slot for', () => {
       [THIRD_TREMOR.link, []],
       [QUAKES[0]!.link, ['Gulf News', 'Khaleej Times']],
     ]);
+    assert.deepEqual(headlines[3]!.otherHeadlines, [
+      { source: QUAKES[1]!.source, title: QUAKES[1]!.title, link: QUAKES[1]!.link, publishedAt: QUAKES[1]!.publishedAt },
+      { source: QUAKES[2]!.source, title: QUAKES[2]!.title, link: QUAKES[2]!.link, publishedAt: QUAKES[2]!.publishedAt },
+    ], 'otherHeadlines carries full metadata for each grouped outlet');
   });
 
   it('also keeps rows past the per-feed cap, and leaves out what the digest served', async () => {

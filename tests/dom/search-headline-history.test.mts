@@ -164,8 +164,26 @@ describe('Cmd+K headline history', () => {
   it('joins a history copy to the loaded row of the same story and counts publishers', async () => {
     loadedNews = ["Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat"];
     serverAnswers.set('abu dhabi', [
-      { ...headline("UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'https://gulfnews.com/q', 'Gulf News', 6), otherSources: ['Khaleej Times'] },
-      { ...headline('Abu Dhabi reports one person hurt by falling debris on building', 'https://www.reuters.com/d', 'Reuters World', 1), otherSources: ['Reuters US'] },
+      {
+        ...headline("UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'https://gulfnews.com/q', 'Gulf News', 6),
+        otherSources: ['Khaleej Times'],
+        otherHeadlines: [{
+          source: 'Khaleej Times',
+          title: "2.4-magnitude earthquake recorded in Abu Dhabi's Ghuwaifat",
+          link: 'https://www.khaleejtimes.com/q',
+          publishedAt: NOW - 7 * HOUR,
+        }],
+      },
+      {
+        ...headline('Abu Dhabi reports one person hurt by falling debris on building', 'https://www.reuters.com/d', 'Reuters World', 1),
+        otherSources: ['Reuters US'],
+        otherHeadlines: [{
+          source: 'Reuters US',
+          title: 'Abu Dhabi reports one person hurt by falling debris on building',
+          link: 'https://www.reuters.com/d-us',
+          publishedAt: NOW - HOUR,
+        }],
+      },
     ]);
     openModal();
     modal!.registerSource('news', [{
@@ -207,7 +225,16 @@ describe('Cmd+K headline history', () => {
   it('preserves the loaded dashboard row at the newer rank when a newer history copy joins its story', async () => {
     loadedNews = ["Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat"];
     serverAnswers.set('abu dhabi', [
-      { ...headline("UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'https://gulfnews.com/q', 'Gulf News', 3), otherSources: ['Khaleej Times'] },
+      {
+        ...headline("UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'https://gulfnews.com/q', 'Gulf News', 3),
+        otherSources: ['Khaleej Times'],
+        otherHeadlines: [{
+          source: 'Khaleej Times',
+          title: "2.4-magnitude earthquake recorded in Abu Dhabi's Ghuwaifat",
+          link: 'https://www.khaleejtimes.com/q',
+          publishedAt: NOW - 4 * HOUR,
+        }],
+      },
       headline('Abu Dhabi port operations resume', 'https://www.reuters.com/port', 'Reuters World', 4),
     ]);
     openModal();
@@ -227,6 +254,189 @@ describe('Cmd+K headline history', () => {
     press('Enter');
     expect(selected[0]?.type).toBe('news');
     expect(selected[0]?.id).toBe('https://loaded.example/quake');
+  });
+
+  it('splits out retained outlets outside the 24h window when replacing a history lead with a loaded row', async () => {
+    const loadedTitle = "UAE reports earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat";
+    const ktTitle = "Earthquake recorded with magnitude 2.4 in Abu Dhabi's Ghuwaifat";
+    loadedNews = [loadedTitle];
+    serverAnswers.set('magnitude recorded', [
+      {
+        ...headline("Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat", 'https://www.thenationalnews.com/q', 'The National', 23),
+        otherSources: ['Khaleej Times'],
+        otherHeadlines: [{
+          source: 'Khaleej Times',
+          title: ktTitle,
+          link: 'https://www.khaleejtimes.com/q-now',
+          publishedAt: NOW,
+        }],
+      },
+    ]);
+    openModal();
+    modal!.registerSource('news', [{
+      id: 'https://gulfnews.com/q-46h',
+      title: loadedTitle,
+      subtitle: 'Gulf News · 46h ago',
+      matchSubtitle: 'Gulf News',
+      publishedAt: NOW - 46 * HOUR,
+      data: { link: 'https://gulfnews.com/q-46h' },
+    }]);
+    await search('magnitude recorded');
+    expect(rows().map((row) => [row.title, row.subtitle])).toEqual([
+      [loadedTitle, 'Gulf News · 46h ago · 2 sources'],
+      [ktTitle, 'Khaleej Times · 0h ago'],
+    ]);
+    press('Enter');
+    expect(selected[0]?.type).toBe('news');
+    expect(selected[0]?.id).toBe('https://gulfnews.com/q-46h');
+  });
+
+  it('splits out an out-of-window server outlet when a history row joins a newer loaded lead', async () => {
+    const loadedTitle = "UAE reports earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat";
+    const ktTitle = "2.4-magnitude earthquake recorded in Abu Dhabi's Ghuwaifat";
+    loadedNews = [loadedTitle];
+    serverAnswers.set('magnitude recorded', [
+      {
+        ...headline("Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat", 'https://www.thenationalnews.com/q', 'The National', 23),
+        otherSources: ['Khaleej Times'],
+        otherHeadlines: [{
+          source: 'Khaleej Times',
+          title: ktTitle,
+          link: 'https://www.khaleejtimes.com/q-46h',
+          publishedAt: NOW - 46 * HOUR,
+        }],
+      },
+    ]);
+    openModal();
+    modal!.registerSource('news', [{
+      id: 'https://gulfnews.com/q-now',
+      title: loadedTitle,
+      subtitle: 'Gulf News · 0h ago',
+      matchSubtitle: 'Gulf News',
+      publishedAt: NOW,
+      data: { link: 'https://gulfnews.com/q-now' },
+    }]);
+    await search('magnitude recorded');
+    expect(rows().map((row) => [row.title, row.subtitle])).toEqual([
+      [loadedTitle, 'Gulf News · 0h ago · 2 sources'],
+      [ktTitle, 'Khaleej Times · 46h ago'],
+    ]);
+  });
+
+  it('deduplicates when a loaded dashboard article is already folded into a newer history row', async () => {
+    const loadedTitle = "Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat";
+    loadedNews = [loadedTitle];
+    serverAnswers.set('abu dhabi', [
+      {
+        ...headline("UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'https://gulfnews.com/q', 'Gulf News', 3),
+        otherSources: ['The National', 'Khaleej Times'],
+        otherHeadlines: [
+          {
+            source: 'The National',
+            title: loadedTitle,
+            link: 'https://loaded.example/quake',
+            publishedAt: NOW - 5 * HOUR,
+          },
+          {
+            source: 'Khaleej Times',
+            title: "2.4-magnitude earthquake recorded in Abu Dhabi's Ghuwaifat",
+            link: 'https://www.khaleejtimes.com/q',
+            publishedAt: NOW - 4 * HOUR,
+          },
+        ],
+      },
+    ]);
+    openModal();
+    modal!.registerSource('news', [{
+      id: 'https://loaded.example/quake',
+      title: loadedTitle,
+      subtitle: 'The National · 5h ago',
+      matchSubtitle: 'The National',
+      publishedAt: NOW - 5 * HOUR,
+      data: { link: 'https://loaded.example/quake' },
+    }]);
+    await search('abu dhabi');
+    expect(rows().map((row) => [row.title, row.subtitle])).toEqual([
+      [loadedTitle, 'The National · 5h ago · 3 sources'],
+    ]);
+    press('Enter');
+    expect(selected[0]?.type).toBe('news');
+    expect(selected[0]?.id).toBe('https://loaded.example/quake');
+  });
+
+  it('drops unvalidated opaque otherSources and non-openable http outlets on lead swap', async () => {
+    const loadedTitle = "UAE reports earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat";
+    loadedNews = [loadedTitle];
+    serverAnswers.set('magnitude recorded', [
+      {
+        ...headline("Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat", 'https://www.thenationalnews.com/q', 'The National', 23),
+        otherSources: ['Khaleej Times'],
+        otherHeadlines: [{
+          source: 'Khaleej Times',
+          title: "Earthquake recorded with magnitude 2.4 in Abu Dhabi's Ghuwaifat",
+          link: 'http://insecure.example/q',
+          publishedAt: NOW,
+        }],
+      },
+    ]);
+    openModal();
+    modal!.registerSource('news', [{
+      id: 'https://gulfnews.com/q-46h',
+      title: loadedTitle,
+      subtitle: 'Gulf News · 46h ago',
+      matchSubtitle: 'Gulf News',
+      publishedAt: NOW - 46 * HOUR,
+      data: { link: 'https://gulfnews.com/q-46h' },
+    }]);
+    await search('magnitude recorded');
+    // The insecure http:// outlet is neither attached to the 46h lead nor emitted as a dead row.
+    expect(rows().map((row) => [row.title, row.subtitle])).toEqual([
+      [loadedTitle, 'Gulf News · 46h ago · 2 sources'],
+    ]);
+
+    // And opaque otherSources without otherHeadlines are never carried across a lead swap.
+    serverAnswers.set('magnitude recorded', [
+      {
+        ...headline("Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat", 'https://www.thenationalnews.com/q2', 'The National', 23),
+        otherSources: ['Khaleej Times'],
+      },
+    ]);
+    await search('');
+    await search('magnitude recorded');
+    expect(rows().map((row) => [row.title, row.subtitle])).toEqual([
+      [loadedTitle, 'Gulf News · 46h ago · 2 sources'],
+    ]);
+  });
+
+  it('refuses to merge a loaded row whose number conflicts with a hidden server outlet', async () => {
+    const loadedTitle = "UAE reports earthquake of 2.2-magnitude recorded in Abu Dhabi's Ghuwaifat";
+    loadedNews = [loadedTitle];
+    serverAnswers.set('abu dhabi', [
+      {
+        ...headline("Earthquake recorded in Abu Dhabi's Ghuwaifat", 'https://www.thenationalnews.com/q', 'The National', 3),
+        otherSources: ['Khaleej Times'],
+        otherHeadlines: [{
+          source: 'Khaleej Times',
+          title: "Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat",
+          link: 'https://www.khaleejtimes.com/q',
+          publishedAt: NOW - 4 * HOUR,
+        }],
+      },
+    ]);
+    openModal();
+    modal!.registerSource('news', [{
+      id: 'https://gulfnews.com/q-22',
+      title: loadedTitle,
+      subtitle: 'Gulf News · 5h ago',
+      matchSubtitle: 'Gulf News',
+      publishedAt: NOW - 5 * HOUR,
+      data: { link: 'https://gulfnews.com/q-22' },
+    }]);
+    await search('abu dhabi');
+    expect(rows().map((row) => [row.title, row.subtitle])).toEqual([
+      ["Earthquake recorded in Abu Dhabi's Ghuwaifat", 'The National · 3h ago · 2 sources'],
+      [loadedTitle, 'Gulf News · 5h ago'],
+    ]);
   });
 
   it('ranks an exact pasted unserved title above a loaded item containing it as a substring', async () => {

@@ -224,6 +224,28 @@ export class HeadlineHistorySearch {
         source: headline.source,
         publishedAt: headline.publishedAt,
       };
+      const otherHeadlines = headline.otherHeadlines?.map((outlet) => {
+        const outletTitle = withoutOwnSourceSuffix(decodeHtmlEntities(outlet.title), outlet.source);
+        const outletTitleKey = headlineTitleKey(outletTitle);
+        const outletAge = outlet.publishedAt > 0 ? this.deps.formatAge(new Date(outlet.publishedAt)) : '';
+        const canStandAlone = Boolean(outletTitleKey)
+          && this.deps.isOpenable(outlet.link)
+          && !this.deps.isLoadedMatch(outletTitleKey, query, outlet.link);
+        return {
+          title: outletTitle,
+          source: outlet.source,
+          publishedAt: outlet.publishedAt,
+          link: outlet.link,
+          ...(canStandAlone ? {
+            subtitle: outletAge ? `${outlet.source} · ${outletAge}` : outlet.source,
+            data: {
+              link: outlet.link,
+              source: outlet.source,
+              publishedAt: outlet.publishedAt,
+            } satisfies HeadlineHistoryResultData,
+          } : {}),
+        };
+      });
       items.push({
         id: headline.link,
         title,
@@ -235,6 +257,7 @@ export class HeadlineHistorySearch {
         searchText: query,
         publishedAt: headline.publishedAt,
         otherSources: headline.otherSources,
+        otherHeadlines,
         joinOnly,
         data,
       });

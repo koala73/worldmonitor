@@ -354,6 +354,7 @@ describe('headline search', () => {
       publishedAt: NOW - 6 * HOUR,
       lastServedAt: NOW - 5 * HOUR,
       otherSources: [],
+      otherHeadlines: [],
     }]);
     assert.equal(payload.searchedHeadlines, 2);
     assert.equal(payload.windowHours, 24);
@@ -500,6 +501,7 @@ describe('headline search', () => {
       publishedAt: NOW - 6 * HOUR,
       lastServedAt: NOW - 5 * HOUR,
       otherSources: [],
+      otherHeadlines: [],
     }], 'the words of an alert sent before the retitle still find the article');
     assert.deepEqual(titles((await search(freeRoute, 'quits')).payload), ['Minister quits: what happens next']);
 

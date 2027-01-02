@@ -41,6 +41,16 @@ export interface SearchResult {
   data: unknown;
 }
 
+export interface SearchableHeadlineOutlet {
+  title: string;
+  source: string;
+  publishedAt: number;
+  /** Present when this outlet is openable and not already loaded, so it can stand alone if split from a story. */
+  link?: string;
+  subtitle?: string;
+  data?: unknown;
+}
+
 export interface SearchableSource {
   type: SearchResultType;
   items: {
@@ -54,6 +64,8 @@ export interface SearchableSource {
     publishedAt?: number;
     /** Other outlets already folded into this row by the server. */
     otherSources?: readonly string[];
+    /** Full metadata for server-folded outlets so the client can revalidate or split them when leads change. */
+    otherHeadlines?: readonly SearchableHeadlineOutlet[];
     /** Not a row: its outlets belong to the listed headline with this id or title. */
     joinOnly?: boolean;
     data: unknown;
