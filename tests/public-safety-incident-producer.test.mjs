@@ -1266,3 +1266,133 @@ test('French headline communes yield to an incident site stated in the summary',
     ['born-date', 'Un homme né le 3 mai à Granville blessé par balle'],
   ]) assert.equal((await locate(id, title, summary)).precision, 'unknown', title);
 });
+
+test('French geolocation fixes non-site mentions, corridor headings, ligatures, train stations, and same-sentence department confirmation', async () => {
+  const locate = async (id, title, permittedSnippet = '') => {
+    const { store } = await produceIncidents(reader([{
+      ...report,
+      reportId: 'fr-geo-fix:' + id,
+      canonicalUrl: report.canonicalUrl + '-' + id,
+      title,
+      permittedSnippet,
+      rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+    }]), now);
+    assert.equal(store.incidents.length, 1, title);
+    return store.incidents[0].location;
+  };
+
+  // Positive locality fixes from live production reports.
+  for (const [id, title, summary, expectedLabel, expectedInsee] of [
+    [
+      'ostheim',
+      'Ostheim. Accident sur la RD83 entre Strasbourg et Colmar, des perturbations sur la route',
+      'Un accident entre quatre véhicules s’est produit sur la RD83 à hauteur de l’échangeur d’Ostheim, dans le sens Strasbourg-Colmar.',
+      'Ostheim', '68252',
+    ],
+    [
+      'verdun-sur-garonne',
+      'Accident de la route en Tarn-et-Garonne : un jeune homme évacué par hélicoptère vers Toulouse après une sortie de route',
+      'Un accident de la route s’est produit tôt ce matin sur la route départementale 26, à Verdun-sur-Garonne (Tarn-et-Garonne).',
+      'Verdun-sur-Garonne', '82190',
+    ],
+    [
+      'cannes-not-nice',
+      'Mort de Joseph Menconi à Cannes : Johann Carta, le passager blessé par balles a été opéré dans la nuit à Nice, la PJ poursuit ses investigations',
+      'Alors que la PJ de Nice débute une enquête, l’homme blessé a été opéré dans la nuit à l’hôpital Pasteur de Nice.',
+      'Cannes', '06029',
+    ],
+    [
+      'hoenheim-ligature',
+      'Bas-Rhin. Un homme mortellement percuté par un TER à Hoenheim, la circulation des trains a été perturbée',
+      'Un TER a percuté un homme âgé de 74 ans à environ un km de la gare de Hoenheim.',
+      'Hœnheim', '67204',
+    ],
+    [
+      'gare-du-mans',
+      'Tempête Éric : suppressions de trains, retards… De nombreuses perturbations en gare du Mans ce vendredi matin',
+      'Plusieurs TGV et Ouigo sont supprimés en gare du Mans.',
+      'Le Mans', '72181',
+    ],
+    [
+      'gare-de-rennes',
+      'Trafic ferroviaire interrompu en gare de Rennes après un colis suspect',
+      '',
+      'Rennes', '35238',
+    ],
+    [
+      'laval-same-sentence-dept',
+      'VIDÉO - Tempête Éric : des blocs d’isolation tombent d’un toit d’immeuble à Laval',
+      'Lors du passage de la tempête Éric en Mayenne, des blocs d’isolation sont tombés du toit d’un immeuble à Laval.',
+      'Laval', '53130',
+    ],
+    [
+      'evacue-incident-site',
+      'Un immeuble évacué à Paris après une fuite de gaz',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'evacue-hospital-transfer',
+      'Incendie dans un immeuble à Granville',
+      'Un blessé a été évacué à l’hôpital de Nantes.',
+      'Granville', '50218',
+    ],
+    [
+      'non-corridor-entre-yields',
+      'Granville. Collision entre une voiture et un vélo, 3 blessés',
+      'L’accident a eu lieu à Paris.',
+      'Paris', '75056',
+    ],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.label, expectedLabel, id);
+    assert.equal(loc.adminCodes.inseeCode, expectedInsee, id);
+  }
+
+  // Non-site mentions (road direction, tollbooth, court venue, timezone, foreign resort, nationwide storm) must not manufacture wrong pins.
+  for (const [id, title, summary] of [
+    [
+      'frejus-not-marseille',
+      'Deux personnes gravement blessées dans un accident survenu sur l’A8 du côté de Fréjus, la circulation fortement ralentie',
+      'Un poids lourd accidenté du côté de Fréjus en direction de Marseille ralentit la circulation sur l’A8.',
+    ],
+    [
+      'saint-alban-not-toulouse',
+      'Au nord de Toulouse, un véhicule en feu sur la bande d’urgence à l’origine de plusieurs kilomètres de bouchons',
+      'Un véhicule a pris feu sur la bande d’arrêt d’urgence de l’A62, au niveau de la commune de Saint-Alban, avant la barrière de péage de Toulouse-Nord.',
+    ],
+    [
+      'perpignan-not-paris',
+      'Soupçonné d’être lié à une cyberattaque contre l’hôpital de Perpignan, un hacker présumé de 22 ans bientôt jugé à Paris',
+      '',
+    ],
+    [
+      'cuba-heure-de-paris',
+      'Opposant arrêté, réunion d’urgence à l’ONU : la situation à Cuba menacée de nouvelles frappes américaines',
+      'Au lendemain du bombardement du port de La Havane, le Conseil de sécurité de l’ONU doit se réunir en urgence à 16 heures, heure de Paris.',
+    ],
+    [
+      'crans-montana-not-isere',
+      'Incendie de Crans-Montana : on avait dit plus jamais ça',
+      'Les flammes de Crans Montana ont ravivé le drame du Cinq-Sept à Saint-Laurent-du-Pont en Isère.',
+    ],
+    [
+      'nationwide-storm-not-bretagne',
+      'Tempête Éric : jusqu’à 120 mm de pluie par endroits dans le Sud-Ouest, 63 départements en vigilance orange',
+      'La tempête Éric traverse la France. Les rafales les plus fortes sont attendues entre la Bretagne et le Cotentin.',
+    ],
+    [
+      'gare-de-saint-jean-not-haute-garonne',
+      'Trafic ferroviaire interrompu en gare de Saint-Jean après un colis suspect',
+      '',
+    ],
+    [
+      'gare-de-lyon-not-lyon',
+      'Trafic ferroviaire interrompu en gare de Lyon après un colis suspect',
+      '',
+    ],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'unknown', id + ' -> ' + loc.label);
+  }
+});

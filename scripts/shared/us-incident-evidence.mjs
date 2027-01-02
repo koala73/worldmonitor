@@ -100,6 +100,34 @@ function places() {
 const LOCAL_WEEKDAY_SUFFIX = / (?:on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:early |late )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: morning| afternoon| night)?|overnight|last night)$/i;
 const LOCAL_ATTRIBUTION_SUFFIX = /, (?:police|officials|authorities|firefighters)\b.*$/i;
 const OREGON_QUALIFIER_BEFORE_END = /, OR(?=[.!?]?$| (?:on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:early |late )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: morning| afternoon| night)?|overnight|last night)(?:, (?:police|officials|authorities|firefighters)\b.*)?[.!?]?$|, (?:police|officials|authorities|firefighters)\b)/;
+const MUNICIPAL_AGENCY_RE = /([\p{Lu}][\p{L}.' -]{1,40}?)\s+(?:(?:[Mm]etro\s+)?(?:[Ff]ire(?:\s+(?:[Dd]epartment|[Dd]ept\.?|crews?|fighters?))?|[Pp]olice(?:\s+(?:[Dd]epartment|[Dd]ept\.?|officers?))?)|FD|PD)\b/gu;
+const MAX_MUNICIPAL_MUTUAL_AID_KM = 25;
+
+function distanceKm(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(a));
+}
+
+function conflictsWithMunicipalAgency(prefix, state, place, index) {
+  if (place.lon === undefined) return false;
+  for (const match of prefix.matchAll(MUNICIPAL_AGENCY_RE)) {
+    const words = match[1].trim().split(/\s+/);
+    for (let i = 0; i < words.length; i++) {
+      const candidate = words.slice(i).join(' ');
+      const agencyPlace = index.get(state + ':' + candidate);
+      if (agencyPlace && agencyPlace.lon !== undefined && agencyPlace.label !== place.label) {
+        if (distanceKm(agencyPlace.lat, agencyPlace.lon, place.lat, place.lon) > MAX_MUNICIPAL_MUTUAL_AID_KM) {
+          return true;
+        }
+        break;
+      }
+    }
+  }
+  return false;
+}
 
 function localSite(title, state) {
   // Only exempt "to" when its object is an incident immediately before
@@ -123,6 +151,7 @@ function localSite(title, state) {
   if (!qualifier && Object.hasOwn(countryNames, name.toLowerCase())) return;
   const place = index.get(state + ':' + name);
   if (!place) return;
+  if (conflictsWithMunicipalAgency(parts[0], state, place, index)) return;
   const region = place.lon === undefined;
   return {
     precision: region ? 'region' : 'locality', label: place.label, countryCode: 'US',

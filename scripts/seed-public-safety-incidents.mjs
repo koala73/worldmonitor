@@ -284,18 +284,35 @@ function locateReport(report) {
       if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
     }
   }
+  // A leading commune desk heading ("Ostheim. Accident sur la RD83 entre Strasbourg et Colmar")
+  // identifies the incident site when it is not itself one of the corridor endpoints.
+  const headingRoute = title.match(/^([^.:!?]{2,60})[.:]\s+[^.!?\n]*?\bentre\s+([^.;!?\n]{2,120})/u);
+  if (headingRoute && /^(?:[Ll]es?\s+|[Ll]a\s+|[Ll]['’])?\p{Lu}[\p{L}’'-]+(?:\s+[\p{L}’'-]+){0,3}\s+et\s+(?:[Ll]es?\s+|[Ll]a\s+|[Ll]['’])?\p{Lu}[\p{L}’'-]+/u.test(headingRoute[2])) {
+    const headingCommune = frenchLocality(redactPersonalAddress(headingRoute[1] + '.').sanitized, evidence);
+    if (headingCommune && !mentionsCommune(headingRoute[2], headingCommune.label)) {
+      return { ...headingCommune, redactedPersonalAddress: redacted };
+    }
+  }
   // Prefer an unambiguous French commune named in the headline to a city the
   // summary merely mentions (e.g. a train destination), unless the summary puts
   // something "à/au <city>" elsewhere and never names the headline commune.
   const titleBase = geolocateReport({ ...report, title, summary: '' });
-  if (titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence') {
-    const titleCommune = frenchLocality(redactPersonalAddress(title).sanitized, evidence);
-    const elsewhere = titleCommune && !mentionsCommune(summary, titleCommune.label)
+  const titleCommune = titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence'
+    ? frenchLocality(redactPersonalAddress(title).sanitized, evidence)
+    : undefined;
+  if (titleCommune) {
+    const elsewhere = !mentionsCommune(summary, titleCommune.label)
       && citedSites(redactPersonalAddress(summary).sanitized).some(site =>
         geolocateReport({ ...report, title: '', summary: site }).precision !== 'unknown' || frenchLocality(site, evidence));
-    if (titleCommune && !elsewhere) return { ...titleCommune, redactedPersonalAddress: redacted };
+    if (!elsewhere) return { ...titleCommune, redactedPersonalAddress: redacted };
   }
   const base = geolocateReport({ ...report, title, summary });
+  // Do not collapse a nationwide/multi-region alert headline (e.g. "63 départements")
+  // into a single region example mentioned only in the summary.
+  if (base.precision === 'region' && titleBase.precision === 'unknown' && !titleCommune
+    && /\b(?:\d{2,}\s+départements|toute la France|balayer la France|traverse la France|plusieurs régions)\b/iu.test(title)) {
+    return { ...titleBase, countryCode: 'FR', label: 'Unspecified location in FR', redactedPersonalAddress: redacted };
+  }
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
   const commune = frenchLocality(evidence);
   if (commune) return { ...commune, redactedPersonalAddress: base.redactedPersonalAddress };

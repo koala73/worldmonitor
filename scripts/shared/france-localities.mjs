@@ -2,7 +2,7 @@
 import centroids from '../data/country-centroids.json' with { type: 'json' };
 import departments from './france-communes.json' with { type: 'json' };
 
-const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
+const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae');
 // These French names also denote prominent foreign places. Require evidence
 // of the French department even if there is just one domestic match.
 const internationalNames = new Set([
@@ -19,7 +19,7 @@ const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
 const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
   .map(code => normalize(regionNames.of(code)).replace(/[^a-z'-]+/g, ' ').trim());
 // Local desks also qualify namesakes with a parenthetical country or region.
-const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane', 'valais', 'new jersey'];
+const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane', 'valais', 'new jersey', 'crans-montana', 'crans montana'];
 const foreignContext = new RegExp('(?:\\b(?:en|au|aux|du|des|de|de la|dans le|dans la) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
 const departmentNames = new Set(departments.map(d => d.name.toLowerCase()));
 const administrativeNames = new Set(departments.flatMap(d => [normalize(d.name), normalize(d.region)]));
@@ -38,11 +38,13 @@ for (const { name, region, communes } of departments) {
   }
 }
 
+// Station names that identify a terminal inside another city (Paris Gare de Lyon, Bordeaux Saint-Jean).
+const nonCommuneGareNames = new Set(['lyon', 'saint-jean']);
 // Require an event-location construction or a local news heading. Bare dictionary
 // matching would turn common words (Orange, Sens, Tours) into false positives.
-// Towns also follow "du/des" (port du Havre). Schools, tunnels and malls named with
-// "du/des" usually carry a common noun instead (collège des Pins).
-const SITE_CUE = /(?:(?:[Pp]ort|[Cc]ommune|[Vv]ille|[Pp]rison|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville) (?:de |d['’]|du |des )|(?:[Tt]unnel|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Cc]entre commercial) (?:de |d['’]))/u;
+// Towns also follow "du/des" (port du Havre, gare du Mans). Schools, tunnels and malls
+// named with "du/des" usually carry a common noun instead (collège des Pins).
+const SITE_CUE = /(?:(?:[Pp]ort|[Gg]are|[Cc]ommune|[Vv]ille|[Pp]rison|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville) (?:de |d['’]|du |des )|(?:[Tt]unnel|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Cc]entre commercial) (?:de |d['’]))/u;
 const PLACE = new RegExp(
   String.raw`(?:(?:^|[.:!?]\s+|\s)(?:(?:[àÀ]|[Aa]ux?)\s+)?\b${SITE_CUE.source}|\b${SITE_CUE.source}|(?:^|[.:!?]\s+|\s)(?:[àÀ]|[Aa]ux?) |^|[.:!?]\s+)((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`,
   'gu',
@@ -103,18 +105,38 @@ export function mentionsCommune(text, label) {
   return (' ' + normalize(text).replace(/[^a-z0-9-]+/g, ' ') + ' ').includes(' ' + name.replace(/[^a-z0-9-]+/g, ' ') + ' ');
 }
 
-const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
+const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp][Jj]|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
 // Consume one or both complete endpoints, including names such as Le Havre and
 // Porte de Paris, and forms such as "Colmar-Strasbourg" or "province-Paris".
 // A following "à <town>" still identifies the incident site, and "en Suisse"
 // stays as evidence of a foreign event.
 const ROUTE_ENDPOINT = String.raw`(?:les? |la |l['’])?(?:\p{Lu}|province(?!\p{L}))[\p{L}’'-]*(?: (?!À(?:\s|$)|${SITE_CUE.source})(?:(?:sur|sous|du|des|de(?: la)?|les?|la) |d['’])?\p{Lu}[\p{L}’'-]*)*`;
-const ROAD_DIRECTION = new RegExp(`\\b[Dd]ans le sens ${ROUTE_ENDPOINT}(?: (?:vers|[-–—]) ${ROUTE_ENDPOINT})?`, 'gu');
+const ROAD_DIRECTION = new RegExp(
+  `(?<!\\p{L})(?:[Dd]ans le sens ${ROUTE_ENDPOINT}(?: (?:vers|[-–—]) ${ROUTE_ENDPOINT})?|[Ee]n direction (?:de (?:la )?|du |des |d['’])${ROUTE_ENDPOINT})`,
+  'gu',
+);
+const TOLL_OR_EXIT_REFERENCE = new RegExp(
+  `(?<!\\p{L})(?:[Aa]vant|[Aa]près) (?:la barrière de péage|le péage|la sortie|l['’]échangeur) (?:de |d['’]|du |des )${ROUTE_ENDPOINT}`,
+  'gu',
+);
+const HOSPITAL_PHRASE = String.raw`(?:l['’]hôpital|la clinique|(?:le )?CHU|(?:le )?centre hospitalier)(?: [^\s,;:.]+){0,3} (?:de |d['’]|à |au |aux )`;
+const MEDICAL_TRANSFER = new RegExp(
+  `(?<!\\p{L})(?:(?:[Éé]vacué|[Hh]éliporté)e?s?(?: [^\\s,;:.]+){0,4} (?:vers (?:${HOSPITAL_PHRASE})?|(?:à|au|aux) ${HOSPITAL_PHRASE})|(?:[Tt]ransporté|[Tt]ransféré|[Hh]ospitalisé|[Oo]péré|[Ss]oigné|[Aa]dmis)e?s?(?: [^\\s,;:.]+){0,4} (?:(?:à|au|aux|vers) ${HOSPITAL_PHRASE}|(?:à|au|aux|vers) ))${ROUTE_ENDPOINT}`,
+  'gu',
+);
+const COURT_VENUE = new RegExp(
+  `(?<!\\p{L})(?:(?:bientôt|prochainement|sera|seront)\\s+)?(?:jugé|condamné|rejugé)e?s?(?: [^\\s,;:.]+){0,4} (?:(?:devant le tribunal|à la cour d['’]appel)(?: [^\\s,;:.]+){0,2} (?:de |d['’])|(?:à|au|aux) )${ROUTE_ENDPOINT}`,
+  'gu',
+);
 
 export function stripNearbyCities(text) {
   return text.replace(NEARBY, ' ')
     .replace(ROAD_DIRECTION, ' ')
+    .replace(TOLL_OR_EXIT_REFERENCE, ' ')
+    .replace(MEDICAL_TRANSFER, ' ')
+    .replace(COURT_VENUE, ' ')
+    .replace(/\b[Hh]eure de Paris\b/gu, ' ')
     // A relative's place of refuge is not evidence of the incident site.
     .replace(/\b(?:sa famille|ses enfants|sa femme|sa fille|son fils|ses proches) (?:est |sont )?à l['’]abri (?:en|à) \p{Lu}[\p{L}’'-]*/gu, ' ')
     // The cities expanding a line acronym describe its route, not a derailment site.
@@ -170,6 +192,7 @@ export function frenchLocality(text, fullEvidence = text) {
     // Do not treat the first word of a longer place (Port Said) as a commune.
     if (/^\s+(?:(?:sur|sous|de|du|des|la|le|les)\s+)*\p{Lu}/u.test(after)) continue;
     const key = normalize(name);
+    if (/\bgare\s+(?:de|d['’])$/iu.test(cue) && nonCommuneGareNames.has(key)) continue;
     const choices = index.get(key);
     if (!choices) continue;
     // Accept a local desk heading or a qualifier immediately after the place.
@@ -192,6 +215,21 @@ export function frenchLocality(text, fullEvidence = text) {
       const area = areaNamesByLength.find(name => scope === name || scope.startsWith(name + ' '));
       if (area) qualifiers.push(area);
       else if (/^\s+en\s+\p{Lu}/u.test(after)) continue;
+    }
+    // For unique French communes that share a name with a foreign city (e.g. Laval, Brest, Vienne),
+    // accept an earlier same-clause department/region ("en Mayenne, ... à Laval") as confirmation.
+    if (internationalNames.has(key) && choices.length === 1 && !qualifiers.length) {
+      const clauseBefore = sentenceBefore.split(':').at(-1);
+      const dept = normalize(choices[0].department);
+      const reg = normalize(choices[0].region);
+      for (const areaMatch of clauseBefore.matchAll(/(?:^|[\s,(])(?:en |dans (?:le |la |les |l'))([a-z'-]+(?: [a-z'-]+)*)/g)) {
+        const scope = areaMatch[1].replace(/^(?:nord|sud|est|ouest) (?:de la |de l'|du |des |de |d')/, '');
+        const area = areaNamesByLength.find(n => scope === n || scope.startsWith(n + ' '));
+        if (area && (area === dept || area === reg)) {
+          qualifiers.push(area);
+          break;
+        }
+      }
     }
     if ((internationalNames.has(key) || (contracted && genericContractedNames.has(key))) && !qualifiers.length) continue;
     const qualified = choices.filter(c => {

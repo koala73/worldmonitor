@@ -61,6 +61,11 @@ test('local feeds recognize Census aliases and reject conflicting or internation
     assert.equal(site.adminCodes.admin1, state);
   }
   assert.equal(usLocality('Seattle shooting suspect arrested in Portland', 'kgw.com'), undefined);
+  // A municipal agency naming a distant same-state city must not pin a homonymous neighborhood to another town (e.g. Louisville's Germantown vs Germantown, KY 162 km away).
+  assert.equal(usLocality('Louisville Fire crews respond to house fire in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville Metro police investigate shooting in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville Fire crews respond to house fire in St. Matthews', 'wlky.com')?.label, 'St. Matthews');
+  assert.equal(usLocality('Storm Lake police investigate robbery in Storm Lake', 'kcci.com')?.label, 'Storm Lake');
   for (const [name, source, state] of [['Mexico', 'kmbc.com', 'MO'], ['Brazil', 'wndu.com', 'IN']]) {
     assert.equal(usLocality('Flooding in ' + name, source), undefined);
     assert.equal(usLocality('Flooding in ' + name + ', ' + state, source)?.label, name);
