@@ -323,11 +323,19 @@ const MAX_VESSEL_HISTORY = safeInt(process.env.AIS_MAX_VESSEL_HISTORY, 20000, 10
 // ships on 2026-12-30 and 16,000-18,400 from 2026-12-31, so the floor sits
 // below that settled volume: a further collapse flips /health to degraded
 // instead of passing unnoticed. `AIS_MIN_VESSELS=0` disables the check.
-const AIS_MIN_VESSELS = safeInt(
+const AIS_MIN_VESSELS_CONFIGURED = safeInt(
   process.env.AIS_MIN_VESSELS,
   10_000,
   0,
 );
+// The stored table is capped at MAX_VESSELS, so a higher floor could never be
+// reached and would keep a healthy feed degraded. Clamp to the cap it counts.
+const AIS_MIN_VESSELS = AIS_MIN_VESSELS_CONFIGURED > 0
+  ? Math.min(AIS_MIN_VESSELS_CONFIGURED, MAX_VESSELS)
+  : 0;
+if (AIS_MIN_VESSELS !== AIS_MIN_VESSELS_CONFIGURED) {
+  console.warn(`[Relay] AIS_MIN_VESSELS=${AIS_MIN_VESSELS_CONFIGURED} exceeds AIS_MAX_VESSELS=${MAX_VESSELS}; clamping the volume floor to ${AIS_MIN_VESSELS}`);
+}
 // The vessel table starts empty, so the floor only applies after the relay has
 // been up long enough to hear its normal fleet.
 const AIS_VOLUME_SETTLE_MS = safeInt(process.env.AIS_VOLUME_SETTLE_MS, 5 * 60_000, 0);

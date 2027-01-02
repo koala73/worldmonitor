@@ -23,7 +23,7 @@ async function until(predicate, description, timeoutMs = 20_000) {
   throw new Error(`timed out waiting for ${description}`);
 }
 
-async function startRelay(t, env) {
+async function startRelay(t, env, onOutput) {
   const child = spawn(process.execPath, [relayScript], {
     env: {
       ...process.env,
@@ -45,8 +45,9 @@ async function startRelay(t, env) {
     }
   });
   let output = '';
-  child.stdout.on('data', (chunk) => { output += chunk; });
-  child.stderr.on('data', (chunk) => { output += chunk; });
+  const record = (chunk) => { output += chunk; onOutput?.(chunk); };
+  child.stdout.on('data', record);
+  child.stderr.on('data', record);
   const port = await until(() => {
     assert.ok(child.exitCode == null, `relay exited before startup:\n${output}`);
     return output.match(/WebSocket relay on port (\d+)/)?.[1];
@@ -123,6 +124,7 @@ describe('ais-relay AIS volume floor (#13251)', () => {
     const relay = await startRelay(t, {
       AISSTREAM_URL: `ws://127.0.0.1:${upstream.address().port}/stream`,
       AIS_MIN_VESSELS: '0',
+      AIS_VOLUME_SETTLE_MS: '0',
     });
 
     await relay.snapshot();
@@ -137,5 +139,37 @@ describe('ais-relay AIS volume floor (#13251)', () => {
     assert.equal(health.status, 'ok');
     assert.equal(health.ingestion.aisSnapshot.minVessels, 0);
     assert.equal(health.ingestion.aisSnapshot.volumeLow, false);
+  });
+
+  test('a floor above AIS_MAX_VESSELS is clamped to the cap it counts and says so', async (t) => {
+    const upstream = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await once(upstream, 'listening');
+    let feed;
+    upstream.on('connection', (socket) => { feed = socket; });
+    t.after(async () => {
+      for (const socket of upstream.clients) socket.terminate();
+      await new Promise((resolve) => upstream.close(resolve));
+    });
+
+    let output = '';
+    const relay = await startRelay(t, {
+      AISSTREAM_URL: `ws://127.0.0.1:${upstream.address().port}/stream`,
+      AIS_MIN_VESSELS: '30000',
+      AIS_MAX_VESSELS: '20000',
+      AIS_VOLUME_SETTLE_MS: '0',
+    }, (chunk) => { output += chunk; });
+
+    assert.match(output, /AIS_MIN_VESSELS=30000 exceeds AIS_MAX_VESSELS=20000; clamping/);
+    await relay.snapshot();
+    await until(() => feed, 'upstream WebSocket connection');
+    feed.send(position('230000001'));
+    await until(async () => (await relay.snapshot()).status.vessels === 1, 'one ship in the snapshot');
+    await relay.snapshot();
+    const health = await until(async () => {
+      const current = await relay.health();
+      return current.ingestion.aisSnapshot.currentPositionReady ? current : null;
+    }, 'current position ready');
+    assert.equal(health.ingestion.aisSnapshot.minVessels, 20000, 'the floor cannot exceed the stored table cap');
+    assert.equal(health.ingestion.aisSnapshot.volumeLow, true);
   });
 });
