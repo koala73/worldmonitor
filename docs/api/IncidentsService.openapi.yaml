@@ -1011,7 +1011,7 @@ components:
                     type: string
                 incidentClass:
                     type: string
-                    description: civil_unrest, security_threat, transport_disruption, infrastructure_outage, hazard_weather, public_health, industrial_accident, official_advisory, or unknown.
+                    description: civil_unrest, security_threat, transport_disruption, traffic_accident, fire, infrastructure_outage, hazard_weather, public_health, industrial_accident, official_advisory, or unknown.
                 severity:
                     type: string
                     description: critical, high, medium, low, or unknown.

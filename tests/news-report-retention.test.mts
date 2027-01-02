@@ -1189,7 +1189,8 @@ describe('Report retention hardening regression suite', () => {
     const direct = t.mock.method(globalThis, 'fetch', async () => new Response('direct'));
     const tunnel = t.mock.method(proxy, 'proxyFetch', async (url, config, options) => {
       assert.equal(config.auth, 'user-fixture-country-fr:pass');
-      assert.equal(options.signal, signal);
+      assert.ok(options.signal instanceof AbortSignal);
+      assert.equal(options.signal.aborted, false);
       assert.equal(options.maxResponseBytes, 1_500_000);
       assert.equal(options.truncateAtLimit, true);
       if (url === source.feedUrl) return { status: 302, location: '/next' };
@@ -1208,6 +1209,136 @@ describe('Report retention hardening regression suite', () => {
     assert.equal((await fetchFeedXml('https://www.ici.fr/rss', signal)).xml, 'direct');
     delete process.env.PROXY_URL;
     assert.equal((await read()).xml, 'direct');
+  });
+
+  it('rotates Decodo FR exits on Nice-Matin/Sud Ouest 406/403/5xx/tunnel failures and fails fast on 404 or gateway auth errors', async t => {
+    const { fetchFeedXml } = await import('../scripts/seed-eu-public-safety-reports.mjs');
+    const { default: proxy } = await import('../scripts/_proxy-utils.cjs');
+    const env = process.env;
+    process.env = { ...env, PROXY_URL: 'https://fixture:pass@gate.decodo.com:10001' };
+    t.after(() => { process.env = env; });
+    const nice = getEuPublicSafetySource('Nice-Matin')!;
+    const sud = getEuPublicSafetySource('Sud Ouest')!;
+    const signal = new AbortController().signal;
+
+    // 1. 406 on exit 0 -> tunnel timeout on exit 1 -> 200 on exit 2 (distinct sticky ports + split timeout budget)
+    const ports: number[] = [];
+    const timeouts: number[] = [];
+    const tunnel = t.mock.method(proxy, 'proxyFetch', async (_url, config, options) => {
+      ports.push(config.port);
+      timeouts.push(options.timeoutMs);
+      assert.equal(config.auth, 'user-fixture-country-fr:pass');
+      assert.equal(options.headers['Accept-Language'], 'fr-FR,fr;q=0.9');
+      if (ports.length === 1) return { ok: false, status: 406, location: '' };
+      if (ports.length === 2) throw new Error('CONNECT tunnel timeout');
+      return { ok: true, status: 200, buffer: Buffer.from('<rss><channel/></rss>') };
+    });
+    const recovered = await fetchFeedXml(nice.feedUrl, signal, nice.allowedLinkHosts, undefined, {
+      firstProxyExit: 10,
+      timeoutMs: 15_000,
+    });
+    assert.deepEqual(recovered, { ok: true, xml: '<rss><channel/></rss>' });
+    assert.deepEqual(ports, [10011, 10012, 10013]);
+    assert.ok(timeouts[0]! <= 5000, `first exit should share budget, got ${timeouts[0]}`);
+    assert.ok(timeouts[1]! <= 7500, `second exit should share budget, got ${timeouts[1]}`);
+
+    // 2. Exhausted 406 across all 3 exits returns HTTP_406
+    tunnel.mock.resetCalls();
+    const exhaustedPorts: number[] = [];
+    tunnel.mock.mockImplementation(async (_url, config) => {
+      exhaustedPorts.push(config.port);
+      return { ok: false, status: 406, location: '' };
+    });
+    const exhausted = await fetchFeedXml(nice.feedUrl, signal, nice.allowedLinkHosts, undefined, { firstProxyExit: 20 });
+    assert.deepEqual(exhausted, { ok: false, errorCode: 'HTTP_406' });
+    assert.deepEqual(exhaustedPorts, [10021, 10022, 10023]);
+
+    // 3. Invalid status 0 does not throw RangeError and recovers on next exit
+    tunnel.mock.resetCalls();
+    let zeroAttempt = 0;
+    tunnel.mock.mockImplementation(async () => {
+      zeroAttempt += 1;
+      if (zeroAttempt === 1) return { ok: false, status: 0, location: '' };
+      return { ok: true, status: 200, buffer: Buffer.from('<rss/>') };
+    });
+    assert.deepEqual(await fetchFeedXml(sud.feedUrl, signal, sud.allowedLinkHosts, undefined, { firstProxyExit: 30 }), {
+      ok: true,
+      xml: '<rss/>',
+    });
+    assert.equal(tunnel.mock.callCount(), 2);
+
+    // 4. Non-retryable 404 fails fast on first exit
+    tunnel.mock.resetCalls();
+    tunnel.mock.mockImplementation(async () => ({ ok: false, status: 404, location: '' }));
+    assert.deepEqual(await fetchFeedXml(sud.feedUrl, signal, sud.allowedLinkHosts, undefined, { firstProxyExit: 40 }), {
+      ok: false,
+      errorCode: 'HTTP_404',
+    });
+    assert.equal(tunnel.mock.callCount(), 1);
+
+    // 5. Gateway-level 407 proxy auth rejection fails fast without burning retries
+    tunnel.mock.resetCalls();
+    tunnel.mock.mockImplementation(async () => {
+      throw Object.assign(new Error('Proxy CONNECT: HTTP/1.1 407 Proxy Auth Required'), {
+        status: 407,
+        proxyConnect: true,
+      });
+    });
+    assert.deepEqual(await fetchFeedXml(nice.feedUrl, signal, nice.allowedLinkHosts, undefined, { firstProxyExit: 50 }), {
+      ok: false,
+      errorCode: 'FETCH_ERROR',
+    });
+    assert.equal(tunnel.mock.callCount(), 1);
+
+    // 6. Aborted caller signal stops immediately as TIMEOUT
+    tunnel.mock.resetCalls();
+    const ac = new AbortController();
+    ac.abort(new DOMException('aborted', 'AbortError'));
+    assert.deepEqual(await fetchFeedXml(nice.feedUrl, ac.signal, nice.allowedLinkHosts, undefined, { firstProxyExit: 60 }), {
+      ok: false,
+      errorCode: 'TIMEOUT',
+    });
+    assert.equal(tunnel.mock.callCount(), 0);
+
+    // 7. A slow CONNECT + stalled response is capped as a single per-attempt deadline via combined AbortSignal,
+    // preserving budget for the next exit to recover instead of starving retries.
+    tunnel.mock.resetCalls();
+    const slowPorts: number[] = [];
+    tunnel.mock.mockImplementation(async (_url, config, options) => {
+      slowPorts.push(config.port);
+      if (slowPorts.length === 1) {
+        return await new Promise((_resolve, reject) => {
+          const onAbort = () => reject(options.signal.reason || new DOMException('timed out', 'TimeoutError'));
+          if (options.signal.aborted) return onAbort();
+          options.signal.addEventListener('abort', onAbort, { once: true });
+        });
+      }
+      return { ok: true, status: 200, buffer: Buffer.from('<rss><ok/></rss>') };
+    });
+    const t0 = Date.now();
+    const slowRecovered = await fetchFeedXml(nice.feedUrl, new AbortController().signal, nice.allowedLinkHosts, undefined, {
+      firstProxyExit: 70,
+      timeoutMs: 300,
+    });
+    const elapsedMs = Date.now() - t0;
+    assert.deepEqual(slowRecovered, { ok: true, xml: '<rss><ok/></rss>' });
+    assert.deepEqual(slowPorts, [10071, 10072]);
+    assert.ok(elapsedMs < 260, `first exit should abort within its ~100ms share, took ${elapsedMs}ms`);
+
+    // 8. Mid-flight caller abort propagates through the combined signal and does not retry
+    tunnel.mock.resetCalls();
+    const midFlight = new AbortController();
+    tunnel.mock.mockImplementation(async (_url, _config, options) => {
+      return await new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+        midFlight.abort(new DOMException('caller cancelled', 'AbortError'));
+      });
+    });
+    assert.deepEqual(await fetchFeedXml(nice.feedUrl, midFlight.signal, nice.allowedLinkHosts, undefined, {
+      firstProxyExit: 80,
+      timeoutMs: 5_000,
+    }), { ok: false, errorCode: 'TIMEOUT' });
+    assert.equal(tunnel.mock.callCount(), 1);
   });
 
   it('fetchFeedXml enforces HTTPS redirect allowlist, hop cap, RSS_MAX_BYTES streaming truncation, and AbortError/TimeoutError classification', async (t) => {

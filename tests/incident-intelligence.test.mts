@@ -2192,4 +2192,58 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
     { source: 'Ouest-France', title: 'Tempête Éric : la Sarthe en vigilance orange vent, tous les parcs et jardins fermés au Mans', consensus: 'hazard_weather' },
     { source: 'ICI (France Bleu)', title: 'Tempête Éric : plus aucun train ne circule au Mans ce vendredi, tous les TER et TGV supprimés', consensus: 'transport_disruption' },
   ]).length, 2);
+
+  // Unrelated same-city traffic_accident or fire reports stay separate; shared event details merge across compatible classes.
+  assert.equal(runCluster(parisLoc, [
+    { source: 'Ouest-France', title: 'Accident de la route à Paris : un piéton renversé par un camion avenue Gambetta' },
+    { source: 'BFMTV Police-Justice', title: 'Accident de la circulation à Paris : deux voitures entrent en collision porte Maillot' },
+  ]).length, 2);
+  assert.equal(runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : un incendie ravage un appartement rue Garibaldi' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : une voiture dévorée par les flammes place Bellecour' },
+  ]).length, 2);
+  const rd83Crash = runCluster(mkFrLoc('Ostheim', '68252', 48.159, 7.372, 'Grand Est', 'Haut-Rhin'), [
+    { source: "Dernières Nouvelles d'Alsace", title: 'Ostheim. Accident sur la RD83 entre Strasbourg et Colmar, des perturbations sur la route' },
+    { source: 'ICI (France Bleu)', title: 'Ostheim : jusqu’à 10 km de bouchons sur la RD83 après un accident impliquant quatre véhicules' },
+  ]);
+  assert.equal(rd83Crash.length, 1);
+  assert.equal(rd83Crash[0]!.sources.length, 2);
+  assert.equal(rd83Crash[0]!.confidence, 'corroborated');
+
+  const schoolFire = runCluster(mkFrLoc('Wittenheim', '68376', 47.808, 7.337, 'Grand Est', 'Haut-Rhin'), [
+    { source: "Dernières Nouvelles d'Alsace", title: 'Wittenheim. L’école Louis-Pasteur partiellement incendiée et des affrontements avec les forces de l’ordre pendant la nuit du Nouvel An' },
+    { source: 'Nice-Matin', title: 'Une école maternelle visée par une intrusion et un incendie à Wittenheim', summary: 'Le sinistre a touché le groupe scolaire Louis-Pasteur.' },
+  ]);
+  assert.equal(schoolFire.length, 1);
+  assert.equal(schoolFire[0]!.sources.length, 2);
+
+  // Conflicting street/square locations never merge across fire/security_threat even with shared descriptors,
+  // while reports naming the same street/address (including generic-word streets like "rue de la Gare") still merge.
+  assert.equal(runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : une voiture électrique prend feu rue Garibaldi' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : périmètre de sécurité après une voiture électrique en flammes place Bellecour' },
+  ]).length, 2);
+  const sameSquare = runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : une voiture électrique prend feu place Bellecour' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : périmètre de sécurité après une voiture électrique en flammes place Bellecour' },
+  ]);
+  assert.equal(sameSquare.length, 1);
+  assert.equal(sameSquare[0]!.sources.length, 2);
+  const sameGenericStreet = runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : un incendie ravage une maison au 12 rue de la Gare' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : une maison au 12 rue de la Gare ravagée par les flammes' },
+  ]);
+  assert.equal(sameGenericStreet.length, 1);
+  assert.equal(sameGenericStreet[0]!.sources.length, 2);
+
+  // Canonical class change (fire -> industrial_accident) still keeps the incident reachable for later compatible traffic_accident reports.
+  const shiftedCanonical = runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : un poids lourd prend feu sur l’A7' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : incendie et fuite chimique sur un poids lourd sur l’A7', consensus: 'industrial_accident' },
+    { source: 'Ouest-France', title: 'Lyon : intervention hazmat après le feu de poids lourd sur l’A7', consensus: 'industrial_accident' },
+    { source: 'BFMTV Police-Justice', title: 'Lyon : accident d’un poids lourd sur l’A7, le véhicule prend feu' },
+  ]);
+  assert.equal(shiftedCanonical.length, 1);
+  assert.equal(shiftedCanonical[0]!.incidentClass, 'industrial_accident');
+  assert.equal(shiftedCanonical[0]!.sources.length, 4);
 });

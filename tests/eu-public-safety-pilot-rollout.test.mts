@@ -710,10 +710,12 @@ describe('France public safety pilot validation harness (#12543)', () => {
   it('adapts production IncidentRecord / ListIncidentsResponse payloads into benchmark candidates for evaluatePilotDecision', () => {
     const classCases = [
       ['transport_disruption', 'transport_closure'],
+      ['traffic_accident', 'transport_closure'],
       ['INCIDENT_CLASS_INFRASTRUCTURE_OUTAGE', 'infrastructure_interruption'],
       ['civil_unrest', 'major_public_disturbance'],
       ['security_threat', 'major_public_disturbance'],
       ['hazard_weather', 'evacuation'],
+      ['fire', 'evacuation'],
       ['industrial_accident', 'evacuation'],
       ['official_advisory', 'official_safety_notice'],
       ['public_health', 'official_safety_notice'],

@@ -39,10 +39,12 @@ const DISALLOWED_VALUE_PATTERNS = [
 
 const PRODUCTION_INCIDENT_CLASS_TO_CATEGORY = Object.freeze({
   transport_disruption: 'transport_closure',
+  traffic_accident: 'transport_closure',
   infrastructure_outage: 'infrastructure_interruption',
   civil_unrest: 'major_public_disturbance',
   security_threat: 'major_public_disturbance',
   hazard_weather: 'evacuation',
+  fire: 'evacuation',
   industrial_accident: 'evacuation',
   official_advisory: 'official_safety_notice',
   public_health: 'official_safety_notice',

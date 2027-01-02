@@ -224,6 +224,20 @@ describe('reportClerkSurfaceFailure (#9396)', () => {
     assert.deepEqual(captured, ['clerk-load-failed']);
   });
 
+  it('tells Sentry whether our own server was reachable', async () => {
+    const { reportClerkSurfaceFailure } = await import('../src/services/clerk.ts');
+    const captured: unknown[] = [];
+    const effects = {
+      notify: () => {},
+      capture: (_action: string, _err: unknown, _reason: string, serverReached?: boolean) => captured.push(serverReached),
+      log: () => {},
+    };
+    reportClerkSurfaceFailure('open-sign-up', 'clerk-load-failed', new Error('x'), effects, false);
+    reportClerkSurfaceFailure('open-sign-up', 'clerk-load-failed', new Error('x'), effects, true);
+    reportClerkSurfaceFailure('open-sign-up', 'ui-components-not-ready', new Error('x'), effects);
+    assert.deepEqual(captured, [false, true, undefined]);
+  });
+
   it('names account creation for a failed sign-up', async () => {
     const { reportClerkSurfaceFailure } = await import('../src/services/clerk.ts');
     const notices: string[] = [];

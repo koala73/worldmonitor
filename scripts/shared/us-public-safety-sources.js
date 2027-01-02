@@ -12,7 +12,8 @@ export const USGS_GEOJSON_MAX_BYTES = 10_000_000;
 
 const ALL_INCIDENT_CLASSES = Object.freeze([
   'official_advisory', 'civil_unrest', 'security_threat', 'transport_disruption',
-  'infrastructure_outage', 'hazard_weather', 'industrial_accident', 'public_health', 'unknown',
+  'traffic_accident', 'fire', 'infrastructure_outage', 'hazard_weather',
+  'industrial_accident', 'public_health', 'unknown',
 ]);
 
 export function isUsSource(sourceId) {
