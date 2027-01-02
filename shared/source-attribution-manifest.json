@@ -649,6 +649,20 @@
       ]
     },
     {
+      "host": "amg00453-reuters-amg00453c1-xumo-us-2073.playouts.now.amagi.tv",
+      "provider": "amg00453-reuters-amg00453c1-xumo-us-2073.playouts.now.amagi.tv",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
+      "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
       "host": "ammancity.gov.jo",
       "provider": "ammancity.gov.jo",
       "kind": "structured",
@@ -5813,6 +5827,20 @@
       ]
     },
     {
+      "host": "espanol-liveali.cgtn.com",
+      "provider": "espanol-liveali.cgtn.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
+      "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
       "host": "euractiv.com",
       "provider": "euractiv.com",
       "kind": "feed",
@@ -10813,15 +10841,10 @@
       "host": "nrk-nrk1.akamaized.net",
       "provider": "nrk-nrk1.akamaized.net",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
       "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
-      "status": "excluded",
-      "references": [
-        {
-          "path": "src/config/live-video-sources.ts"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "nsidc.org",
@@ -14104,15 +14127,10 @@
       "host": "streaming-live.rtp.pt",
       "provider": "streaming-live.rtp.pt",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
       "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
-      "status": "excluded",
-      "references": [
-        {
-          "path": "src/config/live-video-sources.ts"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "sudantribune.net",
@@ -16426,6 +16444,20 @@
         },
         {
           "path": "server/worldmonitor/trade/v1/get-bilateral-tariff.ts"
+        }
+      ]
+    },
+    {
+      "host": "wl.tvrain.tv",
+      "provider": "wl.tvrain.tv",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
+      "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "src/config/live-video-sources.ts"
         }
       ]
     },
