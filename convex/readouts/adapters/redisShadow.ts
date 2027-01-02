@@ -945,6 +945,8 @@ export interface DecisionAuditRow {
   shownLevel: string;
   /** Served in the build that recorded it, or in a later build that day. */
   served: boolean;
+  /** The level in the first build that served it. Null when it was not served. */
+  servedLevel: string | null;
   /** Whether it would be served at the LLM's level. Null when no rule changed the level. */
   servedAtLlmLevel: boolean | null;
   /** The same headline was recorded under the same kind on an earlier day that was read. */
@@ -979,7 +981,7 @@ function hashPairs(raw: unknown): Array<[string, string]> {
   return pairs;
 }
 
-export function parseDecisionAuditRow(raw: string): Omit<DecisionAuditRow, "carriedOver"> | null {
+export function parseDecisionAuditRow(raw: string): Omit<DecisionAuditRow, "carriedOver" | "servedLevel"> | null {
   try {
     const v = JSON.parse(raw) as Record<string, unknown> | null;
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
@@ -1051,7 +1053,8 @@ export async function fetchDecisionAuditDays(params: {
         const names = replies[perDay * i + 2 + n];
         if (Array.isArray(names)) for (const name of names) if (typeof name === "string") earlier.add(name);
       }
-      const servedLater = new Set(fields.filter(([f]) => f.startsWith("served:")).map(([f]) => f.slice("served:".length)));
+      // Field name without the prefix, and the level the headline had in the build that first served it.
+      const servedLater = new Map(fields.filter(([f]) => f.startsWith("served:")).map(([f, level]) => [f.slice("served:".length), level]));
       const rows: DecisionAuditRow[] = [];
       let malformedRows = 0;
       for (const [field, value] of fields) {
@@ -1061,9 +1064,15 @@ export async function fetchDecisionAuditDays(params: {
           malformedRows++;
           continue;
         }
+        const laterLevel = servedLater.get(field);
         rows.push({
           ...row,
-          served: row.served || servedLater.has(field),
+          served: row.served || laterLevel !== undefined,
+          servedLevel: row.served
+            ? row.shownLevel
+            : laterLevel === undefined
+              ? null
+              : DECISION_LEVELS.has(laterLevel) ? laterLevel : row.shownLevel,
           carriedOver: earlier.has(field),
         });
       }

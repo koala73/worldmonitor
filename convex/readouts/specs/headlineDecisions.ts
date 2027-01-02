@@ -29,8 +29,9 @@ const JOIN_KEY_CHARS = 150;
 const NOT_RECORDING = { id: "audit_not_recording", label: "The digest recorded no decisions yesterday", severity: "red" } as const;
 const NO_ROWS = { id: "audit_no_rows", label: "Digest builds were counted but no headline was recorded", severity: "red" } as const;
 const TRUNCATED = { id: "audit_truncated", label: "Yesterday's record is incomplete", severity: "amber" } as const;
-// Trial log pages of 2,000 rows, newest first. On 2027-01-02 the trial kept about
-// 3,400 rows a day, and the readout needs the day plus the two hours after it.
+// Trial log pages of 2,000 rows, newest first. On 2027-01-02 the trial kept 101 rows
+// in its first 46 minutes, about 3,200 a day at that rate. The readout needs the day
+// plus the two hours after it.
 const TRIAL_LOG_PAGES = 5;
 const SIDE_PARTIAL = { id: "side_logs_partial", label: "The alert log or the trial log was only partly read", severity: "amber" } as const;
 
@@ -112,7 +113,9 @@ export function summarizeDay(audit: DecisionAuditDay, joins: Joins): HeadlineDec
   const judged = capCritical.filter((row) => joins.votes?.has(joinKey(row.title)));
   // Every row of the day, so an alert sent yesterday for a headline first recorded earlier still joins.
   const held = audit.rows.filter((row) => (row.kind === "cap" || row.kind === "hist") && belowHigh(row.shownLevel));
-  const shownLower = new Set(held.filter((row) => row.served).map((row) => joinKey(row.title)));
+  // The level of the first build that served it. A row is written once, so a headline recorded
+  // unserved at medium and later served at high was never shown below high.
+  const shownLower = new Set(held.filter((row) => row.served && belowHigh(row.servedLevel ?? row.shownLevel)).map((row) => joinKey(row.title)));
   const notShown = new Set(held.filter((row) => !row.served).map((row) => joinKey(row.title)).filter((key) => !shownLower.has(key)));
   const young = [audit.fresh["5"], audit.fresh["15"]].filter((bucket) => bucket !== undefined);
   const freshUnlabelled = young.reduce((n, bucket) => n + bucket.unlabelled, 0);
@@ -223,7 +226,10 @@ export function evaluateHeadlineDecisions(
   if (alertLog && (alertLog.truncated || alertLog.malformedRows > 0)) {
     partial.push(`alert log: ${[alertLog.truncated ? "row limit reached" : "", alertLog.malformedRows ? `${alertLog.malformedRows} unreadable rows` : ""].filter(Boolean).join(", ")}`);
   }
+  // A read that failed leaves the day without its alerts or votes, and the day is saved that way.
+  if (!alertLog) partial.push(`alert log: not read (${input.scoreLog.error?.message ?? "read failed"})`);
   const trialLog = input.pageShadow.value;
+  if (!trialLog) partial.push(`trial log: not read (${input.pageShadow.error?.message ?? "read failed"})`);
   const dayStart = Date.parse(`${opts.day}T00:00:00Z`);
   // The trial log is read newest first. It covers the day once a row older than the day has been read.
   const votesCutShort = !!trialLog && trialLog.truncated && !trialLog.rows.some((row) => row.at < dayStart);
@@ -318,7 +324,7 @@ export function evaluateHeadlineDecisions(
         },
         { label: "Digest builds", value: String(today.builds) },
       ],
-      note: "Headlines, each counted once, on the day it was first recorded. Held by the cap: the LLM gave a higher level than the cap allowed. Badges with no label: shown critical or high more than 6 hours after publication on the keyword level alone. Sent critical, shown lower: delivered as a critical alert while the dashboard showed it below high; not shown means a rule held it below high and it was left out of its category. Under 15 min: served headlines with no LLM label yet. Counts compare deciders; they do not say which was right.",
+      note: "Headlines, each counted once, on the day it was first recorded. Held by the cap: the LLM gave a higher level than the cap allowed. Badges with no label: shown critical or high more than 6 hours after publication on the keyword level alone. Sent critical, shown lower: delivered as a critical alert while the keyword cap or the retrospective rule held it below high on the dashboard; not shown means the rule held it below high and it was left out of its category. A headline the LLM itself lowered after the alert is not counted. Under 15 min: served headlines with no LLM label yet. Counts compare deciders; they do not say which was right.",
     },
     {
       kind: "table",
@@ -384,7 +390,9 @@ export function evaluateHeadlineDecisions(
       : triggered.some((g) => g.id === TRUNCATED.id)
         ? "Raise DECISION_AUDIT_MAX_FIELDS in both files that pin it"
         : triggered.length > 0
-          ? alertLog?.truncated || votesCutShort
+          ? !alertLog || !trialLog
+            ? "Check why the Redis read named above failed"
+            : alertLog.truncated || votesCutShort
             ? "Raise the read limit that was reached: maxRowsPerDay for the alert log, TRIAL_LOG_PAGES for the trial log"
             : "Find what wrote the unreadable rows named above"
         : reviewDue

@@ -39,9 +39,9 @@ Only the full English digest is recorded, and only for a build the digest gate a
 | `l`, `lt` | LLM level and the time the relay wrote the label; null without a label |
 | `a` | Level shown |
 | `sv` | 1 when the headline was among the 20 served for its category |
-| `cf` | For `cap`, `lock` and `hist`: 1 when the headline would have been served at the LLM's level. The level it is scored at is the LLM's, raised by the diplomacy promotion where that would have applied. It is ranked as the category is: by score, then by publication time when scores tie. When both tie, the headline keeps the place it has |
+| `cf` | For `cap`, `lock` and `hist`: 1 when the headline would have been served at the LLM's level. The level it is scored at is the LLM's, raised by the diplomacy promotion where that would have applied. It is ranked as the category is: by score, then by publication time when scores tie, then by the order the headlines came in |
 
-A row is often written before its headline ranks high enough to be served. A `served:<kind>:<title hash>` field marks the first build that served an overridden headline, and the reader merges it into `sv`. The marker carries the kind because two outlets can share a story hash and take different rules.
+A row is often written before its headline ranks high enough to be served. A `served:<kind>:<title hash>` field marks the first build that served an overridden headline and holds the level it was served at. The reader merges it into `sv`. The marker carries the kind because two outlets can share a story hash and take different rules.
 
 `news:decision-audit:v1:full:<UTC day>:counts` holds `builds`, and `fresh:<5|15|30|60>:<labelled|unlabelled>`: served headlines under an hour old, by age in minutes and by whether a label had landed. These are sightings, so a headline is counted once per build that served it.
 
@@ -53,12 +53,12 @@ The `headline-decisions` section of the daily readout email (`convex/readouts/sp
 
 - Counts for each rule, how many cap cases reached the dashboard, and how many were left out of their category because of the cap.
 - Every cap, lock and retrospective case as a list with both levels, the source and the time. Ten per list, newest first; cap cases the LLM labelled critical come first.
-- How many headlines sent as a critical alert were shown below high on the dashboard, and separately how many a rule held below high that the dashboard never showed that day. This joins to `shadow:score-log:v5` on the headline, counting only alerts that were delivered from the full edition.
+- How many headlines sent as a critical alert the keyword cap or the retrospective rule held below high on the dashboard, and separately how many a rule held below high that the dashboard never showed that day. The level is the one in the first build that served the headline. A headline the LLM itself lowered after the alert has no row and is not counted. This joins to `shadow:score-log:v5` on the headline, counting only alerts that were delivered from the full edition.
 - The vote of the two decision models from the page trial (`docs/research/critical-page-decision/README.md`) on the same headline, where the trial recorded one.
 - The share of served headlines under 15 minutes old that had no label yet.
 - A running total for each rule across the recorded days, and a table of the last 7 days.
 
-The section is marked for action after 14 recorded days, when the owner reviews the cases. It turns red if the digest stops recording after it had started, or if it counted builds and recorded no headline. The first recorded day is kept for as long as the section runs, so an outage stays red however long it lasts. It turns amber if a day reaches its row limit, or if the alert log or the trial log was only partly read. A partly read log makes a sent alert look unsent and a vote look missing, so the email marks those figures and the running totals say how many days were affected. The alert log is partly read when it hits its row limit or holds unreadable rows. The trial log is read newest first, and is partly read when the read stops before reaching a row older than the day.
+The section is marked for action after 14 recorded days, when the owner reviews the cases. It turns red if the digest stops recording after it had started, or if it counted builds and recorded no headline. The first recorded day is kept for as long as the section runs, so an outage stays red however long it lasts. It turns amber if a day reaches its row limit, or if the alert log or the trial log was not read or only partly read. A partly read log makes a sent alert look unsent and a vote look missing, so the email marks those figures and the running totals say how many days were affected. The alert log is partly read when it hits its row limit or holds unreadable rows. The trial log is read newest first, and is partly read when the read stops before reaching a row older than the day.
 
 ## Reading the numbers
 

@@ -361,8 +361,11 @@ describe('where the digest build records decisions', () => {
   it('observes every ranked category of the full English digest, after the labels are applied', () => {
     const labelled = build.indexOf('await enrichWithAiCache(allItems, lang);');
     const hashed = build.indexOf('item.titleHash = ');
-    const observed = build.indexOf("if (variant === 'full' && lang === 'en') observeDecisions(servable, auditObservations);");
+    const observed = build.indexOf('if (inputOrder) observeDecisions(servable, auditObservations, inputOrder);');
+    const ordered = build.indexOf('const inputOrder = audited ? new Map(items.map((item, index) => [item, index])) : undefined;');
     assert.ok(hashed > 0 && labelled > hashed, 'every item has its title hash before it is labelled');
+    assert.match(build, /const audited = variant === 'full' && lang === 'en';/, 'only the full English digest is observed');
+    assert.ok(ordered > labelled && ordered < build.indexOf('items.sort((a, b) =>', ordered), 'the order the headlines came in is taken before the sort');
     assert.ok(observed > labelled, 'the observation runs on labelled, ranked items');
     assert.ok(build.indexOf('slicedByCategory.set(category, capCategory(servable));') < observed, 'and in the same loop that applies the category limit');
   });
@@ -466,6 +469,23 @@ describe('observeDecisions', () => {
     };
     assert.deepEqual(tied(at - MIN), { served: true, at: true }, 'the 21st headline is older at the same score: it keeps its place');
     assert.deepEqual(tied(at + MIN), { served: true, at: false }, 'the 21st headline is newer at the same score: it takes the place');
+  });
+
+  it('falls back to the order the headlines came in when score and time both tie, as the stable sort does', () => {
+    const at = Date.now() - 10 * MIN;
+    const capped = item({ titleHash: 'capped', importanceScore: 10, publishedAt: at, corroborationCount: 1, classSource: 'llm', level: 'medium', decision: capDecision });
+    const score = digest.computeImportanceScore('critical', capped.source, 1, at, { title: capped.title, classSource: 'llm', entityCorroborationCount: 0 });
+    const tied = (cameIn: 'first' | 'last') => {
+      const items = ranked(25).map((it) => ({ ...it, importanceScore: score, publishedAt: at }));
+      items[22] = capped;
+      const others = items.filter((it) => it !== capped);
+      const inputOrder = new Map((cameIn === 'first' ? [capped, ...others] : [...others, capped]).map((it, i) => [it, i]));
+      const out: AuditObservation[] = [];
+      observeDecisions(items, out, inputOrder);
+      return out[22]!.servedAtLlmLevel;
+    };
+    assert.equal(tied('first'), true, 'it came in before the 20th headline: the sort keeps it ahead');
+    assert.equal(tied('last'), false, 'it came in after: the sort keeps it behind');
   });
 
   it('a category under the cap serves a changed headline at either level', () => {

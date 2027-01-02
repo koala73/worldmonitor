@@ -5165,7 +5165,10 @@ async function buildDigest(
     const slicedByCategory = new Map<string, ParsedItem[]>();
     const servableItems: ParsedItem[] = [];
     const auditObservations: AuditObservation[] = [];
+    const audited = variant === 'full' && lang === 'en';
     for (const [category, items] of results) {
+      // The sort is stable, so headlines tied on score and time keep this order.
+      const inputOrder = audited ? new Map(items.map((item, index) => [item, index])) : undefined;
       items.sort((a, b) =>
         b.importanceScore - a.importanceScore || b.publishedAt - a.publishedAt,
       );
@@ -5177,7 +5180,7 @@ async function buildDigest(
       servableItems.push(...servable);
       ledgerDrops.perCategoryCap += Math.max(0, servable.length - MAX_ITEMS_PER_CATEGORY);
       slicedByCategory.set(category, capCategory(servable));
-      if (variant === 'full' && lang === 'en') observeDecisions(servable, auditObservations);
+      if (inputOrder) observeDecisions(servable, auditObservations, inputOrder);
     }
 
     const allSliced = [...slicedByCategory.values()].flat();
@@ -5386,12 +5389,19 @@ const pendingDecisionAudits = new WeakMap<ListFeedDigestResponse, DecisionAudit>
  * level a rule changed, also whether it would make the category cap at the
  * LLM's level.
  */
-function observeDecisions(ranked: ParsedItem[], into: AuditObservation[]): void {
+function observeDecisions(
+  ranked: ParsedItem[],
+  into: AuditObservation[],
+  inputOrder: Map<ParsedItem, number> = new Map(ranked.map((item, index) => [item, index])),
+): void {
   const firstOut = ranked[MAX_ITEMS_PER_CATEGORY];
   const lastIn = ranked[MAX_ITEMS_PER_CATEGORY - 1];
-  // The category sort: higher score first, then newer first.
-  const ahead = (score: number, publishedAt: number, otherScore: number, otherPublishedAt: number) =>
-    score > otherScore || (score === otherScore && publishedAt > otherPublishedAt);
+  // The category sort: higher score first, then newer first, then the order they came in.
+  const ahead = (item: ParsedItem, score: number, other: ParsedItem) =>
+    score > other.importanceScore ||
+    (score === other.importanceScore &&
+      (item.publishedAt > other.publishedAt ||
+        (item.publishedAt === other.publishedAt && (inputOrder.get(item) ?? 0) < (inputOrder.get(other) ?? 0))));
   ranked.forEach((item, rank) => {
     const served = rank < MAX_ITEMS_PER_CATEGORY;
     let servedAtLlmLevel: boolean | null = null;
@@ -5407,8 +5417,8 @@ function observeDecisions(ranked: ParsedItem[], into: AuditObservation[]): void 
         { title: item.title, classSource: 'llm', entityCorroborationCount: item.entityCorroborationCount },
       );
       servedAtLlmLevel = served
-        ? !firstOut || !ahead(firstOut.importanceScore, firstOut.publishedAt, score, item.publishedAt)
-        : !!lastIn && ahead(score, item.publishedAt, lastIn.importanceScore, lastIn.publishedAt);
+        ? !firstOut || ahead(item, score, firstOut)
+        : !!lastIn && ahead(item, score, lastIn);
     }
     into.push({ item, served, servedAtLlmLevel });
   });

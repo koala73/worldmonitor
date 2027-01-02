@@ -148,6 +148,16 @@ describe("headline decisions daily readout", () => {
     expect(slot(out, /^By day/).rows.at(-1).at(-1)).toBe("1 / 1 / 2");
   });
 
+  test("does not count a headline as shown lower when the dashboard first showed it at high", async () => {
+    // Recorded unserved at medium, then a diplomacy promotion raised it to high and it was served.
+    const out = await evaluate({
+      fields: { ...fields, "served:cap:h2": "high" },
+      scoreLog: [sentRow(MOAB, 81), sentRow(HEZ, 5)],
+    });
+    expect(day(out).capServed).toBe(2);
+    expect(fact(out, /^Sent critical/)).toBe("1 shown lower, 0 not shown, of 2 sent");
+  });
+
   test("says so when the alert log or the trial log was only partly read", async () => {
     const clean = await evaluate();
     expect(clean.guardrails.find((g) => g.id === "side_logs_partial")?.triggered).toBe(false);
@@ -256,7 +266,13 @@ describe("headline decisions daily readout", () => {
     expect(out.verdict).toBe("INCONCLUSIVE");
     expect(fact(out, /^Sent critical/)).toBe("alert log not read");
     expect(slot(out, /^Held by the cap/).items[0].meta).toContain("decision models: log not read");
-    expect(day(out)).toMatchObject({ cap: 3, sentCritical: null, sentHeld: null, capJudged: 0 });
+    expect(day(out)).toMatchObject({ cap: 3, sentCritical: null, sentHeld: null, capJudged: 0, sidePartial: true });
+    // A day saved without its votes goes into the review totals, so the email has to say it.
+    expect(out.guardrails.find((g) => g.id === "side_logs_partial")?.triggered).toBe(true);
+    expect(out.cause).toContain("alert log: not read");
+    expect(out.cause).toContain("trial log: not read");
+    expect(out.needsAction).toBe(true);
+    expect(out.nextAction).toBe("Check why the Redis read named above failed");
   });
 
   test("says nothing is wrong before the first recorded day", async () => {
