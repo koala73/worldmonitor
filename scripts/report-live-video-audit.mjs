@@ -108,6 +108,30 @@ function confirmProbeWorks(canaries) {
   return `${liveCount} of ${canaries.length} live`;
 }
 
+/**
+ * What the daily readout email stores about a run: only the checker's fixed text, never a title or error a probe
+ * returned. Throws like publishAudit when the run proves nothing about the catalog.
+ */
+export function auditResult(report, catalog = DEFAULT_CATALOG) {
+  assertCompleteReport(report, catalog);
+  confirmProbeWorks(report.canaries);
+  return {
+    checkedAt: Date.parse(report.checkedAt),
+    slots: report.slots.length,
+    unverifiable: report.slots.filter((slot) => slot.status === 'unverifiable-from-runner').length,
+    findings: inAttentionOrder(report.slots.filter(isFinding), catalog.gridPriority ?? [])
+      .sort((a, b) => Number(b.shownByDefault) - Number(a.shownByDefault))
+      .map((slot) => ({
+        slot: slot.slot,
+        surface: slot.surface,
+        status: slot.status,
+        // Viewers meet it without choosing it, and neither a backup entry nor another webcam fills the gap.
+        dark: slot.shownByDefault && slot.status !== 'degraded' && slot.shownInstead === null,
+        why: slot.attempts.find((attempt) => attempt.verdict !== 'live' && !attempt.unverifiableFromRunner)?.why ?? 'no entries configured',
+      })),
+  };
+}
+
 /** Why an attempt failed: the checker's fixed text, then anything the probe reported, as code. */
 function because(attempt) {
   const { detail, title, author } = attempt.evidence ?? {};

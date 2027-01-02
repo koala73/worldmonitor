@@ -879,6 +879,17 @@ describe('live video source audit workflow', () => {
     assert.deepEqual(holders, ['Check every live video slot']);
   });
 
+  it('stores the result for the readout after the issue update, on main only, and alone sees the Redis token', () => {
+    const [job] = Object.values(workflow.jobs);
+    const report = job.steps.findIndex((step) => /scripts\/report-live-video-audit\.mjs/.test(step.run ?? ''));
+    const store = job.steps.findIndex((step) => /scripts\/store-live-video-audit\.mjs/.test(step.run ?? ''));
+    assert.ok(store > report, 'a Redis failure must not cost the issue update');
+    assert.equal(job.steps[store].if, "always() && github.ref == 'refs/heads/main'", 'a failed check must be stored too');
+    assert.equal(job.steps[store].env.LIVE_VIDEO_AUDIT_REPORT, '${{ runner.temp }}/live-video-audit.json');
+    const holders = [workflow.env, job.env, ...job.steps].filter((value) => JSON.stringify(value ?? null).includes('UPSTASH'));
+    assert.deepEqual(holders, [job.steps[store]]);
+  });
+
   it('uploads the JSON report whatever the run did, pinned to a commit', () => {
     const [job] = Object.values(workflow.jobs);
     const report = job.steps.findIndex((step) => /scripts\/report-live-video-audit\.mjs/.test(step.run ?? ''));
@@ -899,6 +910,7 @@ describe('live video source audit workflow', () => {
     const install = timeoutOf((step) => step.run === 'npx playwright install --with-deps chromium');
     const check = timeoutOf((step) => /scripts\/check-live-video-sources\.mjs/.test(step.run ?? ''));
     const report = timeoutOf((step) => /scripts\/report-live-video-audit\.mjs/.test(step.run ?? ''));
+    const store = timeoutOf((step) => /scripts\/store-live-video-audit\.mjs/.test(step.run ?? ''));
     // Channel resolution (no page starts after its budget; the last one takes at most twice the page timeout, once
     // for the proxy tunnel and once for the response), the batched check (7 pages of up to 8 players at up to about
     // 31 s, HLS fetches capped at 15 s: about 4) plus every alone re-check (the budget), and the reporter (GitHub
@@ -907,13 +919,14 @@ describe('live video source audit workflow', () => {
     const checking = resolving + 4 + ALONE_RECHECK_BUDGET_MS / 60_000;
     assert.equal(ALONE_RECHECK_BUDGET_MS, 8 * 60_000);
     assert.deepEqual([RESOLVE_BUDGET_MS, CHANNEL_PAGE_TIMEOUT_MS], [3 * 60_000, 15_000]);
-    for (const [phase, timeout] of Object.entries({ install, check, report })) {
+    for (const [phase, timeout] of Object.entries({ install, check, report, store })) {
       assert.equal(typeof timeout, 'number', `${phase} runs without a step timeout, so it can eat the job budget`);
     }
     assert.ok(checking <= check, `the check phase needs ${checking} min against a ${check} min step timeout`);
     assert.ok(1 <= report, `the reporter needs 1 min against a ${report} min step timeout`);
+    assert.ok(1 <= store, `storing the result needs 1 min against a ${store} min step timeout`);
     // Checkout and npm ci (about 3) ahead of the capped phases.
-    const worstCase = 3 + install + checking + 1;
+    const worstCase = 3 + install + checking + 1 + 1;
     assert.ok(
       worstCase + 5 <= job['timeout-minutes'],
       `worst case ${worstCase} min leaves under 5 min of headroom in a ${job['timeout-minutes']} min job timeout`,
