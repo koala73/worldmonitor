@@ -8,37 +8,52 @@ export type DetachedNodeOperation = 'removeChild' | 'insertBefore';
 const CLERK_UI_SELECTOR = '[data-localization-key], #clerk-components, .cl-modalBackdrop, .cl-modal, [data-clerk-component], .cl-rootBox';
 const CLERK_ROOT_SELECTOR = '.cl-modalBackdrop, [role="dialog"], [data-clerk-component], #clerk-components';
 const DETACHED_NODE_GUARD = Symbol.for('wm.detached-node-guards');
-const PROTECTED_ROOTS_KEY = Symbol.for('wm.clerk-translator-protected-roots');
+const PROTECTED_ROOTS_BY_DOC_KEY = Symbol.for('wm.clerk-translator-protected-roots-by-doc');
 const PROTECTION_MAP_KEY = Symbol.for('wm.clerk-translator-protection-map');
 
 type GuardedHost = DetachedNodeHost & { [DETACHED_NODE_GUARD]?: () => void };
 
 type SharedGlobal = typeof globalThis & {
-  [PROTECTED_ROOTS_KEY]?: WeakSet<Node>;
+  [PROTECTED_ROOTS_BY_DOC_KEY]?: WeakMap<Document, WeakSet<Node>>;
   [PROTECTION_MAP_KEY]?: WeakMap<Document, () => void>;
 };
 
 const sharedGlobal = globalThis as SharedGlobal;
-const CLERK_TRANSLATOR_PROTECTED_ROOTS = (
-  sharedGlobal[PROTECTED_ROOTS_KEY] ??= new WeakSet<Node>()
+const CLERK_PROTECTED_ROOTS_BY_DOC = (
+  sharedGlobal[PROTECTED_ROOTS_BY_DOC_KEY] ??= new WeakMap<Document, WeakSet<Node>>()
 );
 const CLERK_PROTECTION_BY_DOCUMENT = (
   sharedGlobal[PROTECTION_MAP_KEY] ??= new WeakMap<Document, () => void>()
 );
 
-function containsClerkUi(element: Element): boolean {
-  return element.matches(CLERK_UI_SELECTOR) ||
-    Boolean(element.querySelector(CLERK_UI_SELECTOR));
-}
-
 function clerkProtectionRoot(element: Element): Element {
   return element.closest(CLERK_ROOT_SELECTOR) ?? element;
 }
 
-function protectClerkRoot(root: Element, protectedRoots: Set<Element>): void {
+function protectClerkRoot(root: Element, protectedRoots: WeakSet<Node>): void {
+  if (protectedRoots.has(root)) {
+    if (root.getAttribute('translate') !== 'no') root.setAttribute('translate', 'no');
+    return;
+  }
   root.setAttribute('translate', 'no');
-  CLERK_TRANSLATOR_PROTECTED_ROOTS.add(root);
   protectedRoots.add(root);
+}
+
+function protectAddedElement(element: Element, protectedRoots: WeakSet<Node>): void {
+  if (element.matches(CLERK_UI_SELECTOR)) {
+    protectClerkRoot(clerkProtectionRoot(element), protectedRoots);
+    return;
+  }
+  const matches = element.querySelectorAll(CLERK_UI_SELECTOR);
+  if (matches.length === 0) return;
+  for (const match of matches) {
+    const root = match.closest(CLERK_ROOT_SELECTOR);
+    if (root) {
+      protectClerkRoot(root, protectedRoots);
+    } else {
+      protectClerkRoot(element.children.length === 1 ? element : match, protectedRoots);
+    }
+  }
 }
 
 /**
@@ -51,8 +66,9 @@ export function protectClerkDomFromTranslators(doc: Document = document): () => 
   const installed = CLERK_PROTECTION_BY_DOCUMENT.get(doc);
   if (installed) return installed;
 
-  const protectedRoots = new Set<Element>();
-  for (const element of [...doc.querySelectorAll(CLERK_UI_SELECTOR)]) {
+  const protectedRoots = new WeakSet<Node>();
+  CLERK_PROTECTED_ROOTS_BY_DOC.set(doc, protectedRoots);
+  for (const element of doc.querySelectorAll(CLERK_UI_SELECTOR)) {
     protectClerkRoot(clerkProtectionRoot(element), protectedRoots);
   }
 
@@ -62,11 +78,12 @@ export function protectClerkDomFromTranslators(doc: Document = document): () => 
   if (MutationObserverConstructor) {
     observer = new MutationObserverConstructor((records) => {
       for (const record of records) {
+        if (record.addedNodes.length === 0 || isInsideClerkTranslatorProtectedRoot(record.target)) continue;
         for (const node of record.addedNodes) {
           // Avoid a cross-realm `instanceof` check: tests supply Happy DOM's
           // Element implementation, while production supplies the browser's.
-          if (node.nodeType === 1 && containsClerkUi(node as Element)) {
-            protectClerkRoot(clerkProtectionRoot(node as Element), protectedRoots);
+          if (node.nodeType === 1) {
+            protectAddedElement(node as Element, protectedRoots);
           }
         }
       }
@@ -76,8 +93,9 @@ export function protectClerkDomFromTranslators(doc: Document = document): () => 
 
   const stop = (): void => {
     observer?.disconnect();
-    for (const root of protectedRoots) CLERK_TRANSLATOR_PROTECTED_ROOTS.delete(root);
-    protectedRoots.clear();
+    if (CLERK_PROTECTED_ROOTS_BY_DOC.get(doc) === protectedRoots) {
+      CLERK_PROTECTED_ROOTS_BY_DOC.delete(doc);
+    }
     if (CLERK_PROTECTION_BY_DOCUMENT.get(doc) === stop) {
       CLERK_PROTECTION_BY_DOCUMENT.delete(doc);
     }
@@ -88,8 +106,11 @@ export function protectClerkDomFromTranslators(doc: Document = document): () => 
 
 function isInsideClerkTranslatorProtectedRoot(node: unknown): boolean {
   let current = node as Node | null;
+  const doc = current?.ownerDocument;
+  const protectedRoots = doc ? CLERK_PROTECTED_ROOTS_BY_DOC.get(doc) : undefined;
+  if (!protectedRoots) return false;
   while (current) {
-    if (CLERK_TRANSLATOR_PROTECTED_ROOTS.has(current)) {
+    if (protectedRoots.has(current)) {
       return true;
     }
     current = current.parentNode;

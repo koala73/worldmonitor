@@ -67,9 +67,10 @@ afterAll(() => {
 });
 
 afterEach(async () => {
-  const { protectClerkDomFromTranslators } = await import('../../shared/clerk-dom-safety');
+  const { installDetachedNodeGuards, protectClerkDomFromTranslators } = await import('../../shared/clerk-dom-safety');
   protectClerkDomFromTranslators(document)();
-  document.querySelectorAll('.cl-modal, .toast-notification').forEach(el => el.remove());
+  if (typeof Node !== 'undefined') installDetachedNodeGuards()();
+  document.querySelectorAll('.cl-modal, .cl-modalBackdrop, .toast-notification').forEach(el => el.remove());
   delete win.Clerk;
   delete win.__internal_ClerkUICtor;
   vi.resetModules();
@@ -919,7 +920,9 @@ describe('dashboard Clerk translator isolation and modal switch safety', () => {
       document.body.append(clerkContainer);
     });
     const clerk = await import('@/services/clerk');
-    const portal = document.createElement('div');
+    const mixedWrapper = document.createElement('div');
+    const firstPartySibling = document.createElement('div');
+    const siblingOrphan = document.createTextNode('sibling-moved');
     const backdrop = document.createElement('div');
     backdrop.className = 'cl-modalBackdrop';
     const step = document.createElement('div');
@@ -928,17 +931,19 @@ describe('dashboard Clerk translator isolation and modal switch safety', () => {
     const fontWrapper = document.createElement('font');
     step.append(translatedText);
     backdrop.append(step);
-    portal.append(backdrop);
+    mixedWrapper.append(firstPartySibling, backdrop);
     const appDiv = document.createElement('div');
     const appOrphan = document.createTextNode('moved');
     const otherDiv = document.createElement('div');
-    otherDiv.append(appOrphan);
+    otherDiv.append(appOrphan, siblingOrphan);
     try {
       await clerk.initClerk();
       await vi.waitFor(() => expect(clerkContainer.getAttribute('translate')).toBe('no'));
 
-      document.body.append(portal, appDiv);
-      await vi.waitFor(() => expect(portal.getAttribute('translate')).toBe('no'));
+      document.body.append(mixedWrapper, appDiv);
+      await vi.waitFor(() => expect(backdrop.getAttribute('translate')).toBe('no'));
+      expect(mixedWrapper.getAttribute('translate')).toBeNull();
+      expect(firstPartySibling.getAttribute('translate')).toBeNull();
       expect(appDiv.getAttribute('translate')).toBeNull();
 
       // Simulate Chrome Translate moving Clerk's text node into a <font> wrapper
@@ -947,23 +952,29 @@ describe('dashboard Clerk translator isolation and modal switch safety', () => {
       step.append(fontWrapper);
       expect(() => step.removeChild(translatedText)).not.toThrow();
 
-      // Unrelated dashboard DOM must keep native NotFoundError behavior.
+      // First-party siblings in the same container and unrelated dashboard DOM
+      // must keep native NotFoundError behavior.
+      expect(() => firstPartySibling.removeChild(siblingOrphan)).toThrow(/not a child/i);
       expect(() => appDiv.removeChild(appOrphan)).toThrow(/not a child/i);
     } finally {
       clerkContainer.remove();
-      portal.remove();
+      mixedWrapper.remove();
       appDiv.remove();
     }
   });
 
-  it('disconnects translator protection if clerk.load fails before installing a fresh observer on retry', async () => {
+  it('disconnects translator protection and restores Node.prototype if clerk.load fails, then installs a fresh observer on retry', async () => {
+    const originalRemoveChild = Node.prototype.removeChild;
     const fake = installFakeClerk(null);
     fake.load.mockRejectedValueOnce(new Error('load failed'));
     const clerk = await import('@/services/clerk');
     await expect(clerk.initClerk()).rejects.toThrow('load failed');
+    expect(Node.prototype.removeChild).toBe(originalRemoveChild);
 
     const stray = document.createElement('div');
     stray.setAttribute('data-localization-key', 'signIn.start.title');
+    const postRetry = document.createElement('div');
+    postRetry.className = 'cl-modalBackdrop';
     document.body.append(stray);
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -971,16 +982,26 @@ describe('dashboard Clerk translator isolation and modal switch safety', () => {
 
       await clerk.initClerk();
       expect(stray.getAttribute('translate')).toBe('no');
+
+      document.body.append(postRetry);
+      await vi.waitFor(() => expect(postRetry.getAttribute('translate')).toBe('no'));
     } finally {
       stray.remove();
+      postRetry.remove();
     }
   });
 
   it('closes the opposite Clerk modal before opening sign-in or sign-up to prevent mutual inert deadlock', async () => {
     const events: string[] = [];
     const fake = installFakeClerk(null);
-    fake.closeSignUp.mockImplementation(() => { events.push('closeSignUp'); });
-    fake.closeSignIn.mockImplementation(() => { events.push('closeSignIn'); });
+    fake.closeSignUp.mockImplementation(() => {
+      events.push('closeSignUp');
+      document.querySelector('.cl-modal')?.remove();
+    });
+    fake.closeSignIn.mockImplementation(() => {
+      events.push('closeSignIn');
+      document.querySelector('.cl-modal')?.remove();
+    });
     fake.openSignIn.mockImplementation(() => {
       events.push('openSignIn');
       mountForm();
@@ -1002,6 +1023,48 @@ describe('dashboard Clerk translator isolation and modal switch safety', () => {
     events.length = 0;
     await clerk.openSignInAndWait();
     expect(events).toEqual(['closeSignUp', 'openSignIn']);
+  });
+
+  it('waits for a mounted opposite modal exit animation before opening the target modal', async () => {
+    const events: string[] = [];
+    const fake = installFakeClerk(null);
+    const signUpBackdrop = document.createElement('div');
+    signUpBackdrop.className = 'cl-modalBackdrop';
+    const signUpInput = document.createElement('input');
+    Object.defineProperty(signUpInput, 'getClientRects', { value: () => [{}] });
+    signUpBackdrop.append(signUpInput);
+    fake.openSignUp.mockImplementationOnce(() => {
+      events.push('openSignUp');
+      document.body.append(signUpBackdrop);
+    });
+    fake.closeSignUp.mockImplementationOnce(() => {
+      events.push('closeSignUp');
+      setTimeout(() => {
+        events.push('signUpUnmounted');
+        signUpBackdrop.remove();
+      }, 100);
+    });
+    fake.openSignIn.mockImplementationOnce(() => {
+      events.push('openSignIn');
+      mountForm();
+    });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    try {
+      await clerk.openSignUp('workspace-save');
+      const switchPromise = clerk.openSignIn('other');
+      expect(events).toEqual(['openSignUp', 'closeSignUp']);
+      expect(clerk.isClerkSignInOpen()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(150);
+      await switchPromise;
+      expect(events).toEqual(['openSignUp', 'closeSignUp', 'signUpUnmounted', 'openSignIn']);
+      expect(document.querySelectorAll('.cl-modal')).toHaveLength(1);
+    } finally {
+      signUpBackdrop.remove();
+      vi.useRealTimers();
+    }
   });
 
   it('still opens sign-in if closing the opposite modal throws before UI components attach', async () => {

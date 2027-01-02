@@ -396,13 +396,13 @@ export async function initClerk(options?: ClerkLoadOptions): Promise<void> {
         await loadClerkUmd(PUBLISHABLE_KEY, timeoutMs);
         const clerk = getClerkInstance();
         if (!clerk) throw new Error('[clerk] window.Clerk unavailable after load');
-        if (typeof Node !== 'undefined') installDetachedNodeGuards();
-        const stopTranslatorProtection = typeof document !== 'undefined'
-          ? protectClerkDomFromTranslators(document)
-          : undefined;
+        let uninstallDetachedNodeGuards: (() => void) | undefined;
+        let stopTranslatorProtection: (() => void) | undefined;
         // `clerkUICtor` is the UI controller from @clerk/ui — a runtime load()
         // option the public types don't surface, so cast the options object.
         try {
+          if (typeof Node !== 'undefined') uninstallDetachedNodeGuards = installDetachedNodeGuards();
+          if (typeof document !== 'undefined') stopTranslatorProtection = protectClerkDomFromTranslators(document);
           await clerk.load({
             clerkUICtor: getClerkUICtor(),
             appearance: getAppearance(),
@@ -422,6 +422,7 @@ export async function initClerk(options?: ClerkLoadOptions): Promise<void> {
           } as Parameters<typeof clerk.load>[0]);
         } catch (loadErr) {
           stopTranslatorProtection?.();
+          uninstallDetachedNodeGuards?.();
           throw loadErr;
         }
         clerkInstance = clerk;
@@ -693,12 +694,31 @@ function closeClerkModal(which: 'sign-in' | 'sign-up'): void {
   }
 }
 
+function waitForClerkModalUnmount(signal?: AbortSignal): Promise<void> {
+  const deadline = performance.now() + SIGN_IN_REOPEN_MAX_WAIT_MS;
+  return new Promise<void>((resolve) => {
+    let done = false;
+    const finish = (): void => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const poll = (): void => {
+      if (done || signal?.aborted || !document.querySelector(CLERK_AUTH_SURFACE_SELECTOR) || performance.now() >= deadline) {
+        finish();
+        return;
+      }
+      scheduleClerkSurfaceRetry(poll);
+    };
+    if (signal?.aborted) return finish();
+    signal?.addEventListener('abort', finish, { once: true });
+    scheduleClerkSurfaceRetry(poll);
+  });
+}
+
 function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   modalIntent = source;
-  // Close any open or in-flight SignUp modal before opening SignIn. Mounting
-  // both Clerk v6 modal portals concurrently lets each focus trap mark the
-  // other's portal `inert`, deadlocking both modals.
-  closeClerkModal('sign-up');
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
@@ -707,7 +727,6 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
 
 function openLoadedClerkSignUp(source: SignupIntent = 'other'): void {
   modalIntent = source;
-  closeClerkModal('sign-in');
   clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
 }
 
@@ -789,6 +808,7 @@ export function registerDashboardReloadGuard(guard: () => boolean): () => void {
 
 let currentSurfaceAttempt: AbortController | undefined;
 let pendingRetry: AbortSignal | undefined;
+let pendingSwitch: AbortSignal | undefined;
 
 function openClerkSurface(
   action: 'open-sign-in' | 'open-sign-up',
@@ -883,10 +903,7 @@ function openClerkSurface(
       pendingRetry = signal;
       // Clerk may still own the modal even if no controls mounted. Wait for
       // its exit animation before reopening, as for the code-card switches.
-      try {
-        if (signingIn) clerkInstance?.closeSignIn();
-        else clerkInstance?.closeSignUp();
-      } catch { /* The failed modal may never have mounted. */ }
+      closeClerkModal(signingIn ? 'sign-in' : 'sign-up');
       const deadline = performance.now() + SIGN_IN_REOPEN_MAX_WAIT_MS;
       const reopen = () => {
         if (stale()) return endRetry();
@@ -980,6 +997,24 @@ function openClerkSurface(
       showRecovery(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`, true);
     };
     window.addEventListener('error', onScriptError, { capture: true, signal });
+    // Close any open or in-flight opposite Clerk modal before opening. Mounting
+    // both Clerk v6 portals concurrently lets each focus trap mark the other
+    // `inert`, and waiting for an already-mounted modal to finish its async
+    // exit animation keeps readiness/dismissal checks from reading the closing
+    // surface as the new target.
+    closeClerkModal(signingIn ? 'sign-up' : 'sign-in');
+    if (route !== 'in-app-retry' && typeof document !== 'undefined' && document.querySelector(CLERK_AUTH_SURFACE_SELECTOR)) {
+      if (signingIn) pendingSwitch = signal;
+      try {
+        await waitForClerkModalUnmount(signal);
+      } finally {
+        if (pendingSwitch === signal) pendingSwitch = undefined;
+      }
+      if (signal.aborted) {
+        stopObserving();
+        return;
+      }
+    }
     const visible = await waitForClerkSurfaceOpen(open, INITIAL_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
       signal,
       isOpen: readyOrDismissed,
@@ -1128,7 +1163,9 @@ export function isClerkReady(): boolean {
 
 /** Dismissal watchers must ignore the gap between closing and retrying. */
 export function isClerkSignInOpen(): boolean {
-  return (!!pendingRetry && !pendingRetry.aborted) || isClerkModalOpen();
+  return (!!pendingRetry && !pendingRetry.aborted)
+    || (!!pendingSwitch && !pendingSwitch.aborted)
+    || isClerkModalOpen();
 }
 
 function isClerkModalOpen(): boolean {
@@ -1239,6 +1276,18 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
   if (!clerkInstance || typeof clerkInstance.openSignIn !== 'function') return false;
   // WebMCP takes over the surface, including any pending dashboard notices.
   currentSurfaceAttempt?.abort();
+  closeClerkModal('sign-up');
+  if (typeof document !== 'undefined' && document.querySelector(CLERK_AUTH_SURFACE_SELECTOR)) {
+    const switchAbort = new AbortController();
+    const switchSignal = signal ?? switchAbort.signal;
+    pendingSwitch = switchSignal;
+    try {
+      await waitForClerkModalUnmount(signal);
+    } finally {
+      if (pendingSwitch === switchSignal) pendingSwitch = undefined;
+    }
+    signal?.throwIfAborted();
+  }
   return waitForClerkSurfaceOpen(
     openLoadedClerkSignIn,
     CLERK_SIGN_IN_OPEN_WAIT_MS,
