@@ -497,7 +497,7 @@ const PROVIDER_OVERRIDES = {
   'currency-api.pages.dev': {
     provider: 'fawazahmed0 currency-api',
     license: 'CC0-1.0 per the project repository (github.com/fawazahmed0/exchange-api); aggregated daily exchange rates, upstream sources not itemised by the project',
-    attribution: 'Credit the fawazahmed0 currency-api; used only as the second source for a currency whose Yahoo quotes are unreliable.',
+    attribution: 'Credit the fawazahmed0 currency-api; used for the year-on-year change of every currency, and as the second source for a currency whose Yahoo quotes are unreliable.',
     status: 'terms-review',
   },
   'www2.moeaea.gov.tw': {

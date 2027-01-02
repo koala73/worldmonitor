@@ -211,10 +211,7 @@ describe('FX stress tab', () => {
   });
 
   it('shows a date span when rows disagree, not just the freshest date', async () => {
-    // Each asOf is that currency's own newest Yahoo bar and the seeder skips a
-    // failed currency rather than failing the run, so showing only the newest
-    // would present the freshest row's date as the whole table's freshness and
-    // hide a currency frozen a week earlier.
+    // Payloads written before #13342 dated each currency by its own newest bar.
     await mount(rows({
       yoy: { rates: [
         { countryCode: 'AR', currency: 'ARS', yoyChange: -38, drawdown24m: -41, asOf: '2026-08-01' },
@@ -228,6 +225,7 @@ describe('FX stress tab', () => {
     await mount(rows());
     expect(body()).toContain('2026-08-01');
     expect(body()).not.toContain('→ 2026-08-01');
+    expect(body()).toContain('Yahoo Finance, currency-api · 2026-08-01');
   });
 
   it('counts the stressed currencies against the full set', async () => {

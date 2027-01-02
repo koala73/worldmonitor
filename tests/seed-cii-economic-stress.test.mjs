@@ -4,7 +4,7 @@ import { CII_COUNTRY_CODES } from '../shared/cii-weights.ts';
 import { __testing__ as health } from '../api/health.js';
 import { buildEconomicStress, economicCountry, seedEconomicStress, ECONOMIC_COUNTRIES, ECONOMIC_KEY, ECONOMIC_META_KEY, ECONOMIC_ACTIVATION_KEY, INPUT_KEYS } from '../scripts/seed-cii-economic-stress.mjs';
 import { readFileSync } from 'node:fs';
-import { computeYoy, cleanDailyQuotes, hasTimeForOptionalFetch, withTimeCap, needsFallback, buildDailyOnlyRates, CURRENCY_COUNTRY, DAILY_ONLY_CURRENCY_COUNTRY, FX_MAX_NOISE_SHARE, FX_OPTIONAL_CAP_MS } from '../scripts/seed-fx-yoy.mjs';
+import { computeDrawdown, cleanDailyQuotes, hasTimeForOptionalFetch, withTimeCap, needsFallback, buildDailyOnlyRates, CURRENCY_COUNTRY, DAILY_ONLY_CURRENCY_COUNTRY, FX_MAX_NOISE_SHARE, FX_OPTIONAL_CAP_MS } from '../scripts/seed-fx-yoy.mjs';
 import { fallbackDailyQuotes, fetchFallbackWindows } from '../scripts/_currency-api.mjs';
 const RECORDED = JSON.parse(readFileSync(new URL('./fixtures/fx-daily-quotes-2026-11-13.json', import.meta.url), 'utf8')).series;
 const recorded = (ccy) => cleanDailyQuotes(RECORDED[ccy].timestamps.map((ts, i) => ({ t: ts * 1000, close: RECORDED[ccy].closes[i] })), RECORDED[ccy].timeZone);
@@ -23,7 +23,7 @@ const DAY = 86400000;
 const flatDaily = (close = 1) => Array.from({ length: 133 }, (_, i) => ({ t: Date.UTC(2026, 10, 12) - (132 - i) * DAY, close }));
 function inputs() {
   const countries = Object.fromEntries(ECONOMIC_COUNTRIES.map(c => [c, { frequency: 'M', points: cpi }]));
-  return { currency: { rates: ECONOMIC_COUNTRIES.map(countryCode => ({ countryCode, ...computeYoy(bars), daily90: cleanDailyQuotes(flatDaily()) })) },
+  return { currency: { rates: ECONOMIC_COUNTRIES.map(countryCode => ({ countryCode, ...computeDrawdown(bars), daily90: cleanDailyQuotes(flatDaily()) })) },
     inflation: { countries }, eurostat: { countries: {} }, japan: { countries: {} }, usCpi: { components: { headline: cpi.map(p => ({ ...p, date: `${p.date}-01` })) } }, yield: { countries: {} } };
 }
 test('recorded Yahoo quote noise is cleaned or flagged upstream, and a real move survives', () => {

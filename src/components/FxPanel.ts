@@ -268,8 +268,8 @@ export class FxPanel extends Panel {
 
   private renderStress(): SafeHtml {
     const rows = joinSafeHtml(this.stress.map((r) => {
-      // A currency with 24 months of history but no 12-month anchor bar still
-      // has a usable drawdown; show the gap rather than dropping the row.
+      // A currency with no year-on-year change still has a usable drawdown; show
+      // the gap rather than dropping the row.
       const yoy = r.yoyChange === null
         ? safeHtml`<td class="fx-na">--</td>`
         : safeHtml`<td class="${changeClass(r.yoyChange)}">${formatPct(r.yoyChange)}</td>`;
@@ -300,11 +300,9 @@ export class FxPanel extends Panel {
         </tr>`;
     }));
 
-    // Rows can disagree: each `asOf` is that currency's own newest Yahoo bar,
-    // and the seeder skips a currency whose fetch failed rather than failing the
-    // run. Showing only the newest would present the freshest row's date as the
-    // whole table's freshness, hiding a currency frozen days earlier — so when
-    // they differ, show the span.
+    // One run prices every currency over the same two days, so these dates agree.
+    // A payload written before #13342 can still carry different dates; show the
+    // span rather than the freshest row's date as the whole table's.
     const dates = this.stress.map((r) => r.asOf).filter((d): d is string => d !== null);
     const oldest = dates.length > 0 ? dates.reduce((a, b) => (a < b ? a : b)) : null;
     const newest = dates.length > 0 ? dates.reduce((a, b) => (a > b ? a : b)) : null;
@@ -336,7 +334,7 @@ export class FxPanel extends Panel {
           // locale quoting a threshold the code no longer uses.
           threshold: `${FX_STRESS_THRESHOLD_PCT}%`,
         })}
-        · ${t('components.fx.sourceYahoo')}${asOf ? ` · ${asOf}` : ''}
+        · ${t('components.fx.sourceYahoo')}, currency-api${asOf ? ` · ${asOf}` : ''}
       </div>`;
   }
 
