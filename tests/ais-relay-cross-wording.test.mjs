@@ -96,7 +96,12 @@ describe('relay cross-wording corroboration (#10977)', () => {
     const cap = relayConstant('CROSS_WORDING_MAX_CHECKS');
     assert.equal(cap, 20);
     const firstLen = cap - 2;
-    const batch = (prefix, len = 6) => Array.from({ length: len }, (_, i) => ({ title: `${prefix} ${i}`, level: 'critical' }));
+    const now = Date.now();
+    const batch = (prefix, len = 6) => Array.from({ length: len }, (_, i) => ({
+      title: `${prefix} ${i}`,
+      level: 'critical',
+      meta: { publishedAt: now },
+    }));
     assert.equal((await h.run(batch('first', firstLen))).size, firstLen);
     const second = await h.run(batch('second', 6));
     assert.deepEqual([...second.keys()], ['second 0', 'second 1']);
@@ -110,12 +115,13 @@ describe('relay cross-wording corroboration (#10977)', () => {
   it('prioritizes higher-scoring candidates when the cycle budget is tight', async () => {
     const h = harness();
     const cap = relayConstant('CROSS_WORDING_MAX_CHECKS');
+    const now = Date.now();
     // Spend all but 2 checks first.
-    await h.run(Array.from({ length: cap - 2 }, (_, i) => ({ title: `warm ${i}`, level: 'critical' })));
+    await h.run(Array.from({ length: cap - 2 }, (_, i) => ({ title: `warm ${i}`, level: 'critical', meta: { publishedAt: now } })));
     const found = await h.run([
-      { title: 'lower score', level: 'critical', meta: { corroborationCount: 1 } },
-      { title: 'higher score old', level: 'critical', meta: { corroborationCount: 4, publishedAt: Date.now() - 60_000 } },
-      { title: 'higher score new', level: 'critical', meta: { corroborationCount: 4, publishedAt: Date.now() } },
+      { title: 'lower score', level: 'critical', meta: { corroborationCount: 1, publishedAt: now } },
+      { title: 'higher score old', level: 'critical', meta: { corroborationCount: 4, publishedAt: now - 60_000 } },
+      { title: 'higher score new', level: 'critical', meta: { corroborationCount: 4, publishedAt: now } },
     ]);
     assert.deepEqual([...found.keys()], ['higher score new', 'higher score old']);
   });

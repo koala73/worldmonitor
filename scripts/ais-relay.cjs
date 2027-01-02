@@ -5929,17 +5929,53 @@ const THREAT_COUNTRY_NAME_ENTRIES = Object.entries(THREAT_COUNTRY_NAME_TO_ISO2)
   .sort((a, b) => b[0].length - a[0].length)
   .map(([name, iso2]) => ({ name, iso2, regex: new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i') }));
 
-// Returns the single primary affected country — the country appearing immediately after a
+// City and region names -> ISO2 (scripts/build-news-places.mjs), longest phrase first.
+const NEWS_PLACES = require('./shared/news-places.json');
+const NEWS_PLACE_MAX_WORDS = 4;
+// Mirrors stripPublisherSuffix in scripts/shared/geo-extract.mjs.
+const THREAT_PUBLISHER_CREDIT_WORDS = /\b(?:post|times|news|journal|herald|tribune|guardian|telegraph|gazette|press|reuters|bloomberg|jazeera|bbc|cnn|nbc|cbs|npr|afp|tv|television|radio|daily|weekly|observer|independent|monitor|chronicle|express|mail|standard|insider|magazine|media|network|wire|agency|today|online)\b|\.(?:com|org|net|gov)\b/i;
+const THREAT_CREDIT_TAIL_CHARS = 120;
+
+// Uppercase US/UK are the countries; lowercase "us" stays the pronoun.
+function normalizeHeadlineCountryText(text) {
+  return text.replace(/\bU\.S\.(?:A\.)?/g, 'United States ').replace(/\bU\.K\./g, 'United Kingdom ')
+    .replace(/\bUS\b/g, 'United States').replace(/\bUK\b/g, 'United Kingdom')
+    .normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+}
+
+// Returns affected countries — countries or places appearing immediately after a
 // locative preposition or attack verb, which marks the grammatical object/affected entity.
 // Returns [] when no such pattern fires (no attribution is better than wrong attribution).
 // "UK and US launch strikes on Yemen" → ['YE']
 // "US strikes on Yemen condemned by Iran" → ['YE'] (Iran is a reactor, not affected)
-// "Yemen says UK and US strikes hit Hodeidah" → [] (Hodeidah is a city, skip)
+// "US strikes on Yemen, Iran says" → ['YE'] (Iran starts a new clause, not a target)
+// "Yemen says UK and US strikes hit Hodeidah" → [] (Hodeidah is not in NEWS_PLACES, skip)
 // "Russia invades Ukraine" → ['UA']
 const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/gi;
-const COORDINATED_TARGET_SEP_RE = /^(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+)(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/i;
-const ATTACKER_NOUN_AFTER_IN_RE = /^\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)\b/i;
-function matchCountryEntryAtStart(text) {
+const COORDINATED_TARGET_SEP_RE = /^(?:(\s*,\s*)(?:(and)\s+)?|\s+(and|&)\s+)(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/i;
+const ATTACKER_NOUN_AFTER_IN_RE = /^(?:\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)|-(?:backed|led|linked|aligned|sponsored|funded|made|built|supplied|trained|armed|launched|fired|directed))\b/i;
+const COORDINATED_TARGET_END_RE = /^(?:$|\s*[:;|)\]"?.!]|\s+[-–—]|[—–]|['’]s\s+(?:(?:military|nuclear|oil|energy)\s+)?(?:targets?|sites?|bases?|cities|ports?|airports?|facilities|infrastructure|positions|territory|airspace|border|capital|oil|energy|nuclear|houthis?|hezbollah|hamas|irgc|depots?|refineries)(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|for|from|near|by|into|against|across|under|through|overnight|today|tonight|again|earlier|late|early|monday|tuesday|wednesday|thursday|friday|saturday|sunday|killing|injuring|wounding|leaving|sparking|triggering|causing|prompting|damaging|destroying|hitting|striking|targeting|targets?|sites?|bases?|cities|towns|villages|ports?|airports?|facilities|infrastructure|positions|forces|troops|soil|territory|airspace|border|capital|oil|energy|nuclear|military|missiles?|drones?|radars?|depots?|refineries|shipping|vessels?|tankers?|camps?|compounds?|kill|leave|wound|injure|damage|destroy|spark|trigger|prompt|rock|shake|draw|force|escalate|widen|deepen|raise|disrupt|halt|hit|strike|claim|cost)\b)/i;
+function matchTargetAtStart(text) {
+  // Check NEWS_PLACES (longest 1..NEWS_PLACE_MAX_WORDS phrase) first so multi-word
+  // places like "new mexico" resolve to US rather than MX, matching countriesNamedInText().
+  const lead = text.match(/^[a-z]+(?:\s+[a-z]+){0,3}/);
+  if (lead) {
+    const words = lead[0].split(/\s+/);
+    const maxN = Math.min(NEWS_PLACE_MAX_WORDS, words.length);
+    for (let n = maxN; n >= 1; n--) {
+      const phrase = words.slice(0, n).join(' ');
+      const iso2 = NEWS_PLACES[phrase];
+      if (!iso2) continue;
+      let end = 0;
+      for (let k = 0; k < n; k++) {
+        if (k > 0) end += text.slice(end).match(/^\s+/)[0].length;
+        end += words[k].length;
+      }
+      if (end === text.length || /\W/.test(text[end])) {
+        return { name: text.slice(0, end), iso2 };
+      }
+    }
+  }
   for (const entry of THREAT_COUNTRY_NAME_ENTRIES) {
     if (text.startsWith(entry.name) && (text.length === entry.name.length || /\W/.test(text[entry.name.length]))) {
       return entry;
@@ -5948,41 +5984,70 @@ function matchCountryEntryAtStart(text) {
   return null;
 }
 function matchCountryNamesInText(text) {
-  const lower = text.toLowerCase();
+  const lower = normalizeHeadlineCountryText(text);
   const found = [];
   let match;
   AFFECTED_PREFIX_RE.lastIndex = 0;
   while ((match = AFFECTED_PREFIX_RE.exec(lower)) !== null) {
     const preposition = match[1].toLowerCase();
     let rest = lower.slice(match.index + match[0].length);
-    let entry = matchCountryEntryAtStart(rest);
+    let entry = matchTargetAtStart(rest);
     if (!entry) continue;
-    // "in Saudi airstrike on Yemen" names the attacker as a modifier after "in", not the target.
+    // "in Saudi airstrike on Yemen" and "in Iran-backed missile attack" name the attacker, not the target.
     if (preposition === 'in' && ATTACKER_NOUN_AFTER_IN_RE.test(rest.slice(entry.name.length))) {
       continue;
     }
     if (!found.includes(entry.iso2)) found.push(entry.iso2);
-    // Collect coordinated targets sharing one preposition/verb ("on Iran and Iraq", "hit Tehran, Syria and Iraq").
+    // Collect coordinated targets sharing one preposition/verb ("on Iran and Iraq",
+    // "on Israel and the UK", "on Iran, Syria and southern Lebanon") while rejecting
+    // countries that start a new clause ("on Yemen, Iran says", "on Lebanon and Iran vows").
     rest = rest.slice(entry.name.length);
+    let pending = [];
+    let pendingStartedWithBareComma = false;
+    const commitPending = () => {
+      for (const code of pending) {
+        if (!found.includes(code)) found.push(code);
+      }
+      pending = [];
+      pendingStartedWithBareComma = false;
+    };
     while (true) {
       const sep = COORDINATED_TARGET_SEP_RE.exec(rest);
       if (!sep) break;
+      const hasConjunction = Boolean(sep[2] || sep[3]);
       rest = rest.slice(sep[0].length);
-      entry = matchCountryEntryAtStart(rest);
+      entry = matchTargetAtStart(rest);
       if (!entry) break;
-      if (!found.includes(entry.iso2)) found.push(entry.iso2);
+      if (pending.length === 0) pendingStartedWithBareComma = !hasConjunction;
+      pending.push(entry.iso2);
       rest = rest.slice(entry.name.length);
+      if (COORDINATED_TARGET_END_RE.test(rest)) {
+        commitPending();
+        break;
+      }
+      // A conjunction-closed target list followed by a comma ("on Iran and Iraq, Turkey condemns")
+      // ends the list cleanly before the next clause; commit it so a rejected trailing clause
+      // cannot drop the valid coordinated targets before the comma.
+      if (hasConjunction && /^\s*,/.test(rest)) {
+        commitPending();
+        continue;
+      }
+      // Otherwise keep scanning only if another list separator immediately follows
+      // ("on Iran, Syria and southern Lebanon", "on Iran, Syria, Iraq"); a bare-comma
+      // candidate followed by a verb ("on Yemen, Iran says") breaks without committing.
+      if (!COORDINATED_TARGET_SEP_RE.test(rest)) {
+        break;
+      }
+      // If a bare-comma prefix like ", Iran and Iraq condemn" ends in a verb, pending stays
+      // uncommitted until the tail satisfies COORDINATED_TARGET_END_RE.
+      if (!pendingStartedWithBareComma && hasConjunction) {
+        commitPending();
+      }
     }
   }
   return found;
 }
 
-// City and region names -> ISO2 (scripts/build-news-places.mjs), longest phrase first.
-const NEWS_PLACES = require('./shared/news-places.json');
-const NEWS_PLACE_MAX_WORDS = 4;
-// Mirrors stripPublisherSuffix in scripts/shared/geo-extract.mjs.
-const THREAT_PUBLISHER_CREDIT_WORDS = /\b(?:post|times|news|journal|herald|tribune|guardian|telegraph|gazette|press|reuters|bloomberg|jazeera|bbc|cnn|nbc|cbs|npr|afp|tv|television|radio|daily|weekly|observer|independent|monitor|chronicle|express|mail|standard|insider|magazine|media|network|wire|agency|today|online)\b|\.(?:com|org|net|gov)\b/i;
-const THREAT_CREDIT_TAIL_CHARS = 120;
 // Every country a lowercased, diacritic-free text names. Place phrases resolve first and are
 // blanked, so "new mexico" is US, not MX; country names are then blanked as they match, so
 // "sudan" cannot also fire inside "south sudan".
@@ -6022,10 +6087,7 @@ function threatSummaryCountries(text) {
 // Every country a raw headline names, after US/UK expansion, diacritic folding
 // and dropping a trailing outlet credit.
 function countriesNamedInHeadline(text) {
-  // Uppercase US/UK are the countries; lowercase "us" stays the pronoun.
-  let lower = text.replace(/\bU\.S\.(?:A\.)?/g, 'United States ').replace(/\bU\.K\./g, 'United Kingdom ')
-    .replace(/\bUS\b/g, 'United States').replace(/\bUK\b/g, 'United Kingdom')
-    .normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  let lower = normalizeHeadlineCountryText(text);
   // Drop a trailing " - The Washington Post" credit so the outlet's country is not counted.
   const tailStart = Math.max(0, lower.length - THREAT_CREDIT_TAIL_CHARS);
   const credit = /\s[-–—|]\s+([^-–—|]+)$/.exec(lower.slice(tailStart));

@@ -184,6 +184,54 @@ describe('relay threat summary attribution', () => {
       relay.matchCountryNamesInText('US strikes on Iran, Syria and southern Lebanon'),
       ['IR', 'SY', 'LB'],
     );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Iran launches strikes on Israel and the UK'),
+      ['IL', 'GB'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US launches strikes on Iran and Beirut'),
+      ['IR', 'LB'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Israel says 13 killed in Iran-backed missile attack'),
+      [],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US strikes on Yemen, Iran says'),
+      ['YE'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Russian missiles strike Ukraine, Poland scrambles jets'),
+      ['UA'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Israel strikes targets in Syria, Turkey condemns'),
+      ['SY'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Israel launches strikes on Lebanon and Iran vows revenge'),
+      ['LB'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US strikes on Yemen, Iran and Iraq condemn'),
+      ['YE'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US strikes on Iran and Iraq, Turkey condemns'),
+      ['IR', 'IQ'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText("US strikes on Yemen, Iran's military says"),
+      ['YE'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Israel strikes targets in Syria, Iran-backed militia says'),
+      ['SY'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText("US strikes on Iran and Yemen's Houthis overnight"),
+      ['IR', 'YE'],
+    );
   });
 
   it('credits cities and regions worldwide when no attack verb names a country', () => {
@@ -254,15 +302,23 @@ describe('primary news country for alert tiers (#10873)', () => {
     assert.equal(primary('US-Israeli strikes kill 13, injure 20 in southern Iran, state media reports'), 'IR');
     assert.equal(primary('Urgent: 10 killed in Saudi airstrike on cement factory in northern Yemen: Houthi media'), 'YE');
     assert.equal(primary('Iranian state media reports explosions in Tehran and Mashhad as US-Iran tensions ratchet up'), 'IR');
+    assert.equal(primary('US strikes on Yemen, Iran says'), 'YE');
+    assert.equal(primary('Russian missiles strike Ukraine, Poland scrambles jets'), 'UA');
+    assert.equal(primary('Israel strikes targets in Syria, Turkey condemns'), 'SY');
+    assert.equal(primary('Israel launches strikes on Lebanon and Iran vows revenge'), 'LB');
   });
 
   it('keeps multi-country non-targeted, dual-target, and roundup headlines unattributed (global bar)', () => {
     assert.equal(primary('Iran warns Israel — Saudi Arabia calls for restraint'), undefined);
     assert.equal(primary('US and UK agree to expand sanctions'), undefined);
+    assert.equal(primary('Israel says 13 killed in Iran-backed missile attack'), undefined);
     assert.equal(primary('Blasts Reported In Tehran, Air Raid Sirens Blare In Tel Aviv'), undefined);
     assert.equal(primary('US launches strikes on Iran and Iraq'), undefined);
+    assert.equal(primary('Iran launches strikes on Israel and the UK'), undefined);
+    assert.equal(primary('US launches strikes on Iran and Beirut'), undefined);
     assert.equal(primary('Strikes hit Tehran and Tel Aviv'), undefined);
     assert.equal(primary('US strikes on Iran, Syria and southern Lebanon'), undefined);
+    assert.equal(primary('US strikes on Iran and Iraq, Turkey condemns'), undefined);
     assert.equal(primary('US strikes Iran; air raid sirens in Tel Aviv'), undefined);
     assert.equal(primary('Israeli strikes kill 14 Palestinians, and other Mideast news'), undefined);
     assert.equal(primary('Middle East crisis live: Trump says US conducted major strikes on Iran'), undefined);
