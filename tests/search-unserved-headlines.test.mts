@@ -233,6 +233,19 @@ describe('headlines the digest had no slot for', () => {
     assert.equal(await unserved([intel]), true);
     assert.deepEqual((await find('counter drone')).headlines.map(h => h.link), [intel.link]);
   });
+
+  it('does not let 12 newer unserved wordings of a URL displace its served alert wording', async () => {
+    const url = 'https://www.reuters.com/live-gulf';
+    const alerted = row('Reuters World', 'Iran strikes radar base near Strait of Hormuz', url, '2027-01-02T02:00:00Z');
+    mock.timers.setTime(at('2027-01-02T02:05:00Z'));
+    await writeHeadlineHistory([alerted], 'full', 'en', Date.now());
+    for (let i = 0; i < 12; i += 1) {
+      mock.timers.setTime(at('2027-01-02T03:00:00Z') + i * 60_000);
+      await unserved([row('Reuters World', `Live Gulf updates revision number ${i}`, url, Date.now())]);
+    }
+    history.resetPools();
+    assert.deepEqual((await find('radar base')).headlines.map(h => h.title), [alerted.title]);
+  });
 });
 
 describe('rows past the per-feed cap', () => {

@@ -204,6 +204,31 @@ describe('Cmd+K headline history', () => {
     ]);
   });
 
+  it('preserves the loaded dashboard row at the newer rank when a newer history copy joins its story', async () => {
+    loadedNews = ["Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat"];
+    serverAnswers.set('abu dhabi', [
+      { ...headline("UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'https://gulfnews.com/q', 'Gulf News', 3), otherSources: ['Khaleej Times'] },
+      headline('Abu Dhabi port operations resume', 'https://www.reuters.com/port', 'Reuters World', 4),
+    ]);
+    openModal();
+    modal!.registerSource('news', [{
+      id: 'https://loaded.example/quake',
+      title: loadedNews[0]!,
+      subtitle: 'The National · 5h ago',
+      matchSubtitle: 'The National',
+      publishedAt: NOW - 5 * HOUR,
+      data: { link: 'https://loaded.example/quake' },
+    }]);
+    await search('abu dhabi');
+    expect(rows().map((row) => [row.title, row.subtitle])).toEqual([
+      [loadedNews[0], 'The National · 5h ago · 3 sources'],
+      ['Abu Dhabi port operations resume', 'Reuters World · 4h ago'],
+    ]);
+    press('Enter');
+    expect(selected[0]?.type).toBe('news');
+    expect(selected[0]?.id).toBe('https://loaded.example/quake');
+  });
+
   it('ranks an exact pasted unserved title above a loaded item containing it as a substring', async () => {
     const pasted = 'Abu Dhabi: Nepali national injured by falling debris';
     loadedNews = [`Updates: ${pasted} and airport delays`];

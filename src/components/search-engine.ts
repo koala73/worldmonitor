@@ -433,7 +433,13 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
   const seenIdentities = new Set<string>();
   // Headlines listed so far, loaded and from the history alike: another
   // outlet's copy of a listed story adds its name to that row, not a row.
-  const stories: { members: [StoryHeadline, ...StoryHeadline[]]; result: SearchResult; sources: string[] }[] = [];
+  const stories: {
+    members: [StoryHeadline, ...StoryHeadline[]];
+    candidate: SearchEntityMatch;
+    result: SearchResult;
+    sources: string[];
+    exactTitle: boolean;
+  }[] = [];
   for (const type of RESULT_TYPE_PRIORITY) {
     // Loaded news and server headline history both render as "News" to the user:
     // rank them together by match quality then recency so fresh unserved breaking
@@ -480,15 +486,35 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
             ?? stories.find((listed) => joinsStory(listed.members, headline))
           : match._score < 3 ? stories.find((listed) => !namesPublisher(listed.sources, headline.source) && joinsStory(listed.members, headline)) : undefined;
         if (story) {
-          story.members.push(headline);
-          story.sources = onePerPublisher([...story.sources, ...sources]);
-          if (story.sources.length > 1) story.result.storySources = story.sources;
+          // When a loaded dashboard item joins a newer history row for the same story,
+          // keep the story's ranked position but swap in the loaded row so selecting it
+          // still scrolls to the dashboard panel (unless the history row is an exact title match).
+          if (match.type === 'news' && story.result.type === 'headline' && !story.exactTitle) {
+            story.members.unshift(headline);
+            story.sources = onePerPublisher([...sources, ...story.sources]);
+            if (story.sources.length > 1) candidate.result.storySources = story.sources;
+            story.candidate.result = candidate.result;
+            story.result = candidate.result;
+            seenIdentities.add(identity);
+            acceptedNewsByType.headline -= 1;
+            acceptedNewsByType.news += 1;
+          } else {
+            story.members.push(headline);
+            story.sources = onePerPublisher([...story.sources, ...sources]);
+            if (story.sources.length > 1) story.result.storySources = story.sources;
+          }
           continue;
         }
         const matchKind = match.type === 'headline' ? 'headline' : 'news';
         if (match._joinOnly || acceptedNewsByType[matchKind] >= resultPerTypeLimit(matchKind, options.isMobile)) continue;
         if (sources.length > 1) candidate.result.storySources = sources;
-        stories.push({ members: [headline], result: candidate.result, sources });
+        stories.push({
+          members: [headline],
+          candidate,
+          result: candidate.result,
+          sources,
+          exactTitle: match._score === 3,
+        });
         acceptedNewsByType[matchKind] += 1;
       }
       seenIdentities.add(identity);

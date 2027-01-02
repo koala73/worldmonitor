@@ -341,6 +341,8 @@ interface PoolEntry extends HeadlineHistoryEntry {
   key: string;
   /** When it leaves the window. Unserved rows leave first (UNSERVED_HOURS). */
   until: number;
+  /** Whether this wording was served by a digest (gets its own per-URL wording allowance). */
+  served: boolean;
 }
 
 /**
@@ -353,7 +355,7 @@ interface HeadlineIndex {
   entries: PoolEntry[];
 }
 
-function parseEntry(raw: unknown, windowMs: number): PoolEntry | null {
+function parseEntry(raw: unknown, windowMs: number, served: boolean): PoolEntry | null {
   if (typeof raw !== 'string') return null;
   let value: unknown;
   try {
@@ -376,6 +378,7 @@ function parseEntry(raw: unknown, windowMs: number): PoolEntry | null {
     lastServedAt: a,
     key,
     until: a + windowMs,
+    served,
   };
 }
 
@@ -419,32 +422,37 @@ async function readIndex(variant: string, lang: string, windowHours: number, now
   // served last. A copy is one wording of one URL, so an article that was
   // retitled keeps a row for each wording it was served under.
   const byWording = new Map<string, PoolEntry>();
-  const ingest = (results: typeof servedResults, windowMs: number) => {
+  const ingest = (results: typeof servedResults, windowMs: number, served: boolean) => {
     for (const result of results) {
       if (result?.error || !Array.isArray(result?.result)) continue;
       for (const raw of result.result as unknown[]) {
-        const entry = parseEntry(raw, windowMs);
+        const entry = parseEntry(raw, windowMs, served);
         if (!entry || entry.until < nowMs) continue;
         const id = `${entry.link}\n${entry.key}`;
         const seen = byWording.get(id);
-        // Served, then fetched without a slot: the newer copy, for the longer window.
-        if (seen) entry.until = seen.until = Math.max(entry.until, seen.until);
+        // Served, then fetched without a slot: the newer copy, for the longer window, keeping served status.
+        if (seen) {
+          entry.until = seen.until = Math.max(entry.until, seen.until);
+          entry.served = seen.served = entry.served || seen.served;
+        }
         if (!seen || entry.lastServedAt > seen.lastServedAt) byWording.set(id, entry);
       }
     }
   };
-  ingest(servedResults, windowHours * HOUR_MS);
-  ingest(unservedResults, unservedMs);
+  ingest(servedResults, windowHours * HOUR_MS, true);
+  ingest(unservedResults, unservedMs, false);
   // Last served first, so a search that walks the entries in order meets the
-  // copy to list for a title before its older copies, and so the wordings
-  // kept for a URL are the ones served last.
-  const titlesPerLink = new Map<string, number>();
+  // copy to list for a title before its older copies. Bound served and unserved
+  // wordings per URL separately so unserved retitles never displace served history.
+  const servedTitlesPerLink = new Map<string, number>();
+  const unservedTitlesPerLink = new Map<string, number>();
   const entries = [...byWording.values()]
     .sort((a, b) => b.lastServedAt - a.lastServedAt || b.publishedAt - a.publishedAt)
     .filter((entry) => {
-      const titles = titlesPerLink.get(entry.link) ?? 0;
+      const counts = entry.served ? servedTitlesPerLink : unservedTitlesPerLink;
+      const titles = counts.get(entry.link) ?? 0;
       if (titles >= MAX_TITLES_PER_LINK) return false;
-      titlesPerLink.set(entry.link, titles + 1);
+      counts.set(entry.link, titles + 1);
       return true;
     });
   return { readable: true, entries };
