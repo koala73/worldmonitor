@@ -293,6 +293,7 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:migranten|massen|flüchtlings|fluechtlings|ausländer|auslaender|asyl|einwanderer|touristen)invasion(?:en)?\b/gu,
   /\b(?:19\d\d|200\d|201\d)\s+genocide\b/g,
   /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
+  /\b(?:population|data|flavor|flavour|taste|color|colour|cambrian|cost|price|debt|growth|startup|content)\s+explosions\b/g,
 ];
 
 /**

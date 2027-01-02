@@ -136,9 +136,20 @@ describe('keyword classifier: plural "explosions" reaches high in both digest an
       }
     });
 
-    it(`${name}: lifestyle and figurative singular "explosion" headlines do not classify as high`, () => {
+    it(`${name}: disaster keywords keep precedence over "explosions"`, () => {
+      const result = classify('Earthquake triggers gas explosions across the city');
+      assert.equal(result.level, 'high');
+      assert.equal(result.category, 'disaster');
+    });
+
+    it(`${name}: lifestyle and figurative "explosion(s)" headlines do not classify as high`, () => {
       assert.equal(classify('Flavor explosions in summer recipes').level, 'info');
+      assert.equal(classify('Population explosions reshape cities').level, 'info');
+      assert.equal(classify('Data explosions drive demand for storage').level, 'info');
       assert.notEqual(classify('AI startup explosion draws record investment').level, 'high');
+      const mixed = classify('Data explosions complicate recovery after cyber attack');
+      assert.equal(mixed.level, 'high');
+      assert.equal(mixed.category, 'cyber');
     });
   }
 
