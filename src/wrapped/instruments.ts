@@ -12,8 +12,8 @@ export interface InstrumentContext {
   selectedWindowCode: string;
   onUserInteract: () => void;
   onSelectWindow: (code: string) => void;
-  onExportCard: (format: ShareCardFormat, kind: EvidenceCardKind) => Promise<void>;
-  onExportStoryPack: () => Promise<void>;
+  onExportCard: (format: ShareCardFormat, kind: EvidenceCardKind) => Promise<{ method: 'share' | 'download' | 'cancelled' }>;
+  onExportStoryPack: () => Promise<{ method: 'share' | 'download' | 'cancelled' }>;
   onOpenInspect: () => void;
 }
 
@@ -249,6 +249,31 @@ function buildBeat02Chokepoints(ctx: InstrumentContext): HTMLElement {
   return wrap;
 }
 
+const CHART_MONTH_TICKS: ReadonlyArray<{ label: string; prefix: string }> = [
+  { label: 'Jan', prefix: '2026-01' },
+  { label: 'Mar', prefix: '2026-03' },
+  { label: 'May', prefix: '2026-05' },
+  { label: 'Jul', prefix: '2026-07' },
+  { label: 'Sep', prefix: '2026-09' },
+  { label: 'Nov', prefix: '2026-11' },
+];
+
+function appendAlignedMonthTicks(
+  svg: SVGSVGElement,
+  dates: readonly string[],
+  padL: number,
+  plotW: number,
+  h: number,
+): void {
+  const denom = Math.max(1, dates.length - 1);
+  for (const tick of CHART_MONTH_TICKS) {
+    const idx = dates.findIndex((d) => d >= `${tick.prefix}-01`);
+    if (idx < 0) continue;
+    const x = padL + (idx / denom) * plotW;
+    svg.appendChild(svgEl('text', { x: x.toFixed(1), y: h - 4, fill: '#8b9591', 'font-size': 9.5, 'font-family': 'var(--font-mono)' }, tick.label));
+  }
+}
+
 function buildDualAxisHormuzSvg(rows: Array<[string, number | null, number | null]>): SVGSVGElement {
   const w = 540;
   const h = 152;
@@ -320,10 +345,7 @@ function buildDualAxisHormuzSvg(rows: Array<[string, number | null, number | nul
 
   svg.appendChild(svgEl('text', { x: padL, y: 11, fill: '#ef4444', 'font-size': 9.5, 'font-family': 'var(--font-mono)' }, '■ Daily ships'));
   svg.appendChild(svgEl('text', { x: w - padR, y: 11, fill: '#eab308', 'font-size': 9.5, 'text-anchor': 'end', 'font-family': 'var(--font-mono)' }, '■ Oil price'));
-  ['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'].forEach((ml, idx) => {
-    const x = padL + (idx / 5.5) * plotW;
-    svg.appendChild(svgEl('text', { x, y: h - 4, fill: '#8b9591', 'font-size': 9.5, 'font-family': 'var(--font-mono)' }, ml));
-  });
+  appendAlignedMonthTicks(svg, rows.map((r) => r[0]), padL, plotW, h);
   return svg;
 }
 
@@ -364,10 +386,8 @@ function buildTwoSeriesSvg(
   svg.appendChild(svgEl('path', { d: toPath(s2), fill: 'none', stroke: color2, 'stroke-width': 2.2 }));
   svg.appendChild(svgEl('text', { x: padL, y: 11, fill: color1, 'font-size': 9.5, 'font-family': 'var(--font-mono)' }, `■ ${label1}`));
   svg.appendChild(svgEl('text', { x: w - padR, y: 11, fill: color2, 'font-size': 9.5, 'text-anchor': 'end', 'font-family': 'var(--font-mono)' }, `■ ${label2}`));
-  ['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'].forEach((ml, idx) => {
-    const x = padL + (idx / 5.5) * plotW;
-    svg.appendChild(svgEl('text', { x, y: h - 4, fill: '#8b9591', 'font-size': 9.5, 'font-family': 'var(--font-mono)' }, ml));
-  });
+  const axisDates = (s1.length >= s2.length ? s1 : s2).map((r) => r[0]);
+  appendAlignedMonthTicks(svg, axisDates, padL, plotW, h);
   return svg;
 }
 
@@ -381,6 +401,7 @@ function buildBeat03Decoy(ctx: InstrumentContext): HTMLElement {
   let activeIdx = 3; // Start on Apr 17 ("Declared Open")
   const wireBanner = el('div', { className: 'decoy-wire' });
   const barsRow = el('div', { className: 'decoy-bars' });
+  const barBtns: HTMLButtonElement[] = [];
 
   const renderState = () => {
     const d = days[activeIdx];
@@ -399,30 +420,9 @@ function buildBeat03Decoy(ctx: InstrumentContext): HTMLElement {
       el('p', { className: 'decoy-headline' }, d.headline || `${d.label}: ${d.transits} ships observed.`),
     );
 
-    clearNode(barsRow);
-    days.forEach((item, i) => {
-      const pct = Math.max(9, Math.round((item.transits / 22) * 100));
-      const barCol = el('button', {
-        type: 'button',
-        className: `decoy-bar-btn${i === activeIdx ? ' active' : ''}`,
-        'aria-pressed': i === activeIdx ? 'true' : 'false',
-        'data-decoy-date': item.date,
-      },
-        el('span', { className: 'decoy-bar-val' }, String(item.transits)),
-        el('div', { className: 'decoy-bar-track' },
-          el('div', {
-            className: `decoy-bar-fill ${item.date === '2026-04-18' ? 'peak' : item.date === '2026-04-19' ? 'drop' : item.date === '2026-04-17' ? 'claim' : ''}`,
-            style: `height:${pct}%`,
-          }),
-        ),
-        el('span', { className: 'decoy-bar-lbl' }, item.label.replace('Apr ', 'Apr\u00A0')),
-      );
-      barCol.addEventListener('click', () => {
-        activeIdx = i;
-        slider.value = String(i);
-        renderState();
-      });
-      barsRow.appendChild(barCol);
+    barBtns.forEach((btn, i) => {
+      btn.classList.toggle('active', i === activeIdx);
+      btn.setAttribute('aria-pressed', i === activeIdx ? 'true' : 'false');
     });
   };
 
@@ -438,6 +438,32 @@ function buildBeat03Decoy(ctx: InstrumentContext): HTMLElement {
     ctx.onUserInteract();
     activeIdx = Number(slider.value);
     renderState();
+  });
+
+  days.forEach((item, i) => {
+    const pct = Math.max(9, Math.round((item.transits / 22) * 100));
+    const barCol = el('button', {
+      type: 'button',
+      className: `decoy-bar-btn${i === activeIdx ? ' active' : ''}`,
+      'aria-pressed': i === activeIdx ? 'true' : 'false',
+      'data-decoy-date': item.date,
+    },
+      el('span', { className: 'decoy-bar-val' }, String(item.transits)),
+      el('div', { className: 'decoy-bar-track' },
+        el('div', {
+          className: `decoy-bar-fill ${item.date === '2026-04-18' ? 'peak' : item.date === '2026-04-19' ? 'drop' : item.date === '2026-04-17' ? 'claim' : ''}`,
+          style: `height:${pct}%`,
+        }),
+      ),
+      el('span', { className: 'decoy-bar-lbl' }, item.label.replace('Apr ', 'Apr\u00A0')),
+    ) as HTMLButtonElement;
+    barCol.addEventListener('click', () => {
+      activeIdx = i;
+      slider.value = String(i);
+      renderState();
+    });
+    barBtns.push(barCol);
+    barsRow.appendChild(barCol);
   });
 
   renderState();
@@ -800,10 +826,7 @@ function buildSp500Svg(rows: Array<[string, number]>): SVGSVGElement {
     svg.appendChild(svgEl('circle', { cx: nov5Pt[0], cy: nov5Pt[1], r: 4.5, fill: '#ef4444' }));
     svg.appendChild(svgEl('text', { x: nov5Pt[0] - 8, y: nov5Pt[1] + 14, fill: '#ef4444', 'font-size': 10, 'text-anchor': 'end', 'font-family': 'var(--font-mono)', 'font-weight': '700' }, 'Nov 5 −4.4%'));
   }
-  ['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'].forEach((ml, idx) => {
-    const x = padL + (idx / 5.5) * plotW;
-    svg.appendChild(svgEl('text', { x, y: h - 4, fill: '#8b9591', 'font-size': 9.5, 'font-family': 'var(--font-mono)' }, ml));
-  });
+  appendAlignedMonthTicks(svg, rows.map((r) => r[0]), padL, plotW, h);
   return svg;
 }
 
@@ -1056,14 +1079,22 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
 
   // Share buttons (9:16 Story Dossier + 16:9 Social Dossier + 4-Card Pack)
   const shareStatus = el('span', { className: 'share-status', role: 'status', 'aria-live': 'polite' });
-  const makeShareBtn = (label: string, testId: string, fn: () => Promise<void>) => {
+  const makeShareBtn = (
+    label: string,
+    testId: string,
+    fn: () => Promise<{ method: 'share' | 'download' | 'cancelled' }>,
+  ) => {
     const btn = el('button', { type: 'button', className: 'btn-share', 'data-testid': testId }, label) as HTMLButtonElement;
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       shareStatus.textContent = 'Making the image…';
       try {
-        await fn();
-        shareStatus.textContent = 'Image saved.';
+        const res = await fn();
+        shareStatus.textContent = res.method === 'cancelled'
+          ? ''
+          : res.method === 'share'
+            ? 'Image shared.'
+            : 'Image saved.';
       } catch {
         shareStatus.textContent = 'Could not make the image. Try again.';
       } finally {

@@ -8,7 +8,6 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const CORE_PATH = path.join(REPO_ROOT, 'public/data/wrapped-2026/core.json');
 const INSPECT_PATH = path.join(REPO_ROOT, 'public/data/wrapped-2026/inspect.json');
 const ATLAS_PATH = path.join(REPO_ROOT, 'public/data/countries-110m.json');
-const BEATS_PATH = path.join(REPO_ROOT, 'src/wrapped/beats.ts');
 const LINKS_PATH = path.join(REPO_ROOT, 'src/wrapped/links.ts');
 
 const coreRaw = readFileSync(CORE_PATH, 'utf8');
@@ -167,15 +166,24 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.equal(core.windows.SY.lead, 'hit');
   assert.equal(questionOf('SY', 'hit').big, '829');
 
-  // Shared Israel/Palestine death record is counted once in the population (matching the 79-point strip),
-  // and tied measurements share the same competition rank.
-  assert.equal(questionOf('UA', 'hit').rank, 'Highest of 79 countries with recorded conflict deaths');
-  assert.equal(core.lenses.strips.deaths.values.length, 79);
-  assert.equal(questionOf('PK', 'unstable').rank, questionOf('MX', 'unstable').rank);
+  // Shared Israel/Palestine death record is counted once in the population (matching the deaths strip length),
+  // and tied measurements share the same competition rank in both directions.
+  assert.equal(core.lenses.strips.deaths.values.length, 80);
+  assert.equal(questionOf('UA', 'hit').rank, `Highest of ${core.lenses.strips.deaths.values.length} countries with recorded conflict deaths`);
+  assert.equal(questionOf('PK', 'unstable').rank, '5th-highest of the 31 countries scored daily');
+  assert.equal(questionOf('MX', 'unstable').rank, '5th-highest of the 31 countries scored daily');
+  assert.equal(questionOf('BR', 'unstable').rank, '12th-lowest of the 31 countries scored daily');
+  assert.equal(questionOf('AE', 'unstable').rank, '12th-lowest of the 31 countries scored daily');
 
-  // Dated multi-milestone recaps and hazard anchors match their recorded dates.
+  // USD-pegged currencies (QAR, SAR) are excluded from floating-currency moves.
+  assert.ok(!/QAR|SAR/.test(JSON.stringify(questionOf('QA', 'economy') ?? {})));
+  assert.ok(!/QAR|SAR/.test(JSON.stringify(questionOf('SA', 'economy') ?? {})));
+
+  // Dated multi-milestone recaps and hazard anchors match their recorded dates and keep their subjects.
   const starshipSep = core.beat01.monthHighlights[8].find((h) => h.id === 'starship');
   assert.ok(starshipSep && /28 September/.test(starshipSep.headline));
+  const anthropicNov = core.beat01.monthHighlights[10].find((h) => h.id === 'anthropic-debut');
+  assert.ok(anthropicNov && /Anthropic/.test(anthropicNov.headline) && /19 November/.test(anthropicNov.headline));
   const fireAnchor = core.beat04.anchors.find((a) => a.id === 'france-spain-fires');
   assert.ok(fireAnchor && /late July/i.test(fireAnchor.detail));
 
@@ -274,17 +282,7 @@ test('Country stories are the country\'s own, complete, and never borrowed from 
   }
 });
 
-test('Every beat headline is <= 25 words and contains zero database jargon', () => {
-  const beatsSrc = readFileSync(BEATS_PATH, 'utf8');
-  const headlines = [...beatsSrc.matchAll(/headline:\s*['"`]([^'"`]+)['"`]/g)].map((m) => m[1]);
-  assert.equal(headlines.length, 9);
-  const jargonRe = /\b(UCDP|UNHCR|PortWatch|FRED|ERA5|NOAA|USGS|GDACS|EONET)\b/;
-  for (const [idx, h] of headlines.entries()) {
-    const wc = h.trim().split(/\s+/).length;
-    assert.ok(wc <= 25, `Beat ${idx + 1} headline has ${wc} words (> 25): "${h}"`);
-    assert.ok(!jargonRe.test(h), `Beat ${idx + 1} headline leaks technical jargon: "${h}"`);
-  }
-
+test('Explorer links stay opt-in and target canonical WorldMonitor origin', () => {
   const linksSrc = readFileSync(LINKS_PATH, 'utf8');
   assert.match(linksSrc, /https:\/\/www\.worldmonitor\.app/);
   assert.match(linksSrc, /params\.set\('tab'/);

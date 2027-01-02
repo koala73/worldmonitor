@@ -1407,10 +1407,11 @@ body {
   .wrapped-stage-grid {
     display: grid;
     grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
-    align-items: center;
+    align-items: safe center;
     gap: clamp(16px, 2.5vw, 32px);
     padding: 12px clamp(64px, 5.5vw, 76px) 18px;
-    overflow: hidden;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 
   .narrative-slot { gap: 12px; max-width: 540px; }

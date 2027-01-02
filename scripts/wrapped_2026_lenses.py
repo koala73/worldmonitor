@@ -151,31 +151,44 @@ def port_table(snapshot: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], flo
     return table, band
 
 
+PEGGED_CURRENCIES = {"AED", "BHD", "BND", "DJF", "ERN", "HKD", "JOD", "OMR", "PAB", "QAR", "SAR"}
+
+
 def oil_table(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Largest same-month change in oil output, using confirmed months only."""
+    """Largest same-month change in 2026 oil output vs 2025, using confirmed calendar-year months only."""
     oil = snapshot["oil"]
     start_year, start_month = (int(x) for x in oil["startMonth"].split("-"))
-    # November and December 2026 output is still provisional at the source.
     py, pm = (int(x) for x in (oil.get("provisionalFrom") or OIL_PROVISIONAL_FROM).split("-"))
-    last_confirmed = (py - start_year) * 12 + (pm - start_month)
+    prov_ym = (py, pm)
     table: dict[str, dict[str, Any]] = {}
     for iso2, kbd in oil["countries"].items():
+        by_ym: dict[tuple[int, int], float] = {}
+        for idx, val in enumerate(kbd):
+            if val is None:
+                continue
+            abs_m = (start_year * 12 + (start_month - 1)) + idx
+            y, m = divmod(abs_m, 12)
+            m += 1
+            if (y, m) < prov_ym:
+                by_ym[(y, m)] = float(val)
         best = None
-        limit = min(last_confirmed, len(kbd))
-        for idx in range(12, limit):
-            now, before = kbd[idx], kbd[idx - 12]
-            if not before or before <= 0 or now is None:
+        for m in range(1, 13):
+            now = by_ym.get((2026, m))
+            before = by_ym.get((2025, m))
+            if now is None or before is None or before <= 0:
                 continue
             change = (now - before) / before * 100
             if best is None or abs(change) > abs(best["pct"]):
-                best = {"pct": round(change, 1), "month": (start_month - 1 + idx) % 12, "now": round(now), "before": round(before)}
+                best = {"pct": round(change, 1), "month": m - 1, "now": round(now), "before": round(before)}
         if best:
-            latest_idx = next((idx for idx in range(limit - 1, 11, -1) if kbd[idx] is not None), None)
-            if latest_idx is None:
+            months_2026 = sorted(m for (y, m) in by_ym if y == 2026)
+            if not months_2026:
                 continue
-            best["latest"] = round(kbd[latest_idx])
-            best["latestMonth"] = (start_month - 1 + latest_idx) % 12
-            best["series"] = [round(v) if v is not None else None for v in kbd[: latest_idx + 1]]
+            latest_m = months_2026[-1]
+            best["latest"] = round(by_ym[(2026, latest_m)])
+            best["latestMonth"] = latest_m - 1
+            best["m25"] = [round(by_ym[(2025, m)]) if (2025, m) in by_ym else None for m in range(1, 13)]
+            best["m26"] = [round(by_ym[(2026, m)]) if (2026, m) in by_ym else None for m in range(1, latest_m + 1)]
             table[iso2] = best
     pct_values = {iso2: row["pct"] for iso2, row in table.items()}
     fall_ranks = competition_ranks(pct_values, reverse=False)
@@ -187,8 +200,13 @@ def oil_table(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def fx_table(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    # Currencies held to the dollar barely move; leave them out of the ranking.
-    table = {iso2: dict(row) for iso2, row in snapshot["fx"].items() if abs(row["pct"]) >= 1}
+    # Currencies held to the dollar barely move (and Yahoo's monthly prints carry noise on pegs like QAR/SAR);
+    # leave pegs out of the floating-currency ranking.
+    table = {
+        iso2: dict(row)
+        for iso2, row in snapshot["fx"].items()
+        if abs(row["pct"]) >= 1 and row.get("currency") not in PEGGED_CURRENCIES
+    }
     ranked = sorted(table.items(), key=lambda kv: kv[1]["pct"])
     median = ranked[len(ranked) // 2][1]["pct"]
     pct_values = {iso2: row["pct"] for iso2, row in table.items()}
@@ -234,7 +252,7 @@ def economy_question(iso2: str, name: str, ctx: dict[str, Any], direct_cp: dict[
             "rank": f"{nth(rank, 'largest fall' if fell else 'largest rise').capitalize()} of {len(ctx['oil'])} oil producers",
             "asLine": f"Oil output in {month}: {barrels(oil['now'])}, {'down' if fell else 'up'} from {barrels(oil['before'])} a year earlier",
             "strip": "oil", "value": oil["pct"],
-            "spark": {"a": oil["series"][12:], "b": oil["series"][:12], "aLabel": "2026", "bLabel": "2025", "caption": "Oil output by month"},
+            "spark": {"a": oil["m26"], "b": oil["m25"], "aLabel": "2026", "bLabel": "2025", "caption": "Oil output by month"},
         })
     if fx:
         fell = fx["pct"] < 0
@@ -292,7 +310,11 @@ def economy_question(iso2: str, name: str, ctx: dict[str, Any], direct_cp: dict[
         if other is not lead and len(lines) < 3 and other.get("showLine", True):
             lines.append(other["asLine"])
     if direct_cp is not None and direct_cp["maxDropPct"] <= -15:
-        lines.append(f"{direct_cp['name']}: ships a day fell from {direct_cp['feb']:.0f} to {direct_cp['trough']:.0f}")
+        base_v = direct_cp.get("baseline", direct_cp["feb"])
+        base_m = direct_cp.get("baselineMonth", "February")
+        trough_v = direct_cp["trough"]
+        fmt = (lambda v: f"{v:.1f}" if base_v < 10 else f"{v:.0f}")
+        lines.append(f"{direct_cp['name']}: ships a day fell from {fmt(base_v)} ({base_m}) to {fmt(trough_v)}")
     if fuel and abs(fuel["pct"]) >= FUEL_LINE_PCT and fuel["month"] >= FUEL_EARLIEST_MONTH:
         fy, fm = fuel["month"].split("-")
         lines.append(f"Fuel demand in {MONTHS[int(fm) - 1]} {fy}: {pct_text(fuel['pct'])} on a year earlier")
@@ -436,6 +458,7 @@ def unstable_question(iso2: str, ctx: dict[str, Any]) -> dict[str, Any] | None:
     hi = max(range(len(scores)), key=lambda i: scores[i])
     lo = min(range(len(scores)), key=lambda i: scores[i])
     ranks = ctx["instabilityRank"]
+    low_ranks = ctx["instabilityLowRank"]
     return {
         "id": "unstable", "kind": "instability", "dir": -1 if last >= INSTABILITY_TELLING_SCORE else 1,
         "big": f"{last:.0f}",
@@ -446,7 +469,7 @@ def unstable_question(iso2: str, ctx: dict[str, Any]) -> dict[str, Any] | None:
             f"Scored every day from {day_month(dates[0])} to {day_month(dates[-1])} 2026",
         ],
         "rank": (f"{nth(ranks[iso2], 'highest').capitalize()}" if ranks[iso2] <= len(ranks) / 2
-                 else f"{nth(len(ranks) - ranks[iso2] + 1, 'lowest').capitalize()}") + f" of the {len(ranks)} countries scored daily",
+                 else f"{nth(low_ranks[iso2], 'lowest').capitalize()}") + f" of the {len(ranks)} countries scored daily",
         "strip": "instability", "value": last,
         "spark": {"a": scores, "aLabel": f"{day_month(dates[0])} to {day_month(dates[-1])}", "caption": "Instability score by day", "fixed": [0, 100]},
         "tail": ranks[iso2] / len(ranks) if last >= INSTABILITY_TELLING_SCORE else 1.0,
@@ -678,6 +701,7 @@ def apply_lenses(
         "quakeMagRank": rank_desc(quake_mag),
         "instability": instability,
         "instabilityRank": rank_desc({c: s["scores"][-1] for c, s in instability.items()}),
+        "instabilityLowRank": competition_ranks({c: s["scores"][-1] for c, s in instability.items()}, reverse=False),
         "growthRiseRank": growth_rise,
         "growthFallRank": growth_fall,
         "supplyRank": {

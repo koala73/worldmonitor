@@ -31,7 +31,7 @@ const ISO3_TO_ISO2 = loadSharedConfig('iso3-to-iso2.json');
 const creds = getRedisCredentials();
 async function redis(command) {
   const res = await upstashCommand({ restUrl: creds.url, token: creds.token }, command);
-  return res?.result ?? res;
+  return res && Object.hasOwn(res, 'result') ? res.result : res;
 }
 function parse(value) {
   if (value == null) return null;

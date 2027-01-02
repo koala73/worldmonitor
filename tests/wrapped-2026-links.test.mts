@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { BEATS } from '../src/wrapped/beats.ts';
 import { buildExplorerHash, buildExplorerUrl, getExplorerConfig } from '../src/wrapped/links.ts';
 
 describe('Wrapped 2026 explorer override URL validation', () => {
@@ -21,6 +22,10 @@ describe('Wrapped 2026 explorer override URL validation', () => {
     assert.equal(
       buildExplorerUrl(buildExplorerHash({ tab: 'Signals', month: 3 }), '?explorer=/explorer'),
       '/explorer#tab=Signals&month=3',
+    );
+    assert.equal(
+      buildExplorerUrl('#tab=Timeline', '?explorer=%2Fexplorer%3Fmode%3Dfull%23tab%3DOverview'),
+      '/explorer?mode=full#tab=Timeline',
     );
   });
 
@@ -58,6 +63,16 @@ describe('Wrapped 2026 explorer override URL validation', () => {
         null,
         `expected buildExplorerUrl to return null for ${search}`,
       );
+    }
+  });
+
+  it('keeps every exported beat headline <= 25 words with zero database jargon', () => {
+    assert.equal(BEATS.length, 9);
+    const jargonRe = /\b(UCDP|UNHCR|PortWatch|FRED|ERA5|NOAA|USGS|GDACS|EONET)\b/;
+    for (const beat of BEATS) {
+      const wc = beat.headline.trim().split(/\s+/).length;
+      assert.ok(wc <= 25, `Beat ${beat.code} headline has ${wc} words (> 25): "${beat.headline}"`);
+      assert.ok(!jargonRe.test(beat.headline), `Beat ${beat.code} headline leaks technical jargon: "${beat.headline}"`);
     }
   });
 });

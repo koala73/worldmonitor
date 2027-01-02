@@ -117,7 +117,8 @@ export function buildExplorerUrl(hash: string, search?: string): string | null {
   const cfg = getExplorerConfig(search);
   if (!cfg.enabled || !cfg.baseUrl) return null;
   const cleanHash = hash.startsWith('#') ? hash : `#${hash}`;
-  return `${cfg.baseUrl}${cleanHash}`;
+  const baseNoHash = cfg.baseUrl.split('#')[0] ?? cfg.baseUrl;
+  return `${baseNoHash}${cleanHash}`;
 }
 
 export function buildWorldMonitorLiveUrl(

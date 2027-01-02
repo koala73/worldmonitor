@@ -297,7 +297,7 @@ async function boot(): Promise<void> {
 
   const handleExportCard = async (format: ShareCardFormat, kind: EvidenceCardKind) => {
     const win = core.windows[state.selectedWindowCode] ?? core.windows['GLOBAL']!;
-    await exportShareCardPng({
+    return exportShareCardPng({
       format,
       kind,
       core,
@@ -309,7 +309,7 @@ async function boot(): Promise<void> {
 
   const handleExportStoryPack = async () => {
     const win = core.windows[state.selectedWindowCode] ?? core.windows['GLOBAL']!;
-    await exportStoryPackPng({
+    return exportStoryPackPng({
       core,
       windowData: win,
       landGeo: stage.getLandGeo(),
@@ -424,9 +424,26 @@ async function boot(): Promise<void> {
       },
       onSelectWindow: (code: string) => {
         if (!core.windows[code]) return;
+        const active = document.activeElement as HTMLElement | null;
+        const restoreKind = active instanceof HTMLSelectElement
+          ? 'select'
+          : active?.dataset.windowCode
+            ? 'chip'
+            : active?.closest('[data-testid="country-orbit"]')
+              ? 'orbit'
+              : null;
         state.selectedWindowCode = code;
         syncUrlQuery(state.beatIndex, code);
         renderBeat();
+        if (restoreKind === 'select') {
+          instrumentSlot.querySelector<HTMLSelectElement>('select')?.focus();
+        } else if (restoreKind === 'chip') {
+          (instrumentSlot.querySelector<HTMLElement>(`[data-window-code="${CSS.escape(code)}"]`)
+            ?? instrumentSlot.querySelector<HTMLSelectElement>('select'))?.focus();
+        } else if (restoreKind === 'orbit') {
+          (instrumentSlot.querySelector<HTMLElement>('[data-testid="country-orbit"] button')
+            ?? instrumentSlot.querySelector<HTMLSelectElement>('select'))?.focus();
+        }
       },
       onExportCard: handleExportCard,
       onExportStoryPack: handleExportStoryPack,

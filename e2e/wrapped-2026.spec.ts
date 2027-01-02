@@ -131,19 +131,22 @@ for (const vp of VIEWPORTS) {
     await expect(page.locator('.inspect-sheet')).toBeHidden();
     await expect(inspectBtn).toBeFocused();
 
-    // Verify desktop 900px breakpoint keeps the Beat 9 country picker and chart inside the viewport
+    // Verify desktop 900px breakpoint (including short 900x500 viewport) keeps controls reachable and inside the viewport
     if (vp.width >= 900) {
-      await page.setViewportSize({ width: 900, height: 800 });
+      await page.setViewportSize({ width: 900, height: 500 });
       const fit = await page.evaluate(() => {
         const slot = document.querySelector('.instrument-slot')?.getBoundingClientRect();
+        const grid = document.querySelector('.wrapped-stage-grid');
         return {
           right: slot ? Math.round(slot.right) : 0,
           vw: window.innerWidth,
           overflow: document.documentElement.scrollWidth > window.innerWidth,
+          overflowY: grid ? getComputedStyle(grid).overflowY : '',
         };
       });
       expect(fit.overflow).toBe(false);
       expect(fit.right).toBeLessThanOrEqual(fit.vw);
+      expect(fit.overflowY).toBe('auto');
       await page.setViewportSize({ width: vp.width, height: vp.height });
     }
 

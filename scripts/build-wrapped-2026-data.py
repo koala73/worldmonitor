@@ -192,10 +192,10 @@ UCDP_TO_COMMON: dict[str, str] = {
     "United States of America": "United States",
     "Cambodia (Kampuchea)": "Cambodia",
     "Zimbabwe (Rhodesia)": "Zimbabwe",
-    "Serbia (Yugoslavia)": "Serbia",
+    "Serbia (Yugoslavia)": "Republic of Serbia",
     "Bosnia-Herzegovina": "Bosnia and Herzegovina",
     "Madagascar (Malagasy)": "Madagascar",
-    "Kingdom of eSwatini (Swaziland)": "Eswatini",
+    "Kingdom of eSwatini (Swaziland)": "eSwatini",
     "North Macedonia": "North Macedonia",
     "Cote d'Ivoire": "Ivory Coast",
     "Türkiye": "Turkey",
@@ -280,8 +280,14 @@ def complete_first_sentence(text: str) -> str:
     return sentences[0] if sentences else ""
 
 
+ANAPHORIC_START_RE = re.compile(
+    r"^(?:It|They|He|She|This|That|These|Those|Its|Their|His|Her|The\s+(?:attribution|company|move|deal|strike|attack|decision|ruling|vote|agency|court|group|plan|order|report))\b",
+)
+
+
 def dated_event_headline(ev: dict[str, str]) -> str:
-    """Pick the sentence matching the event's own date when a multi-date recap opens with another month."""
+    """Pick the sentence matching the event's own date when a multi-date recap opens with another month,
+    preserving the lead sentence when the dated sentence relies on a pronoun/anaphoric subject."""
     sentences = split_sentences(ev.get("account", ""))
     if not sentences:
         return ""
@@ -295,13 +301,14 @@ def dated_event_headline(ev: dict[str, str]) -> str:
     first_has_target_month = bool(re.search(rf"\b{target_month}\b", sentences[0]))
     if first_has_other_month and not first_has_target_month:
         exact_day_re = re.compile(rf"\b(?:{d_num}\s+{target_month}|{target_month}\s+{d_num})\b")
-        for s in sentences[1:]:
-            if exact_day_re.search(s):
-                return s
-        month_re = re.compile(rf"\b{target_month}\b")
-        for s in sentences[1:]:
-            if month_re.search(s):
-                return s
+        matched = next((s for s in sentences[1:] if exact_day_re.search(s)), None)
+        if matched is None:
+            month_re = re.compile(rf"\b{target_month}\b")
+            matched = next((s for s in sentences[1:] if month_re.search(s)), None)
+        if matched is not None:
+            if ANAPHORIC_START_RE.match(matched):
+                return f"{sentences[0]} {matched}"
+            return matched
     return sentences[0]
 
 
@@ -768,6 +775,7 @@ def build() -> None:
         months = [monthly_mean(rows, f"2026-{m:02d}") for m in range(1, 13)]
         jan_m, feb_m, mar_m, nov_m, dec_m = months[0], months[1], months[2], months[10], months[11]
         base = max(jan_m, feb_m, 0.01)
+        baseline_month = "January" if jan_m >= feb_m else "February"
         trough = min(months)
         drop_pct = round(((trough - base) / base) * 100, 1)
         valid_vals = [v for _, v, _ in rows if v is not None]
@@ -777,6 +785,7 @@ def build() -> None:
             "wmId": WM_CHOKEPOINT_IDS.get(cp_label),
             "lon": round(lon, 2), "lat": round(lat, 2),
             "months": months, "jan": jan_m, "feb": feb_m, "mar": mar_m, "nov": nov_m, "dec": dec_m,
+            "baseline": base, "baselineMonth": baseline_month,
             "avgDay": avg_day, "trough": trough, "maxDropPct": drop_pct,
         }
         chokepoints_summary.append(entry)
