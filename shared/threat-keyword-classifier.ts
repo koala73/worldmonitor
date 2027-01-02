@@ -316,7 +316,8 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:19\d\d|200\d|201\d)\s+genocide\b/g,
   /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
   /\b(?:population|data|flavor|flavour|taste|color|colour|cambrian|cost|price|debt|growth|startup|content)\s+explosions\b/g,
-  /\bstrikes\s+(?:(?:an?|the|new|major|landmark|historic|trade|nuclear|peace|ceasefire|arms|energy|diesel|oil|gas|defense|defence|security|tariff|minerals?|preliminary|tentative)\s+){0,3}(?:deals?|agreements?|partnerships?)\b(?!\s+(?:(?:an?|the|another|heavy|major|severe|fresh|new|serious|devastating|crushing|decisive|fatal|lethal)\s+){0,2}(?:blows?|damage|setbacks?|losses?)\b)/g,
+  // Blank only the verb so "ceasefire" still carries diplomatic weight.
+  /\bstrikes(?=\s+(?:(?:an?|the|new|major|landmark|historic|trade|nuclear|peace|ceasefire|arms|energy|diesel|oil|gas|defense|defence|security|tariff|minerals?|preliminary|tentative)\s+){0,3}(?:deals?|agreements?|partnerships?)\b(?!\s+(?:(?:an?|the|another|heavy|major|severe|fresh|new|serious|devastating|crushing|decisive|fatal|lethal)\s+){0,2}(?:blows?|damage|setbacks?|losses?)\b))/g,
   new RegExp(OCCUPATIONAL_STRIKES_SOURCE, 'g'),
 ];
 
@@ -401,10 +402,15 @@ const TRAILING_BOUNDARY_KEYWORDS = new Set([
   'attacks on iran', 'launch attacks on iran', 'launch attack on iran',
   'bombing iran', 'bombed iran', 'strikes iran', 'attacks iran',
   'bombs iran', 'war on iran', 'war with iran', 'war against iran',
-  'iran retaliates', 'iran strikes', 'iran launches', 'iran attacks',
+  'iran retaliates', 'iran strikes', 'iran attacks',
 ]);
 
-const keywordRegexCache = new Map<string, RegExp>();
+const keywordRegexCache = new Map<string, RegExp>([
+  // A launch needs a military object. Civilian launches alone are not attacks.
+  ['iran launches', /\biran launches\s+(?:[\w,-]+\s+){0,5}(?:missiles?|drones?|rockets?|attacks?|strikes?|airstrikes?|offensive|assault|barrage|salvo)\b/],
+  // Ignore accident casualties without masking separate attack keywords.
+  ['killed in', /\bkilled in\b(?!\s+(?:(?:a|an|the|fatal|deadly|road|traffic|car|bus|truck|train|plane|helicopter|multi-vehicle)\s+){0,4}(?:crash|accident|collision)\b)/],
+]);
 
 function getKeywordRegex(kw: string): RegExp {
   let re = keywordRegexCache.get(kw);
@@ -493,12 +499,12 @@ const LIVE_RESUMPTION_RE = new RegExp(
 // London bombings") describe the historical event itself and stay suppressed.
 const LIVE_EVENT_VERB_RE =
   /\b(?:kills?|killing|wounds?|wounding|injures?|injuring|fires?|firing|launch(?:es|ing)?|hits?|hitting|seizes?|seizing|closes?|closing|shells?|shelling|bombards?|bombarding|pounds?|pounding|destroys?|destroying|storms?|storming|invades?|invading)\b/i;
-// Case-sensitive active attack phrasing followed by a capitalized target
+// Match the verb in any headline case, but require a capitalized target
 // (e.g. "Russian missile strikes Kyiv on invasion anniversary", "Russia bombs
 // Kyiv on invasion anniversary", "Russia attacks Kyiv on war anniversary",
 // "Russian airstrike on Kyiv on invasion anniversary").
 const LIVE_ATTACK_TARGET_RE =
-  /\b(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+[A-Z][\w'’-]*\b/;
+  /\b(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+(?!(?:on|in|of|remembered|commemorated)\b)([a-z])/gi;
 
 function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
   const currentYear = new Date(nowMs).getUTCFullYear();
@@ -536,16 +542,16 @@ export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): 
     return true;
   }
 
+  if (!HISTORICAL_PHRASE_RE.test(title)) return false;
   if (LIVE_RESUMPTION_RE.test(title)) return false;
-
-  const liveCheckTitle = title.replace(GERUND_NOUN_RE, ' ');
-  if (LIVE_EVENT_VERB_RE.test(liveCheckTitle) || LIVE_ATTACK_TARGET_RE.test(liveCheckTitle)) {
-    return false;
+  const liveCheckTitle = title
+    .replace(GERUND_NOUN_RE, ' ')
+    .replace(/\b(?:old|past|deep|open|unhealed|war)\s+wounds\b/gi, ' ');
+  if (LIVE_EVENT_VERB_RE.test(liveCheckTitle)) return false;
+  for (const match of liveCheckTitle.matchAll(LIVE_ATTACK_TARGET_RE)) {
+    if (/[A-Z]/.test(match[1]!)) return false;
   }
-
-  if (HISTORICAL_PHRASE_RE.test(title)) return true;
-
-  return false;
+  return true;
 }
 
 /**

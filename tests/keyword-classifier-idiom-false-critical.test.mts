@@ -135,9 +135,28 @@ describe('keyword classifier: unified digest and browser parity', () => {
     ['US, Israel launch new major combat operations against Iran as war spreads across region', 'critical', 0.85],
     ['Colombia Military Kills 29 In Strike On Drug Trafficking Group – President', 'high', 0.8],
     ['Russia-Ukraine New Year ceasefire ends', 'medium', 0.7],
+    ['Iran strikes a ceasefire deal with Israel', 'medium', 0.7],
+    ['Israel strikes ceasefire agreement with Hamas', 'medium', 0.7],
+    ['Russia Strikes Kyiv on Invasion Anniversary', 'critical', 0.9],
+    ['Missile strike wounds civilians on invasion anniversary', 'critical', 0.9],
+    ['Iran launches 200 drones at regional bases', 'critical', 0.85],
+    ['Three killed in missile attack in China', 'critical', 0.85],
   ];
 
   for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    for (const title of [
+      'Anniversary of Russian invasion reopens old wounds in Ukraine',
+      'London Bombing Attacks Remembered on Anniversary',
+      'Iran launches new national currency',
+      'Iran launches satellite into orbit',
+      'Three killed in car crash in China',
+      'Two killed in a traffic accident in Iran',
+    ]) {
+      it(`${name}: does not alert on ${title}`, () => {
+        assert.equal(classify(title).level, 'info');
+      });
+    }
+
     it(`${name}: deal-making phrases are blanked without suppressing real strikes`, () => {
       for (const dealTitle of [
         'Company strikes a deal with union',
