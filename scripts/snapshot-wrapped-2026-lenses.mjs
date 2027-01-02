@@ -147,7 +147,11 @@ async function snapshotFx(currencies) {
 
 async function fxCurrencies() {
   const fx = await getJson('economic:fx:yoy:v1');
-  return Object.fromEntries((fx?.rates ?? []).filter((r) => r?.countryCode && r?.currency).map((r) => [r.countryCode, r.currency]));
+  const map = Object.fromEntries((fx?.rates ?? []).filter((r) => r?.countryCode && r?.currency).map((r) => [r.countryCode, r.currency]));
+  if (Object.keys(map).length === 0) {
+    throw new Error('Redis key economic:fx:yoy:v1 is missing or empty; refusing to overwrite FX snapshot');
+  }
+  return map;
 }
 
 if (ONLY_FX) {

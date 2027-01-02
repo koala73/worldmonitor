@@ -231,25 +231,48 @@ function buildBeat02Chokepoints(ctx: InstrumentContext): HTMLElement {
   ];
   const tabs = el('div', { className: 'pill-tabs', role: 'tablist' });
   const btns: HTMLButtonElement[] = [];
-  for (const td of tabDefs) {
+  const selectTab = (nextIdx: number, focusTab = false) => {
+    const td = tabDefs[nextIdx];
+    if (!td) return;
+    mode = td.id;
+    btns.forEach((x, idx) => {
+      const active = tabDefs[idx]?.id === mode;
+      x.classList.toggle('active', active);
+      x.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    if (focusTab) btns[nextIdx]?.focus();
+    renderMode();
+  };
+  tabDefs.forEach((td, i) => {
     const b = el('button', {
       type: 'button',
       role: 'tab',
       className: `pill-tab${td.id === mode ? ' active' : ''}`,
       'aria-selected': td.id === mode ? 'true' : 'false',
     }, td.label) as HTMLButtonElement;
-    b.addEventListener('click', () => {
-      mode = td.id;
-      btns.forEach((x, idx) => {
-        const active = tabDefs[idx]?.id === mode;
-        x.classList.toggle('active', active);
-        x.setAttribute('aria-selected', active ? 'true' : 'false');
-      });
-      renderMode();
+    b.addEventListener('click', () => selectTab(i));
+    b.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        e.stopPropagation();
+        selectTab((i + 1) % tabDefs.length, true);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        e.stopPropagation();
+        selectTab((i - 1 + tabDefs.length) % tabDefs.length, true);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        e.stopPropagation();
+        selectTab(0, true);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        e.stopPropagation();
+        selectTab(tabDefs.length - 1, true);
+      }
     });
     btns.push(b);
     tabs.appendChild(b);
-  }
+  });
 
   renderMode();
   wrap.append(tabs, statStrip, chartBox);
@@ -506,13 +529,18 @@ function buildBeat04Hazards(ctx: InstrumentContext): HTMLElement {
     selectedId = id;
     const a = beat04.anchors.find((x) => x.id === id);
     if (a) ctx.stage.setActiveAnchor(a.id, a.lat, a.lon);
-    cardBtns.forEach((b, i) => b.classList.toggle('active', beat04.anchors[i]?.id === id));
+    cardBtns.forEach((b, i) => {
+      const active = beat04.anchors[i]?.id === id;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
   };
 
   for (const a of beat04.anchors) {
     const btn = el('button', {
       type: 'button',
       className: `poster-stat-card${a.id === selectedId ? ' active' : ''}`,
+      'aria-pressed': a.id === selectedId ? 'true' : 'false',
     },
       el('span', { className: `poster-card-kicker kind-${a.kind}` }, a.label),
       el('strong', { className: 'poster-card-num' }, a.toll),
@@ -618,18 +646,22 @@ function buildBeat05HumanCost(ctx: InstrumentContext): HTMLElement {
     }
   };
 
-  const bConf = el('button', { type: 'button', className: 'pill-tab active' }, 'Armed Conflicts') as HTMLButtonElement;
-  const bDisp = el('button', { type: 'button', className: 'pill-tab' }, 'People Displaced') as HTMLButtonElement;
+  const bConf = el('button', { type: 'button', className: 'pill-tab active', 'aria-pressed': 'true' }, 'Armed Conflicts') as HTMLButtonElement;
+  const bDisp = el('button', { type: 'button', className: 'pill-tab', 'aria-pressed': 'false' }, 'People Displaced') as HTMLButtonElement;
   bConf.addEventListener('click', () => {
     tab = 'conflicts';
     bConf.classList.add('active');
+    bConf.setAttribute('aria-pressed', 'true');
     bDisp.classList.remove('active');
+    bDisp.setAttribute('aria-pressed', 'false');
     renderTab();
   });
   bDisp.addEventListener('click', () => {
     tab = 'displaced';
     bDisp.classList.add('active');
+    bDisp.setAttribute('aria-pressed', 'true');
     bConf.classList.remove('active');
+    bConf.setAttribute('aria-pressed', 'false');
     renderTab();
   });
 
@@ -646,7 +678,7 @@ function buildBeat06Blindspot(ctx: InstrumentContext): HTMLElement {
   const wrap = isolateInteractive(el('div', { className: 'visual-panel' }), ctx.onUserInteract);
 
   let picked: 'over' | 'under' | null = null;
-  const area = el('div', { className: 'blindspot-area' });
+  const area = el('div', { className: 'blindspot-area', 'aria-live': 'polite' });
 
   const renderTrap = () => {
     clearNode(area);
@@ -706,7 +738,9 @@ function buildBeat06Blindspot(ctx: InstrumentContext): HTMLElement {
         );
       }
 
-      area.append(el('p', { className: 'trap-verdict' }, verdict), bars, extras);
+      const verdictEl = el('p', { className: 'trap-verdict', tabIndex: -1 }, verdict);
+      area.append(verdictEl, bars, extras);
+      verdictEl.focus();
     }
   };
 
@@ -789,10 +823,18 @@ function buildBeat07FearAndEuphoria(ctx: InstrumentContext): HTMLElement {
   const tabs = el('div', { className: 'pill-tabs' });
   const btns: HTMLButtonElement[] = [];
   for (const td of tabDefs) {
-    const b = el('button', { type: 'button', className: `pill-tab${td.id === tab ? ' active' : ''}` }, td.label) as HTMLButtonElement;
+    const b = el('button', {
+      type: 'button',
+      className: `pill-tab${td.id === tab ? ' active' : ''}`,
+      'aria-pressed': td.id === tab ? 'true' : 'false',
+    }, td.label) as HTMLButtonElement;
     b.addEventListener('click', () => {
       tab = td.id;
-      btns.forEach((x, i) => x.classList.toggle('active', tabDefs[i]?.id === tab));
+      btns.forEach((x, i) => {
+        const active = tabDefs[i]?.id === tab;
+        x.classList.toggle('active', active);
+        x.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
       renderTab();
     });
     btns.push(b);
@@ -859,12 +901,20 @@ function buildBeat08Lift(ctx: InstrumentContext): HTMLElement {
       el('strong', { className: 'orbital-step-title' }, ms.label),
       el('p', { className: 'orbital-step-copy' }, ms.detail),
     );
-    stepBtns.forEach((b, i) => b.classList.toggle('active', i === activeStep));
+    stepBtns.forEach((b, i) => {
+      const active = i === activeStep;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
   };
 
   const tabs = el('div', { className: 'pill-tabs' });
   artemis.milestones.forEach((ms, i) => {
-    const b = el('button', { type: 'button', className: `pill-tab${i === activeStep ? ' active' : ''}` }, ms.label) as HTMLButtonElement;
+    const b = el('button', {
+      type: 'button',
+      className: `pill-tab${i === activeStep ? ' active' : ''}`,
+      'aria-pressed': i === activeStep ? 'true' : 'false',
+    }, ms.label) as HTMLButtonElement;
     b.addEventListener('click', () => {
       activeStep = i;
       slider.value = String(Math.round(ms.t * 100));
@@ -1045,6 +1095,10 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
     chronicleScroller = scroller;
 
     const fillTimeline = (events: CountryTopEvent[]) => {
+      const activeEl = document.activeElement instanceof HTMLElement && timeline.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+      const focusedStoryId = activeEl?.dataset.storyId ?? null;
       const ordered = [...events].sort((a, b) => a.date.localeCompare(b.date));
       const isFullYear = ordered.length > CHRONICLE_MONTH_HEADERS_FROM;
       clearNode(timeline);
@@ -1054,6 +1108,7 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
       const perMonth = new Map<number, number>();
       for (const ev of ordered) perMonth.set(ev.month, (perMonth.get(ev.month) ?? 0) + 1);
 
+      let restoreFocusBtn: HTMLElement | null = null;
       for (const ev of ordered) {
         if (!storyMonths.has(ev.month) && isFullYear) {
           const n = perMonth.get(ev.month) ?? 0;
@@ -1063,6 +1118,7 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
           ));
         }
         const row = buildChronicleRow(ev);
+        if (focusedStoryId && ev.id === focusedStoryId) restoreFocusBtn = row;
         const li = el('li', { className: 'chronicle-li' }, row);
         if (!storyMonths.has(ev.month)) {
           monthAnchors.set(ev.month, isFullYear ? (timeline.lastElementChild as HTMLElement) : li);
@@ -1084,6 +1140,7 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
         : 'Tap a moment to highlight its month in coverage';
       syncWaveStories();
       applyMonthHighlight(lockedMonth);
+      restoreFocusBtn?.focus();
     };
 
     const buildChronicleRow = (ev: CountryTopEvent): HTMLElement => {
@@ -1091,6 +1148,7 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
       const itemBtn = el('button', {
         type: 'button',
         className: `chronicle-item${isDefining ? ' is-defining' : ''}`,
+        'data-story-id': ev.id,
         'data-story-month': String(ev.month),
       },
         el('span', { className: 'chronicle-node', 'aria-hidden': 'true' }),

@@ -2876,6 +2876,40 @@ function drawArtemisPoster(
   });
 }
 
+/** Draws month tick labels aligned to the exact first plotted sample of each month (never evenly spaced 0..11). */
+function drawAlignedMonthAxis(
+  ctx: CanvasRenderingContext2D,
+  dates: readonly string[],
+  plotX: number,
+  plotW: number,
+  y: number,
+  isStory: boolean,
+): void {
+  const denom = Math.max(dates.length - 1, 1);
+  ctx.save();
+  ctx.fillStyle = '#73857e';
+  ctx.font = `500 ${isStory ? 12.5 : 9}px ${FONT_MONO}`;
+  let lastRight = -Infinity;
+  const minGap = isStory ? 14 : 10;
+  for (let m = 1; m <= 12; m++) {
+    if (!isStory && m % 2 === 0 && m !== 12) continue;
+    const prefix = `-${String(m).padStart(2, '0')}-`;
+    const idx = dates.findIndex((d) => d.includes(prefix));
+    if (idx < 0) continue;
+    const label = (MONTHS_SHORT[m - 1] ?? '').toUpperCase();
+    const lw = ctx.measureText(label).width;
+    const rawX = plotX + (idx / denom) * plotW;
+    const align: CanvasTextAlign = idx === 0 ? 'left' : rawX + lw / 2 > plotX + plotW ? 'right' : 'center';
+    const x = align === 'right' ? Math.min(rawX, plotX + plotW) : rawX;
+    const leftEdge = align === 'left' ? x : align === 'right' ? x - lw : x - lw / 2;
+    if (leftEdge < lastRight + minGap) continue;
+    ctx.textAlign = align;
+    ctx.fillText(label, x, y);
+    lastRight = leftEdge + lw;
+  }
+  ctx.restore();
+}
+
 /** Beat 01 Poster: 2026 In One Pulse (365-day headline curve + top topics breakdown). */
 function drawPulsePoster(
   ctx: CanvasRenderingContext2D,
@@ -3007,15 +3041,7 @@ function drawPulsePoster(
       ctx.fill();
     }
 
-    ctx.fillStyle = '#73857e';
-    ctx.font = `500 ${isStory ? 12.5 : 9}px ${FONT_MONO}`;
-    MONTHS_SHORT.forEach((m, idx) => {
-      if (!isStory && idx % 2 === 1 && idx !== 11) return;
-      const mx = ix + (idx / 11) * iw;
-      ctx.textAlign = idx === 0 ? 'left' : idx === 11 ? 'right' : 'center';
-      ctx.fillText(m.toUpperCase(), mx, plotBot + (isStory ? 24 : 16));
-    });
-    ctx.textAlign = 'left';
+    drawAlignedMonthAxis(ctx, daily.map((d) => d[0]), ix, iw, plotBot + (isStory ? 24 : 16), isStory);
   };
 
   // Helper: Top 6 verified topics panel
@@ -3242,16 +3268,8 @@ function drawHormuzPoster(
     });
   }
 
-  // Month ticks along bottom
-  ctx.fillStyle = '#73857e';
-  ctx.font = `500 ${isStory ? 12.5 : 9}px ${FONT_MONO}`;
-  MONTHS_SHORT.forEach((m, idx) => {
-    if (!isStory && idx % 2 === 1 && idx !== 11) return;
-    const mx = plotX + (idx / 11) * plotW;
-    ctx.textAlign = idx === 0 ? 'left' : idx === 11 ? 'right' : 'center';
-    ctx.fillText(m.toUpperCase(), mx, plotBot + (isStory ? 26 : 18));
-  });
-  ctx.textAlign = 'left';
+  // Month ticks aligned to plotted dates
+  drawAlignedMonthAxis(ctx, rows.map((r) => r[0]), plotX, plotW, plotBot + (isStory ? 26 : 18), isStory);
 
   // Bottom 3 chokepoint KPIs (including Suez caveat!)
   const suezRise = Math.round(((rs.suezNovMean - rs.suezJanMean) / Math.max(rs.suezJanMean, 1)) * 100);
@@ -3838,15 +3856,7 @@ function drawMarketsPoster(
       ctx.textAlign = 'left';
     }
 
-    ctx.fillStyle = '#73857e';
-    ctx.font = `500 ${isStory ? 12.5 : 9}px ${FONT_MONO}`;
-    MONTHS_SHORT.forEach((m, idx) => {
-      if (!isStory && idx % 2 === 1 && idx !== 11) return;
-      const mx = ix + (idx / 11) * iw;
-      ctx.textAlign = idx === 0 ? 'left' : idx === 11 ? 'right' : 'center';
-      ctx.fillText(m.toUpperCase(), mx, plotBot + (isStory ? 24 : 16));
-    });
-    ctx.textAlign = 'left';
+    drawAlignedMonthAxis(ctx, daily.map((d) => d[0]), ix, iw, plotBot + (isStory ? 24 : 16), isStory);
   };
 
   const drawInfraPanel = (px: number, py: number, pw: number, ph: number): void => {

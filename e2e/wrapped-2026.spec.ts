@@ -123,8 +123,9 @@ for (const vp of VIEWPORTS) {
     const chronicle = page.getByTestId('country-chronicle');
     await expect(chronicle.locator('.chronicle-item')).toHaveCount(8);
     await expect(chronicle.locator('.chronicle-count')).toHaveText('8 VERIFIED EVENTS');
-    // Clicking a chronicle story highlights its month in the coverage waveform.
+    // Clicking a chronicle story pins its month in the coverage waveform even after the pointer leaves.
     await chronicle.locator('.chronicle-item').first().click();
+    await page.mouse.move(10, 10);
     await expect(page.getByTestId('country-attention-wave').locator('.att-col.linked')).toHaveCount(1);
     if (vp.width >= 900) {
       const chronicleTop = await chronicle.evaluate((el) => el.getBoundingClientRect().top);

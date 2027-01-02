@@ -581,7 +581,7 @@ async function boot(): Promise<void> {
   // Checking one named box was not enough. On the country page that box does not scroll and the
   // one around it does, so every upward wheel dropped back a card.
   const isInsideScrollingBox = (target: EventTarget | null): boolean => {
-    for (let node = target instanceof HTMLElement ? target : null; node && node !== shell; node = node.parentElement) {
+    for (let node = target instanceof Element ? target : null; node && node !== shell; node = node.parentElement) {
       if (node.scrollHeight <= node.clientHeight + 2) continue;
       const overflowY = getComputedStyle(node).overflowY;
       if (overflowY === 'auto' || overflowY === 'scroll') return true;
