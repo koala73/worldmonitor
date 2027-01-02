@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { changedFiles, installFreeManifestScripts, listInventory, nearestWithinBudget, packageJsonInstallFreeScripts, parseCli, relatedTestHops, selectRelatedTests, testDataPatterns } from '../scripts/select-related-tests.mjs';
+import { changedFiles, installFreeManifestScripts, listInventory, main as runSelectMain, nearestWithinBudget, packageJsonInstallFreeScripts, parseCli, relatedTestHops, selectRelatedTests, testDataPatterns } from '../scripts/select-related-tests.mjs';
 
 const dirs = [];
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
@@ -360,6 +360,34 @@ describe('nearest tests first', () => {
   it('stops at the first distance that does not fit instead of skipping over it', () => {
     const far = new Map([['a', 1], ['b', 3], ['c', 4]]);
     assert.deepEqual(nearestWithinBudget(far, { a: 1, b: 100, c: 1 }, 50), ['a']);
+  });
+
+  it('warns on stderr when unreadable tsconfig aliases defer tests to CI, and stays quiet with --all', () => {
+    const repo = fixture({
+      ...FILES,
+      'tsconfig.json': '{ "extends": "./tsconfig.base.json" }\n',
+      'scripts/shared/data-test-durations.json': JSON.stringify({ 'tests/unrelated.test.mjs': 5000 }),
+    });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd: repo, env, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    git('branch', 'base');
+    writeFileSync(join(repo, 'src/feature.ts'), 'export const feature = 2;\n');
+
+    const warnings = [];
+    const lines = [];
+    assert.equal(runSelectMain(['--list', '--base', 'base'], { root: repo, budgetMs: 1, log: (s) => lines.push(s), warn: (s) => warnings.push(s) }), 0);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /tsconfig\.json path aliases/);
+    assert.deepEqual(lines.join('\n').split('\n'), ['tests/static.test.mjs', 'tests/via-helper.test.mjs']);
+
+    const allWarnings = [];
+    const allLines = [];
+    assert.equal(runSelectMain(['--list', '--all', '--base', 'base'], { root: repo, budgetMs: 1, log: (s) => allLines.push(s), warn: (s) => allWarnings.push(s) }), 0);
+    assert.deepEqual(allWarnings, []);
+    assert.equal(allLines.join('\n').split('\n').length, listInventory(repo).length);
   });
 });
 

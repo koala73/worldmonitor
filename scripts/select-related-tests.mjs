@@ -61,8 +61,8 @@ export function listInventory(root = ROOT) {
 // tsconfig.json `paths` with a trailing `/*`, as tsx applies them: `@/*` -> `./src/*`.
 // Returns null when the aliases cannot be known for certain: a config that does
 // not parse once whole-line comments are dropped, or one that `extends` another
-// file (which may hold the paths). The caller then selects every test, because
-// a missed alias would silently skip tests rather than run extra ones.
+// file (which may hold the paths). Unreached tests then land at Infinity so `--all`
+// runs every test and default runs leave them to CI with a warning on stderr.
 export function readPathAliases(root = ROOT) {
   let text;
   try {
@@ -168,7 +168,7 @@ export function selectRelatedTests(options) {
 // Maps each selected test to its distance from the change: 0 for a changed
 // test, 1 for a test that names a changed path, else the shortest import path.
 // A change that can affect every test leaves the ones it does not reach at Infinity.
-export function relatedTestHops({ root = ROOT, changed, inventory, manifestScripts = null, readSource = (file) => readFileSync(join(root, file), 'utf8') }) {
+export function relatedTestHops({ root = ROOT, changed, inventory, manifestScripts = null, aliases = readPathAliases(root), readSource = (file) => readFileSync(join(root, file), 'utf8') }) {
   const selectsAll = (file) => SELECT_ALL.test(file) && !(Array.isArray(manifestScripts) && file === 'package.json');
   const changedSet = new Set(changed);
   const needles = new Set(changed.includes('package.json') ? manifestScripts ?? [] : []);
@@ -178,7 +178,6 @@ export function relatedTestHops({ root = ROOT, changed, inventory, manifestScrip
     needles.add(stem);
     if (basename(stem).length >= MIN_BASENAME) needles.add(basename(stem));
   }
-  const aliases = readPathAliases(root);
   const reachesAll = aliases === null || changed.some(selectsAll);
   const read = (file) => {
     try { return readSource(file); } catch { return ''; }
@@ -304,25 +303,29 @@ export function parseCli(args) {
   return { all, base, list, runnerArgs };
 }
 
-function main(args) {
+export function main(args, { root = ROOT, budgetMs = BUDGET_MS, log = console.log, warn = console.error } = {}) {
   const { all, base, list, runnerArgs } = parseCli(args);
-  const changed = changedFiles(ROOT, base);
-  const inventory = listInventory(ROOT);
-  const manifestScripts = changed.includes('package.json') ? packageJsonInstallFreeScripts(ROOT, base) : null;
-  const hops = relatedTestHops({ root: ROOT, changed, inventory, manifestScripts });
-  const durations = JSON.parse(readFileSync(join(ROOT, 'scripts/shared/data-test-durations.json'), 'utf8'));
-  const selected = all ? [...hops.keys()] : nearestWithinBudget(hops, durations);
+  const changed = changedFiles(root, base);
+  const inventory = listInventory(root);
+  const manifestScripts = changed.includes('package.json') ? packageJsonInstallFreeScripts(root, base) : null;
+  const aliases = readPathAliases(root);
+  const hops = relatedTestHops({ root, changed, inventory, manifestScripts, aliases });
+  const durations = all ? null : JSON.parse(readFileSync(join(root, 'scripts/shared/data-test-durations.json'), 'utf8'));
+  const selected = all ? [...hops.keys()] : nearestWithinBudget(hops, durations, budgetMs);
+  if (aliases === null && !all && selected.length < hops.size) {
+    warn('Warning: could not read tsconfig.json path aliases; tests reached only via path aliases are left to CI. Pass --all to run every test.');
+  }
   if (list) {
-    if (selected.length) console.log(selected.join('\n'));
+    if (selected.length) log(selected.join('\n'));
     return 0;
   }
-  console.log(`Related tests: ${selected.length}/${inventory.length} files for ${changed.length} changed path(s) since ${base}`);
-  if (selected.length < hops.size) console.log(`Left to CI: ${hops.size - selected.length} tests further away. Run them with: npm run test:related -- --all`);
+  log(`Related tests: ${selected.length}/${inventory.length} files for ${changed.length} changed path(s) since ${base}`);
+  if (selected.length < hops.size) log(`Left to CI: ${hops.size - selected.length} tests further away. Run them with: npm run test:related -- --all`);
   if (!selected.length) return 0;
   // The preparation `npm run test:data` gets from pretest:data. --list stays read-only.
-  const dates = spawnSync(process.execPath, [join(ROOT, 'scripts/generate-docs-page-dates.mjs')], { cwd: ROOT, stdio: 'inherit' });
+  const dates = spawnSync(process.execPath, [join(root, 'scripts/generate-docs-page-dates.mjs')], { cwd: root, stdio: 'inherit' });
   if (dates.status !== 0) return dates.status ?? 1;
-  const result = spawnSync(process.execPath, [join(ROOT, 'scripts/run-data-tests.mjs'), ...runnerArgs, ...selected], { cwd: ROOT, stdio: 'inherit' });
+  const result = spawnSync(process.execPath, [join(root, 'scripts/run-data-tests.mjs'), ...runnerArgs, ...selected], { cwd: root, stdio: 'inherit' });
   return result.status ?? 1;
 }
 
