@@ -175,6 +175,27 @@ describe('X relay wiring contract', () => {
     assert.equal(entry.status, 'EMPTY');
   });
 
+  it('gives the feed, poll state and status record their own lifetimes in Redis', () => {
+    let sent;
+    const request = { on: () => request, end: (body) => { sent = JSON.parse(body); }, write: (body) => { sent = JSON.parse(body); } };
+    new Function(
+      'UPSTASH_ENABLED', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'UPSTASH_HTTP_MODULE',
+      // functionBody drops the leading "f" and can end in a comment.
+      `f${functionBody('upstashPublishXIfLockOwner')}\nreturn upstashPublishXIfLockOwner;`,
+    )(true, 'https://redis.test', 't', { request: () => request })({
+      lockKey: 'lock', owner: 'me', snapshotKey: 'feed', snapshot: {}, ttlSeconds: 11,
+      pollStateKey: 'state', pollState: {}, pollStateTtlSeconds: 22,
+      metaKey: 'meta', meta: {}, metaTtlSeconds: 33,
+    });
+    const [, script, keyCount, ...rest] = sent;
+    const keys = rest.slice(0, Number(keyCount));
+    const argv = rest.slice(Number(keyCount));
+    const lifetimes = Object.fromEntries(
+      [...script.matchAll(/"set",KEYS\[(\d)\],ARGV\[\d\],"EX",ARGV\[(\d)\]/g)].map(([, k, a]) => [keys[k - 1], argv[a - 1]]),
+    );
+    assert.deepEqual(lifetimes, { feed: '11', state: '22', meta: '33' });
+  });
+
   it('keeps the public xFeed staleness budget at three fixed slots', () => {
     assert.match(health, /xFeed:\s+\{ key: 'seed-meta:intelligence:x-feed:v1', maxStaleMin: 45 \}/);
   });

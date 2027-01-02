@@ -177,6 +177,7 @@ function createXPollCycle(deps = {}) {
       pollStateKey: X_FEED_POLL_STATE_KEY,
       pollState: xNewsAccounts.buildXPollState(state, { expectedAccounts }),
       ttlSeconds: X_FEED_TTL_SECONDS,
+      pollStateTtlSeconds: X_FEED_META_TTL_SECONDS,
       metaKey: X_FEED_META_KEY,
       meta,
       metaTtlSeconds: X_FEED_META_TTL_SECONDS,

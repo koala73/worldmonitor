@@ -200,6 +200,41 @@ describe('fixed X poll slots', () => {
     });
   });
 
+  it('keeps the List mismatch and last success when the relay is down longer than the feed lives', async () => {
+    const HOUR = 60 * 60_000;
+    const redis = new Map();
+    const first = createHarness({
+      redis,
+      publishResult: (args) => {
+        // Redis after a two-hour stop: only entries that live longer survive.
+        if (args.ttlSeconds > 7200) redis.set(CACHE_KEY, args.snapshot);
+        if ((args.pollStateTtlSeconds ?? args.ttlSeconds) > 7200) redis.set(POLL_STATE_KEY, args.pollState);
+        return true;
+      },
+      pollXFeed: async () => pollResult({ listMismatches: 1, lastMembershipCheckAt: NOW }),
+    });
+    await first.cycle.pollOnce({ generation: 1 });
+    assert.equal(redis.has(CACHE_KEY), false);
+    const lastSuccess = first.calls.publish[0].meta.fetchedAt;
+
+    const metaAfterRestart = async (result) => {
+      const restarted = createHarness({
+        redis: new Map(redis),
+        now: () => NOW + 2 * HOUR,
+        pollXFeed: async ({ state }) => pollResult({ listMismatches: state.listMismatches, ...result }),
+      });
+      await restarted.cycle.hydrate();
+      await restarted.cycle.pollOnce({ generation: 1 });
+      return restarted.calls.publish[0].meta;
+    };
+    const inconclusive = await metaAfterRestart({ lastError: 'X List membership check inconclusive' });
+    assert.equal(inconclusive.listMismatches, 1);
+    const stillFailing = await metaAfterRestart({
+      listAccepted: false, cycleComplete: false, providerSuccess: false, errorCode: 'X_CREDITS_EXHAUSTED',
+    });
+    assert.equal(stillFailing.fetchedAt, lastSuccess);
+  });
+
   it('keeps publishing a List mismatch from a relay that stays up', async () => {
     let clock = NOW;
     const received = [];
