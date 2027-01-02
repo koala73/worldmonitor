@@ -358,5 +358,31 @@ describe('keyword classifier: #13305 six-headline regression list', () => {
       const result = classify('Three killed in earthquake in China');
       assert.equal(result.category, 'disaster');
     });
+
+    it(`${name}: adjectival and commemorative anniversary headlines stay retrospective`, () => {
+      for (const title of [
+        'Serbia marks anniversary of NATO airstrikes on civilian targets',
+        'Russian strikes still haunt survivors on invasion anniversary',
+        'Nuclear attacks revisited on war anniversary',
+      ]) {
+        assert.equal(classify(title).level, 'info', title);
+      }
+    });
+
+    it(`${name}: live artillery exchange and reported fire stay live`, () => {
+      assert.equal(classify('Troops exchange artillery fire on invasion anniversary').level, 'critical');
+      assert.equal(classify('Fresh artillery fire reported in Kyiv on invasion anniversary').level, 'critical');
+    });
+
+    it(`${name}: labor travel disruption and hyphenated cyber attacks keep their category`, () => {
+      assert.equal(classify('Rail strikes in France as passengers face delays').level, 'info');
+      const cyberAttack = classify('China launches cyber-attack on Iran');
+      assert.equal(cyberAttack.category, 'cyber');
+      assert.equal(classify('Ransomware attack shuts down hurricane warning network').category, 'cyber');
+    });
+
+    it(`${name}: a named WHO target stays live on a war anniversary`, () => {
+      assert.equal(classify('Israel attacks WHO headquarters on war anniversary').level, 'high');
+    });
   }
 });

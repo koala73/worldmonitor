@@ -128,10 +128,6 @@ const HIGH_KEYWORDS: KeywordMap = {
   'bombing': 'conflict',
   'bombardment': 'conflict',
   'shelling': 'conflict',
-  'earthquake': 'disaster',
-  'tsunami': 'disaster',
-  'hurricane': 'disaster',
-  'typhoon': 'disaster',
   'casualties': 'conflict',
   'killed in': 'conflict',
   'hostage': 'terrorism',
@@ -143,6 +139,10 @@ const HIGH_KEYWORDS: KeywordMap = {
   'data breach': 'cyber',
   'sanctions': 'economic',
   'embargo': 'economic',
+  'earthquake': 'disaster',
+  'tsunami': 'disaster',
+  'hurricane': 'disaster',
+  'typhoon': 'disaster',
   'strike on': 'conflict',
   'strikes on': 'conflict',
   'attack on': 'conflict',
@@ -329,11 +329,10 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
 // apply to the same clause (or remain outside stripped occupational phrases)
 // and no combat context is present in that clause.
 const AMBIGUOUS_FACILITY_STRIKES_RE = /\b(?:port|dock|rail|railway|hospital|factory|auto)\s+strikes\b/g;
-// Only labor cues carry across a clause boundary ("... as workers demand
-// higher wages"); a travel cue in another clause ("... as passengers flee")
-// describes the military strike's consequence, not a labor dispute.
-const LABOR_STRIKE_CONTEXT_RE =
-  /\b(?:unions?|walkouts?|pickets?|wages?|pay|contracts?|bargaining|labor|labour|syndicates?)\b/;
+// Travel cues in another clause still describe labor disruption ("... as
+// passengers face delays") unless the travelers are fleeing combat
+// ("... as passengers flee").
+const FLEEING_TRAVEL_CUE_RE = /\b(?:flee|flees|fleeing|fled)\b/;
 const LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE =
   /\b(?:unions?|walkouts?|pickets?|wages?|pay|contracts?|bargaining|labor|labour|syndicates?|travel|commuters?|passengers?)\b/;
 const MILITARY_COMBAT_CONTEXT_RE =
@@ -350,12 +349,15 @@ const NON_CONFLICT_HAZARD_STRIKES_RE =
 
 // "artillery fire" is a weapon noun, not a breaking verb; it must not clear
 // the historical-phrase live-event gate ("Ukraine marks anniversary ... with
-// artillery fire").
-const NON_BREAKING_FIRE_NOUN_RE = /\b(?:artillery|mortar|rocket|shell)\s+fire\b/g;
+// artillery fire"). Live reports ("exchange artillery fire", "fresh artillery
+// fire reported") keep their live cue.
+const NON_BREAKING_FIRE_NOUN_RE = /\b(?:artillery|mortar|rocket|shell)\s+fire\b/gi;
+const LIVE_FIRE_CUE_RE =
+  /\b(?:exchange[sd]?|exchanging|came?\s+under|comes?\s+under|reported|reports?|fresh|new|resume[sd]?|renew(?:s|ed)?|intensif(?:y|ies|ied)|continuous|sustained|heavy)\b/i;
 // A cyber attack on Iran is not a kinetic attack on Iran: drop the target
 // before matching the contextual "attack on iran" patterns so "cyber attack"
 // still carries cyber weight.
-const CYBER_ATTACK_ON_IRAN_RE = /\bcyber\s*attack\s+(?:on|against)\s+iran\b/g;
+const CYBER_ATTACK_ON_IRAN_RE = /\bcyber[\s-]*attack\s+(?:on|against)\s+iran\b/g;
 
 /**
  * Lowercased title with metaphorical coups and the non-threat idioms above
@@ -370,7 +372,8 @@ export function withoutNonThreatIdioms(titleLower: string): string {
 
   if (AMBIGUOUS_FACILITY_STRIKES_RE.test(afterIdioms)) {
     AMBIGUOUS_FACILITY_STRIKES_RE.lastIndex = 0;
-    const hasGlobalResidualLaborContext = LABOR_STRIKE_CONTEXT_RE.test(afterIdioms);
+    const hasGlobalResidualLaborContext =
+      !FLEEING_TRAVEL_CUE_RE.test(afterIdioms) && LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE.test(afterIdioms);
     const parts = text.split(STRIKE_CLAUSE_SPLIT_RE);
     for (let i = 0; i < parts.length; i += 2) {
       const rawClause = parts[i] ?? '';
@@ -427,7 +430,9 @@ const keywordRegexCache = new Map<string, RegExp>([
   // A launch needs a military object. Civilian launches alone are not attacks.
   ['iran launches', /\biran launches\s+(?:[\w,-]+\s+){0,5}(?:missiles?|drones?|rockets?|attacks?|strikes?|airstrikes?|offensive|assault|barrage|salvo)\b/],
   // Ignore accident casualties without masking separate attack keywords.
-  ['killed in', /\bkilled in\b(?!\s+(?:(?:a|an|the|fatal|deadly|road|traffic|car|bus|truck|train|plane|helicopter|multi-vehicle)\s+){0,4}(?:crash|accident|collision)\b)/],
+  // Ignore accident casualties and natural-hazard deaths so the hazard
+  // keyword later in the cascade keeps the disaster category.
+  ['killed in', /\bkilled in\b(?!\s+(?:(?:a|an|the|fatal|deadly|road|traffic|car|bus|truck|train|plane|helicopter|multi-vehicle)\s+){0,4}(?:crash|accident|collision)\b)(?!\s+(?:a|an|the|deadly|massive|powerful)\s+(?:earthquake|quake|tsunami|hurricane|typhoon|flood|flooding|wildfire|storm|cyclone)\b)(?!\s+(?:earthquake|quake|tsunami|hurricane|typhoon|flood|flooding|wildfire|storm|cyclone)\b)/],
 ]);
 
 function getKeywordRegex(kw: string): RegExp {
@@ -522,12 +527,16 @@ const LIVE_EVENT_VERB_RE =
 // Kyiv on invasion anniversary", "Russia attacks Kyiv on war anniversary",
 // "Russian airstrike on Kyiv on invasion anniversary").
 const LIVE_ATTACK_TARGET_RE =
-  /\b(?:([A-Z][\w'’-]*)\s+)?(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+(?!(?:on|in|of|remembered|commemorated|that|which|who|whom|whose|killing|wounding|injuring)\b)([a-z])/gi;
+  /\b(?:([A-Z][\w'’-]*)\s+)?(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+(?!(?:on|in|of|remembered|commemorated|that|which|killing|wounding|injuring)\b)([a-z])/gi;
 // A capitalized actor directly before the verb ("Russia strikes power
 // plants...") marks an active attack even when its object is lowercase; a
-// noun compound ("missile strikes Putin ordered") does not.
+// noun compound ("missile strikes Putin ordered") does not. The actor must
+// open the headline or the leading clause ("On anniversary, Russia strikes
+// ...") and must not be an adjective or weapon modifier.
 const NON_ACTOR_BEFORE_ATTACK_RE =
-  /^(?:The|A|An|This|That|These|Those|His|Her|Its|Their|Of|In|On|At|For|With|Amid|After|Before|During|Remembering|Commemorating|Anniversary|Retrospective|Flashback|Throwback|\d+(?:st|nd|rd|th))$/;
+  /^(?:The|A|An|This|That|These|Those|His|Her|Its|Their|Of|In|On|At|For|With|Amid|After|Before|During|Remembering|Commemorating|Anniversary|Retrospective|Flashback|Throwback|Nuclear|Missile|Drone|Artillery|Rocket|Air|Cyber|\d+(?:st|nd|rd|th))$/;
+const ADJECTIVAL_ACTOR_RE = /(?:ian|ean|ese|ish|ic|al|ern)$/;
+const RELATIVE_PRONOUN_RE = /^(?:who|whom|whose)$/i;
 
 function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
   const currentYear = new Date(nowMs).getUTCFullYear();
@@ -567,15 +576,22 @@ export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): 
 
   if (!HISTORICAL_PHRASE_RE.test(title)) return false;
   if (LIVE_RESUMPTION_RE.test(title)) return false;
-  const liveCheckTitle = title
-    .replace(GERUND_NOUN_RE, ' ')
-    .replace(NON_BREAKING_FIRE_NOUN_RE, ' ')
-    .replace(/\b(?:old|past|deep|open|unhealed|war)\s+wounds\b/gi, ' ');
+  let liveCheckTitle = title.replace(GERUND_NOUN_RE, ' ');
+  if (!LIVE_FIRE_CUE_RE.test(title)) {
+    liveCheckTitle = liveCheckTitle.replace(NON_BREAKING_FIRE_NOUN_RE, ' ');
+  }
+  liveCheckTitle = liveCheckTitle.replace(/\b(?:old|past|deep|open|unhealed|war)\s+wounds\b/gi, ' ');
   if (LIVE_EVENT_VERB_RE.test(liveCheckTitle)) return false;
   for (const match of liveCheckTitle.matchAll(LIVE_ATTACK_TARGET_RE)) {
+    const targetWord = liveCheckTitle.slice(match.index + match[0].length - 1).match(/^[\w'’-]*/)?.[0] ?? '';
+    if (targetWord !== targetWord.toUpperCase() && RELATIVE_PRONOUN_RE.test(targetWord)) continue;
     if (/[A-Z]/.test(match[2]!)) return false;
     const actor = match[1];
-    if (actor && /^[A-Z]/.test(actor) && !NON_ACTOR_BEFORE_ATTACK_RE.test(actor)) return false;
+    if (!actor || !/^[A-Z]/.test(actor)) continue;
+    const before = liveCheckTitle.slice(0, match.index).trimEnd();
+    if (before && !before.endsWith(',')) continue;
+    if (NON_ACTOR_BEFORE_ATTACK_RE.test(actor) || ADJECTIVAL_ACTOR_RE.test(actor)) continue;
+    return false;
   }
   return true;
 }
