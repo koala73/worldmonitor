@@ -250,6 +250,14 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     note: 'Conflict-witness aggregator',
   },
   {
+    handle: 'marketfeed',
+    name: 'Market News Feed',
+    tier: 4,
+    type: 'market',
+    risk: 'medium',
+    note: 'Anonymous market-headline aggregator; relays wire, state-media and OSINT claims, so attribute each item to the source it names',
+  },
+  {
     handle: 'war_monitor',
     name: 'monitor',
     tier: 3,

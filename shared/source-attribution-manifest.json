@@ -2181,7 +2181,7 @@
     },
     {
       "host": "arabtimesonline.com",
-      "provider": "arabtimesonline.com",
+      "provider": "Arab Times Kuwait",
       "kind": "feed",
       "observed": true,
       "license": "Publisher terms apply; verify before redistribution.",
@@ -9073,15 +9073,10 @@
       "host": "live-gbnews.simplestreamcdn.com",
       "provider": "live-gbnews.simplestreamcdn.com",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
       "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
-      "status": "excluded",
-      "references": [
-        {
-          "path": "src/config/live-video-sources.ts"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "live-hls-apps-aje-fa.getaj.net",
@@ -9401,15 +9396,10 @@
       "host": "madamasr.com",
       "provider": "Mada Masr",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit Mada Masr and link to the original publisher item.",
-      "status": "reviewed",
-      "references": [
-        {
-          "path": "scripts/shared/news-catalog.json"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "madr.gov.dz",
@@ -17350,6 +17340,20 @@
       ]
     },
     {
+      "host": "www.arabtimesonline.com",
+      "provider": "Arab Times Kuwait",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.arabtimesonline.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.aripaev.ee",
       "provider": "www.aripaev.ee",
       "kind": "feed",
@@ -22160,6 +22164,20 @@
       ]
     },
     {
+      "host": "www.madamasr.com",
+      "provider": "Mada Masr",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Mada Masr and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.malaymail.com",
       "provider": "www.malaymail.com",
       "kind": "feed",
@@ -25011,6 +25029,20 @@
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.timesofisrael.com",
+      "provider": "Times of Israel",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Times of Israel and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
         }
       ]
     },

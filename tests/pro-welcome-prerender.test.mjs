@@ -279,6 +279,7 @@ test('welcome JSON-LD connects the page, website, application, and publisher', {
 
 test('built welcome page ships the real hero in #root before JavaScript', { skip }, () => {
   const { attrs, content: rootContent } = welcomeRoot();
+  assert.match(attrs, /\btranslate="no"/);
   assert.match(attrs, /data-wm-prerendered="welcome"/);
   assert.match(attrs, /data-wm-prerender-lang="en"/);
   assert.doesNotMatch(rootContent, /id="seo-prerender"/);

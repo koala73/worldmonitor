@@ -123,6 +123,7 @@ export class AuthHeaderWidget {
   private renderSignedIn(): void {
     const userBtnEl = document.createElement('div');
     userBtnEl.className = 'auth-clerk-user-button';
+    userBtnEl.setAttribute('translate', 'no');
     this.container.appendChild(userBtnEl);
     const billing = this.onBillingClick;
     const settings = this.onSettingsClick;

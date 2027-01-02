@@ -183,6 +183,9 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     ['Citi Newsroom', 'https://www.citinewsroom.com/sitemap-news.xml'],
     ['Arabian Business', 'https://www.arabianbusiness.com/news-sitemap.xml'],
     ['Kitco News', 'https://www.kitco.com/static-sitemaps/news.xml'],
+    ['Times of Israel', 'https://www.timesofisrael.com/news-sitemap.xml'],
+    ['Saudi Gazette', 'https://saudigazette.com.sa/sitemaps/news_sitemap.xml'],
+    ['Arab Times Kuwait', 'https://www.arabtimesonline.com/sitemaps/newsSitemap.xml'],
   ]);
 
   it('every NEW shared feed name uses consistent routing (grandfathered drift snapshot)', () => {
@@ -291,6 +294,9 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     ['middleeast:Al Arabiya', 'Locale variants intentionally select language-specific Al Arabiya feeds.'],
     ['middleeast:Al Jazeera', 'Locale variants intentionally select language-specific Al Jazeera feeds.'],
     ['middleeast:Haaretz', 'The digest parses Haaretz’s news sitemap. The browser fallback parses RSS and Atom.'],
+    ['middleeast:Times of Israel', 'The digest parses Times of Israel’s news sitemap. The browser fallback parses RSS and Atom.'],
+    ['middleeast:Saudi Gazette', 'The digest parses Saudi Gazette’s news sitemap. The browser fallback parses RSS and Atom.'],
+    ['middleeast:Arab Times Kuwait', 'The digest parses Arab Times Kuwait’s news sitemap. The browser fallback parses RSS and Atom.'],
     ['middleeast:Rudaw', 'The client requests the en edition explicitly; the server relies on the default edition.'],
     ['finance:Reuters Business', 'The server digest adds a one-day Google News window.'],
     ['gov:State Dept', 'The server digest narrows the query and adds a one-day window.'],
