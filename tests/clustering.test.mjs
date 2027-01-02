@@ -221,6 +221,17 @@ describe('_clustering.mjs', () => {
       assert.match(lead.primaryTitle, /deal/i);
     });
 
+    it('matches normalized word starts, including a later match after an embedded one', () => {
+      const now = Date.now();
+      const clusters = [
+        { primaryTitle: 'Iranian officials discuss a deal', sources: ['Reuters'], lastUpdated: now },
+        { primaryTitle: 'An ideal outcome: Iran\t—\n deal agreed', sources: ['AP'], lastUpdated: now },
+        { primaryTitle: 'Iran names ideal venue', sources: ['BBC News'], lastUpdated: now },
+      ];
+      computeEntityCorroboration(clusters, now);
+      assert.deepEqual(clusters.map(c => c.corroborationSourceCount), [2, 2, 0]);
+    });
+
     it('does not entity-corroborate Reuters-only reposts', () => {
       const now = Date.now();
       const clusters = clusterItems([
