@@ -392,44 +392,31 @@ const THREAT_INFINITIVE = new RegExp(String.raw`^to\s+\p{Ll}+((?:\s+${INFINITIVE
 // ("warns 12 Killed in Jeddah Port Attack").
 const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?|sanctions?|blockades?|embargo|ceasefire|truce|collapses?|siege|offensive|coup|crisis|outbreak|shortages?|escalation|closures?|shutdown|flood(?:s|ing)?|storms?|quake|earthquake|eruption|cyclone|hurricane|typhoon|famine|drought|tariffs?|wildfires?|blaze|standoff|volcano|landslides?|tsunami|heatwave|epidemic|pandemic|virus|protests?|unrest|riots?|violence|fighting|clashes|dispute|outage|blackout|spill|leak|cyberattack|hack)\b/i;
 
+const MULTI_EVENT_ANCHOR_SEPARATOR = new RegExp(
+  `(${CLAUSE_SEPARATOR.source}|${CONJUNCTION_SEPARATOR.source}|\\s+and\\s+|,\\s+|\\s+(?:\\||[\\u2013\\u2014])\\s+)`,
+  'i',
+);
+
 function isMultiEventAnchorTitle(title) {
   if (compoundClauses(title).length >= 2) return true;
   const text = cleanTitle(title).replace(TRAILING_PUBLISHER_SUFFIX, '').trim();
   if (!text) return false;
-  // Also catch shorter semicolon roundups and comma-joined two-event headlines
-  // so folding a compound headline into an earlier roundup never grants a
+  // Conservatively reject any anchor whose title splits across `;`, `,`,
+  // `as`/`while`, `and`, `|`, or `–`/`—` into two or more event-bearing
+  // segments, so folding a later compound headline into it never grants a
   // receipt for a clause the new headline did not report.
-  if (CLAUSE_SEPARATOR.test(text)) {
-    const semiParts = text.split(CLAUSE_SEPARATOR).map(s => s.trim()).filter(Boolean);
-    const eventParts = semiParts.filter((p, i) => CLAUSE_EVENT_WORD.test(i === 0 ? p.replace(RUBRIC_PREFIX, '') : p));
-    if (eventParts.length >= 2) return true;
-  }
-  if (CONJUNCTION_SEPARATOR.test(text)) {
-    const conjParts = text.split(CONJUNCTION_SEPARATOR).map(s => s.trim()).filter(Boolean);
-    if (conjParts.length >= 2) {
-      const eventParts = conjParts.filter((p, i) => {
-        const core = i === 0 ? p.replace(RUBRIC_PREFIX, '') : p;
-        return !(i > 0 && CONJUNCTION_NON_EVENT_RIGHT.test(core)) && CLAUSE_EVENT_WORD.test(core);
-      });
-      if (eventParts.length >= 2) return true;
-    }
-  }
-  if (/\s+and\s+/i.test(text)) {
-    const andParts = text.split(/\s+and\s+/i).map(s => s.trim()).filter(Boolean);
-    if (andParts.length >= 2) {
-      const eventParts = andParts.filter((p, i) => CLAUSE_EVENT_WORD.test(i === 0 ? p.replace(RUBRIC_PREFIX, '') : p));
-      if (eventParts.length >= 2) return true;
-    }
-  }
-  const commaParts = text.split(/,\s+/);
-  if (commaParts.length >= 2) {
-    let eventClauses = 0;
-    for (let i = 0; i < commaParts.length; i++) {
-      const core = i === 0 ? commaParts[i].replace(RUBRIC_PREFIX, '') : commaParts[i];
-      if (clauseWordCount(commaParts[i], { isFirst: i === 0 }) >= MIN_COMPOUND_CLAUSE_WORDS && CLAUSE_EVENT_WORD.test(core)) {
-        eventClauses += 1;
-        if (eventClauses >= 2) return true;
-      }
+  const tokens = text.split(MULTI_EVENT_ANCHOR_SEPARATOR);
+  if (tokens.length < 3) return false;
+  let eventParts = 0;
+  for (let i = 0; i < tokens.length; i += 2) {
+    const part = tokens[i].trim();
+    if (!part) continue;
+    const sep = i > 0 ? tokens[i - 1] : '';
+    const core = i === 0 ? part.replace(RUBRIC_PREFIX, '') : part;
+    if (CONJUNCTION_SEPARATOR.test(sep) && CONJUNCTION_NON_EVENT_RIGHT.test(core)) continue;
+    if (CLAUSE_EVENT_WORD.test(core)) {
+      eventParts += 1;
+      if (eventParts >= 2) return true;
     }
   }
   return false;

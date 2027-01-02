@@ -2401,6 +2401,8 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     for (const MULTI_AB of [
       'Riyadh hit as US jet down',
       'Houthi drone strikes Riyadh airport and US fighter jet crashes near Iran',
+      'Houthis strike Riyadh, US jet down',
+      'Riyadh struck | US jet crashes',
     ]) {
       const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
       try {
