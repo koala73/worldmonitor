@@ -404,6 +404,16 @@ function isMultiEventAnchorTitle(title) {
     const eventParts = semiParts.filter((p, i) => CLAUSE_EVENT_WORD.test(i === 0 ? p.replace(RUBRIC_PREFIX, '') : p));
     if (eventParts.length >= 2) return true;
   }
+  if (CONJUNCTION_SEPARATOR.test(text)) {
+    const conjParts = text.split(CONJUNCTION_SEPARATOR).map(s => s.trim()).filter(Boolean);
+    if (conjParts.length >= 2) {
+      const eventParts = conjParts.filter((p, i) => {
+        const core = i === 0 ? p.replace(RUBRIC_PREFIX, '') : p;
+        return !(i > 0 && CONJUNCTION_NON_EVENT_RIGHT.test(core)) && CLAUSE_EVENT_WORD.test(core);
+      });
+      if (eventParts.length >= 2) return true;
+    }
+  }
   const commaParts = text.split(/,\s+/);
   if (commaParts.length >= 2) {
     let eventClauses = 0;
