@@ -418,6 +418,14 @@ const FULL_DATE_RE =
   /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+((?:19|20)\d{2})\b/i;
 const ISO_DATE_RE = /\b((?:19|20)\d{2})-\d{1,2}-\d{1,2}\b/;
 
+// Present-tense / active-participle breaking verbs only (mirrors
+// shared/non-event-alert.js LIVE_EVENT_CONTEXT_RE, omitting nouns like "coup"
+// or "attacks" that appear in pure retrospectives such as "Remembering 9/11
+// attacks"). Past-tense verbs ("Remembering the victims killed in the 2005
+// London bombings") describe the historical event itself and stay suppressed.
+const LIVE_EVENT_VERB_RE =
+  /\b(?:kills?|killing|wounds?|wounding|injures?|injuring|fires?|firing|launch(?:es|ing)?|hits?|hitting|seizes?|seizing|closes?|closing|shells?|shelling|bombards?|bombarding|pounds?|pounding|destroys?|destroying|storms?|storming|invades?|invading)\b/i;
+
 function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
   const currentYear = new Date(nowMs).getUTCFullYear();
   return year < currentYear - 1;
@@ -428,12 +436,21 @@ function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
  * Used by keyword classification to downgrade CRITICAL/HIGH matches in
  * backward-looking headlines, and by `enrichWithAiCache` / incident
  * classification as a defense-in-depth guard.
+ *
+ * Explicit editorial-slot prefixes ("Science history:", "Flashback:", "On this
+ * day in 1986") always suppress. Contextual historical words ("anniversary",
+ * "5 years after", past full dates) yield to present-tense breaking verbs so
+ * live attacks wrapped in anniversary framing ("Russian missile strike kills
+ * 20 in Kyiv on war anniversary") are never hidden from digests or timelines.
  */
 export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): boolean {
   if (HISTORICAL_ANCHORED_PREFIX_RE.test(title)) return true;
   if (HISTORICAL_BRAND_PREFIX_RE.test(title)) return true;
   if (HISTORICAL_PREFIX_WITH_YEAR_RE.test(title)) return true;
   if (THIS_DAY_IN_HISTORY_RE.test(title)) return true;
+
+  if (LIVE_EVENT_VERB_RE.test(title)) return false;
+
   if (HISTORICAL_PHRASE_RE.test(title)) return true;
 
   const fullDateMatch = title.match(FULL_DATE_RE);

@@ -411,6 +411,29 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       assert.equal(r.level, 'critical');
       assert.equal(r.source, 'keyword');
     });
+
+    it('current attack on war anniversary stays high/critical (contextual historical word yields to live verb)', () => {
+      const kyiv = classifyByKeyword('Russian missile strike kills 20 in Kyiv on war anniversary');
+      assert.equal(kyiv.level, 'high');
+      assert.equal(kyiv.category, 'conflict');
+      assert.equal(kyiv.source, 'keyword');
+
+      const iran = classifyByKeyword('Iran launches missiles at regional base on war anniversary');
+      assert.equal(iran.level, 'critical');
+      assert.equal(iran.source, 'keyword');
+    });
+
+    it('explicit retrospective prefix still suppresses even with present-tense verbs', () => {
+      const r = classifyByKeyword('Flashback: Missile strike kills commander in 1991');
+      assert.equal(r.level, 'info');
+      assert.equal(r.source, 'keyword-historical-downgrade');
+    });
+
+    it('past-tense retrospective ("Remembering victims killed...") stays suppressed', () => {
+      const r = classifyByKeyword('Remembering the victims killed in the 2005 London bombings');
+      assert.equal(r.level, 'info');
+      assert.equal(r.source, 'keyword-historical-downgrade');
+    });
   });
 
   describe('LOW/MEDIUM keyword with historical marker → unchanged (not downgraded)', () => {
