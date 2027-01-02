@@ -1037,15 +1037,21 @@ export class SearchManager implements AppModule {
     this.syncPanelSearchIndex(sourceOptions);
     this.ctx.searchModal.registerSource('country', this.buildCountrySearchItems(), sourceOptions);
 
-    const newsItems = this.ctx.allNews.slice(0, 500).map(n => {
+    // Newest first before the cut: allNews is in panel order, so cutting that
+    // dropped whole panels, however new their items were.
+    const newest = this.ctx.allNews
+      .map(n => ({ n, pubMs: effectivePubDateMs(n) }))
+      .sort((a, b) => b.pubMs - a.pubMs)
+      .slice(0, 500);
+    const newsItems = newest.map(({ n, pubMs }) => {
       const sourceLabel = itemAttribution(n).publisher;
-      const pubMs = effectivePubDateMs(n);
       const age = pubMs > 0 ? formatTime(new Date(pubMs)) : '';
       return {
         id: n.link,
         title: withoutOwnSourceSuffix(n.title, n.publisher?.trim() || n.source),
         subtitle: age ? `${sourceLabel} · ${age}` : sourceLabel,
         matchSubtitle: sourceLabel,
+        publishedAt: pubMs,
         data: n,
       };
     });

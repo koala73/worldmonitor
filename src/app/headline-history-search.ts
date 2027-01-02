@@ -212,16 +212,40 @@ export class HeadlineHistorySearch {
       if (!this.deps.isOpenable(headline.link)) continue;
       const title = withoutOwnSourceSuffix(decodeHtmlEntities(headline.title), headline.source);
       const titleKey = headlineTitleKey(title);
-      // One row per title: where the loaded item is listed too it wins,
-      // because selecting it scrolls to the story in its panel.
-      if (!titleKey || seen.has(titleKey) || this.deps.isLoadedMatch(titleKey, query, headline.link)) continue;
+      if (!titleKey || seen.has(titleKey)) continue;
       seen.add(titleKey);
+      // One row per title: where the loaded item is listed too it wins,
+      // because selecting it scrolls to the story in its panel. The server row
+      // then only adds the outlets it stands for.
+      const joinOnly = this.deps.isLoadedMatch(titleKey, query, headline.link);
       const age = headline.publishedAt > 0 ? this.deps.formatAge(new Date(headline.publishedAt)) : '';
       const data: HeadlineHistoryResultData = {
         link: headline.link,
         source: headline.source,
         publishedAt: headline.publishedAt,
       };
+      const otherHeadlines = headline.otherHeadlines?.map((outlet) => {
+        const outletTitle = withoutOwnSourceSuffix(decodeHtmlEntities(outlet.title), outlet.source);
+        const outletTitleKey = headlineTitleKey(outletTitle);
+        const outletAge = outlet.publishedAt > 0 ? this.deps.formatAge(new Date(outlet.publishedAt)) : '';
+        const canStandAlone = Boolean(outletTitleKey)
+          && this.deps.isOpenable(outlet.link)
+          && !this.deps.isLoadedMatch(outletTitleKey, query, outlet.link);
+        return {
+          title: outletTitle,
+          source: outlet.source,
+          publishedAt: outlet.publishedAt,
+          link: outlet.link,
+          ...(canStandAlone ? {
+            subtitle: outletAge ? `${outlet.source} · ${outletAge}` : outlet.source,
+            data: {
+              link: outlet.link,
+              source: outlet.source,
+              publishedAt: outlet.publishedAt,
+            } satisfies HeadlineHistoryResultData,
+          } : {}),
+        };
+      });
       items.push({
         id: headline.link,
         title,
@@ -231,12 +255,16 @@ export class HeadlineHistorySearch {
         // when its text contains the typed query. Carrying the query here
         // keeps every server match listed for exactly the query it answered.
         searchText: query,
+        publishedAt: headline.publishedAt,
+        otherSources: headline.otherSources,
+        otherHeadlines,
+        joinOnly,
         data,
       });
     }
     if (items.length === 0 && !this.published) return;
     this.published = items.length > 0;
-    const listedLinks = items.map((item) => item.id).join('\n');
+    const listedLinks = items.map((item) => `${item.joinOnly ? '+' : ''}${item.id}`).join('\n');
     const changed = listedLinks !== this.listedLinks;
     this.listedLinks = listedLinks;
     this.deps.publish(items, refresh === 'if-changed' ? changed : refresh);

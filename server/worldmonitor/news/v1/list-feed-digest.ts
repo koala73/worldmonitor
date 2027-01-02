@@ -157,9 +157,10 @@ import {
   DIGEST_ACCUMULATOR_TTL,
 } from '../../../_shared/cache-keys';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
-import { MAX_SOURCE_CHARS, writeHeadlineHistory } from './_headline-history';
+import { MAX_SOURCE_CHARS, UNSERVED_MAX_AGE_MS, writeHeadlineHistory, writeUnservedHeadlines, type ServedHeadline } from './_headline-history';
 import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
 import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
+import { headlineTitleKey } from '../../../../src/shared/headline-title-key';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
 // #6428: entity corroboration must count publishers, not feed labels.
 import {
@@ -232,6 +233,9 @@ const COUNTRY_ITEMS_PER_FEED = 100;
 // for the alert pool (#11492), decoupling breaking-wire alert ingestion from
 // the dashboard's ITEMS_PER_FEED=5 UI cap while bounding per-feed cache size.
 const ALERT_OVERFLOW_MAX_PER_FEED = 50;
+// Bounds per-feed searchOverflowItems so one busy feed cannot bloat rss:feed:v11
+// past encodeFeedEntry's 128 KiB limit across all 62 warmed full:* builds.
+const SEARCH_OVERFLOW_MAX_PER_FEED = ALERT_OVERFLOW_MAX_PER_FEED;
 const MAX_ITEMS_PER_CATEGORY = 20;
 function capCategory(items: ParsedItem[]): ParsedItem[] {
   return items.slice(0, MAX_ITEMS_PER_CATEGORY);
@@ -1297,6 +1301,9 @@ export interface ParseResult {
   // Fresh (<= ALERT_POOL_WINDOW_MS) beyond-cap English entries retained for
   // the alert pool (#11492) without adding extra Redis reads on digest builds.
   alertOverflowItems?: AlertOverflowItem[];
+  // The other beyond-cap entries as fresh as those, in any language: no use to
+  // the alert pool, but Cmd+K searches them (#13290).
+  searchOverflowItems?: AlertOverflowItem[];
   parsedTotal: number;     // titled blocks attempted within the dashboard cap
   droppedUndated: number;  // dashboard entries with empty/unparseable/future dates
   droppedFeedCap?: number; // #4920: items beyond ITEMS_PER_FEED, previously uncounted
@@ -1961,6 +1968,7 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   const items: ParsedItem[] = [];
   const countryItems: NonNullable<ParseResult['countryItems']> = [];
   const alertOverflowItems: AlertOverflowItem[] = [];
+  const searchOverflowItems: AlertOverflowItem[] = [];
   const retainCountryItems = variant === 'full';
   let parsedTotal = 0;
   let droppedUndated = 0;
@@ -2004,10 +2012,9 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // dropped with no counter anywhere — fully invisible.
   const droppedFeedCap = Math.max(0, matches.length - ITEMS_PER_FEED);
 
-  const parseLimit = retainCountryItems || retainAlertOverflow ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
   // One log line per feed for gated pool links: a deep pool can drop dozens.
   const poolLinkDrops = new Map<string, number>();
-  for (const [index, block] of matches.slice(0, parseLimit).entries()) {
+  for (const [index, block] of matches.slice(0, COUNTRY_ITEMS_PER_FEED).entries()) {
     const blockLower = asciiLower(block);
     const forDigest = index < ITEMS_PER_FEED;
 
@@ -2061,14 +2068,13 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
     // identity bound.
     const originPublisher = originPublisherTrusted ? extractedOriginPublisher : '';
     if (!forDigest) {
-      const wantAlertOverflow = retainAlertOverflow
-        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED
-        && publishedAt >= alertWindowCutoff;
-      if (!retainCountryItems && !wantAlertOverflow) {
+      const fresh = publishedAt >= alertWindowCutoff;
+      const wantAlertOverflow = fresh && retainAlertOverflow
+        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED;
+      if (!retainCountryItems && !fresh) {
         // Matches are sorted newest-first, so once a non-channel-dated feed
-        // ages past ALERT_POOL_WINDOW_MS (or fills its overflow cap) nothing
-        // later in the feed can qualify.
-        if (!feed.channelDated || alertOverflowItems.length >= ALERT_OVERFLOW_MAX_PER_FEED) break;
+        // ages past ALERT_POOL_WINDOW_MS nothing later in it can qualify.
+        if (!feed.channelDated) break;
         continue;
       }
 
@@ -2096,6 +2102,17 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
             originPublisher, originPublisherTrusted,
           });
         }
+        const overflowItem: AlertOverflowItem = {
+          source: feed.name,
+          title,
+          link,
+          linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
+          publishedAt,
+          originPublisher,
+          originPublisherTrusted,
+          lang: feed.lang ?? 'en',
+        };
+        let forAlerts = false;
         if (wantAlertOverflow) {
           const itemCredSource = resolveCredibilitySourceName({
             source: feed.name,
@@ -2104,26 +2121,16 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
           });
           if (declaredSourceTier(itemCredSource) !== 4) {
             const description = extractDescription(block, isAtom, title, blockLower);
-            if (
-              !classifyOpinion({ title, link, description, publishedAt })
+            forAlerts = !classifyOpinion({ title, link, description, publishedAt })
               && !classifyFeelGood({ title, link, description })
               && !classifyEphemeralLiveCoverage({ title, link, description })
-              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name)
-            ) {
-              alertOverflowItems.push({
-                source: feed.name,
-                title,
-                link,
-                linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
-                publishedAt,
-                originPublisher,
-                originPublisherTrusted,
-                lang: feed.lang ?? 'en',
-              });
-            }
+              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name);
           }
         }
-        continue;
+        if (forAlerts) alertOverflowItems.push(overflowItem);
+        else if (fresh && link && searchOverflowItems.length < SEARCH_OVERFLOW_MAX_PER_FEED) {
+          searchOverflowItems.push(overflowItem);
+        }
       }
       continue;
     }
@@ -2211,12 +2218,13 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // Keep dashboard health counters even when its dated items are empty.
   // Later country entries can survive an untitled first-five window; retain
   // them while preserving the digest's empty-result counters and short TTL.
-  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0) return null;
+  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0 && searchOverflowItems.length === 0) return null;
   return {
     items, parsedTotal, droppedUndated,
     ...(parsedTotal > 0 ? { droppedFeedCap } : {}),
     ...(retainCountryItems ? { countryItems } : {}),
     ...(alertOverflowItems.length > 0 ? { alertOverflowItems } : {}),
+    ...(searchOverflowItems.length > 0 ? { searchOverflowItems } : {}),
   };
 }
 
@@ -4108,16 +4116,14 @@ function expectedPublisherHostsForItem(
 // server-owned registry, never from upstream item metadata. Build once so
 // each story lookup stays independent of the number of configured feeds.
 const registeredFeedHostsBySource = new Map<string, Set<string>>();
-for (const categories of Object.values(VARIANT_FEEDS)) {
-  for (const feeds of Object.values(categories)) {
-    for (const feed of feeds) {
-      const host = feedPublisherHost(feed.url);
-      if (!host) continue;
-      const hosts = registeredFeedHostsBySource.get(feed.name) ?? new Set<string>();
-      hosts.add(host);
-      for (const linkHost of feed.linkHosts ?? []) hosts.add(linkHost);
-      registeredFeedHostsBySource.set(feed.name, hosts);
-    }
+for (const feeds of [...Object.values(VARIANT_FEEDS).flatMap((categories) => Object.values(categories)), INTEL_SOURCES]) {
+  for (const feed of feeds) {
+    const host = feedPublisherHost(feed.url);
+    if (!host) continue;
+    const hosts = registeredFeedHostsBySource.get(feed.name) ?? new Set<string>();
+    hosts.add(host);
+    for (const linkHost of feed.linkHosts ?? []) hosts.add(linkHost);
+    registeredFeedHostsBySource.set(feed.name, hosts);
   }
 }
 
@@ -4307,6 +4313,81 @@ function storyCorroborationByHash(
   return byHash;
 }
 
+/** One item as the headline history stores it. */
+function historyHeadline(item: AlertOverflowItem): ServedHeadline {
+  const { publisherName } = resolveItemOrigin(item);
+  return {
+    title: item.title,
+    // The outlet a reader sees. The feed name stands in when no trusted publisher is
+    // known, or its name is longer than history stores, which would drop the headline.
+    source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
+    link: publisherGatedLink(item),
+    publishedAt: item.publishedAt,
+  };
+}
+
+/** Project unserved candidates into slim rows before handing off to waitUntil so full ParsedItems can GC. */
+function collectUnservedHeadlines(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  overflow: readonly AlertOverflowItem[],
+  lang: string,
+  now: number,
+): ServedHeadline[] {
+  // By wording, as history stores them: two feeds can title one article differently.
+  const wording = (item: AlertOverflowItem): string => `${item.link}\n${headlineTitleKey(item.title)}`;
+  const shown = new Set(served.map(wording));
+  return [...servable, ...overflow]
+    .filter((item) => item.publishedAt >= now - UNSERVED_MAX_AGE_MS && !shown.has(wording(item)) && isHeadlineInLanguage(item, lang))
+    .map(historyHeadline);
+}
+
+async function writeUnservedHeadlinesChecked(
+  items: readonly ServedHeadline[],
+  variant: string,
+  lang: string,
+  now: number,
+): Promise<boolean> {
+  try {
+    const confirmed = await writeUnservedHeadlines(items, variant, lang, now);
+    if (!confirmed) console.warn(`[digest] unserved headline write not confirmed for ${variant}:${lang}`);
+    return confirmed;
+  } catch (err) {
+    console.warn(`[digest] unserved headline write failed for ${variant}:${lang}:`, err);
+    captureSilentError(err, {
+      tags: { surface: 'news', component: 'headline-history', stage: 'write-unserved', variant, lang },
+      fingerprint: ['headline-history', 'write-unserved-threw'],
+    });
+    return false;
+  }
+}
+
+/**
+ * Record the headlines this build fetched and had no slot for, so Cmd+K finds
+ * a story the category and feed caps kept off the dashboard. In the digest's
+ * language only: a build also fetches every other language's outlets.
+ */
+async function recordUnservedHeadlines(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  overflow: readonly AlertOverflowItem[],
+  variant: string,
+  lang: string,
+  now: number,
+): Promise<boolean> {
+  try {
+    const items = collectUnservedHeadlines(servable, served, overflow, lang, now);
+    return await writeUnservedHeadlinesChecked(items, variant, lang, now);
+  } catch (err) {
+    console.warn(`[digest] unserved headline write failed for ${variant}:${lang}:`, err);
+    captureSilentError(err, {
+      tags: { surface: 'news', component: 'headline-history', stage: 'write-unserved', variant, lang },
+      fingerprint: ['headline-history', 'write-unserved-threw'],
+    });
+    return false;
+  }
+}
+
 /**
  * Record the items this build served in the headline history that Cmd+K
  * searches (see _headline-history.ts). Every served item is recorded, not one
@@ -4334,17 +4415,7 @@ async function recordServedHeadlines(
   }
   try {
     const confirmed = await writeHeadlineHistory(
-      items.map((item) => {
-        const { publisherName } = resolveItemOrigin(item);
-        return {
-          title: item.title,
-          // The outlet a reader sees. The feed name stands in when no trusted publisher is
-          // known, or its name is longer than history stores, which would drop the headline.
-          source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
-          link: publisherGatedLink(item),
-          publishedAt: item.publishedAt,
-        };
-      }),
+      items.map(historyHeadline),
       variant,
       lang,
       Date.now(),
@@ -4863,6 +4934,7 @@ async function buildDigest(
             feedName: feed.name,
             items: result.items,
             alertOverflowItems: result.alertOverflowItems ?? [],
+            searchOverflowItems: result.searchOverflowItems ?? [],
             droppedUndated: result.droppedUndated,
             droppedFeedCap: result.droppedFeedCap ?? 0,
           },
@@ -4873,12 +4945,14 @@ async function buildDigest(
     await depthWarming;
 
     const allAlertOverflow: AlertOverflowItem[] = [];
+    const allSearchOverflow: AlertOverflowItem[] = [];
     for (const { value } of attempts.fulfilled) {
-      const { category, feedName, items, alertOverflowItems, droppedUndated, droppedFeedCap } = value;
+      const { category, feedName, items, alertOverflowItems, searchOverflowItems, droppedUndated, droppedFeedCap } = value;
       const existing = results.get(category) ?? [];
       existing.push(...items);
       results.set(category, existing);
       if (alertOverflowItems.length > 0) allAlertOverflow.push(...alertOverflowItems);
+      if (searchOverflowItems.length > 0) allSearchOverflow.push(...searchOverflowItems);
       ledgerDrops.undated += droppedUndated;
       ledgerDrops.perFeedCap += droppedFeedCap;
       if (droppedFeedCap > 0) feedCapDrops.set(feedName, (feedCapDrops.get(feedName) ?? 0) + droppedFeedCap);
@@ -5151,9 +5225,9 @@ async function buildDigest(
     // category cap. Runs alongside story tracking within the same deadline.
     const publisherCoverageWrite = recordPublisherCoverage(servableItems, allSliced, buildStart, storyTrackingDeadlineAt)
       .catch((err: unknown) => console.warn('[digest] publisher coverage unavailable:', err));
-    const servableOverflow = revokedUrls.size === 0
-      ? allAlertOverflow
-      : allAlertOverflow.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
+    const notRevoked = (item: AlertOverflowItem): boolean => typeof item.link !== 'string' || !revokedUrls.has(item.link);
+    const servableOverflow = allAlertOverflow.filter(notRevoked);
+    const unservedOverflow = [...servableOverflow, ...allSearchOverflow.filter(notRevoked)];
     const poolWrite = (lang === 'en'
       ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt, servableOverflow)
       : recordLabelPool(servableItems, variant, lang, now, storyTrackingDeadlineAt))
@@ -5186,6 +5260,13 @@ async function buildDigest(
     // response is assembled so the isolate cannot be frozen mid-write.
     trace?.mark('writes');
     const headlineHistoryWrite = recordServedHeadlines(allSliced, variant, lang, storyTrackingDeadlineAt);
+    // About ten times the served rows, so it never runs on the response's time:
+    // project slim rows now so full ParsedItems (with descriptions) can GC, then
+    // let the platform finish the Redis write after the response.
+    const unservedItems = collectUnservedHeadlines(servableItems, allSliced, unservedOverflow, lang, now);
+    const unservedWrite = new Promise<void>((resolve) => setTimeout(resolve, 0))
+      .then(() => writeUnservedHeadlinesChecked(unservedItems, variant, lang, now));
+    getUsageScope()?.ctx?.waitUntil(unservedWrite);
 
     // Record changes before persisting the new labels: a story whose entry
     // was not written keeps its previous label, so the change is detected
@@ -5431,6 +5512,7 @@ export const __testing__ = {
   shouldPruneAccumulator,
   writeStoryTracking,
   recordServedHeadlines,
+  recordUnservedHeadlines,
   storyLabelChanges,
   MAX_REDIS_PIPELINE_COMMANDS,
   MAX_DESCRIPTION_LEN,

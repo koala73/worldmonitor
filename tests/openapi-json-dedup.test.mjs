@@ -1454,6 +1454,7 @@ describe('build-openapi-json wiring', () => {
     // they did something. A transform that silently stops finding work is the
     // regression the byte budget notices last and from the wrong direction.
     const {
+      spec: builtSpec,
       stats,
       schemaStats,
       schemaSubtreeStats,
@@ -1482,6 +1483,10 @@ describe('build-openapi-json wiring', () => {
       `shared schema-subtree dedup: ${schemaSubtreeStats.replacedRefs} refs`,
     );
     assert.ok(unreachableStats.dropped >= 150, `unreachable drop: ${unreachableStats.dropped} schemas`);
+    // Excluded operations' schemas must be dropped before dedupeSharedSchemaSubtrees so a
+    // shared property description cannot resurrect them into the scanner bundle.
+    assert.equal(builtSpec.components?.schemas?.worldmonitor_news_v1_HeadlineMatch, undefined);
+    assert.equal(builtSpec.components?.schemas?.worldmonitor_news_v1_HeadlineOutlet, undefined);
   });
 });
 

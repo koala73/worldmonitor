@@ -540,6 +540,11 @@ export function buildBundle({ spec: provided } = {}) {
 
   const excludedStats = excludeScannerBundleOperations(spec);
   dropUnreferencedSecuritySchemes(spec);
+  // Drop schemas unreachable from the surviving operations BEFORE the dedup
+  // passes, so dedupeSharedSchemaSubtrees cannot pick a dead schema from an
+  // excluded operation (e.g., HeadlineMatch) as a $ref target and resurrect it
+  // into the scanner bundle.
+  const unreachableStats = dropUnreachableSchemas(spec);
   const stats = dedupeErrorResponses(spec);
   const headerStats = dedupeSharedResponseHeaders(spec);
   const schemaStats = dedupeSharedChinaProvenanceSchemas(spec);
@@ -558,12 +563,6 @@ export function buildBundle({ spec: provided } = {}) {
   const paramStats = dedupeSharedParameters(spec);
   const inlineTypedStats = ensureInlineTypedInput(spec);
   injectDeprecationPolicyMetadata(spec);
-  // Last by convention, not by necessity. The drop seeds reachability from
-  // EVERY non-schema bucket (see openapi-drop-unreachable-schemas.mjs), so the
-  // responses and parameters the passes above hoist into components keep their
-  // schema targets alive wherever it runs — that unconditional seeding, not
-  // this ordering, is the invariant a future edit must preserve.
-  const unreachableStats = dropUnreachableSchemas(spec);
   // After every pass that names or points at a component, so each of them still
   // sees the descriptive keys its own contract tests pin.
   const compactKeyStats = compactComponentKeys(spec);
