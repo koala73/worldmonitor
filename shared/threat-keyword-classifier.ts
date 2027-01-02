@@ -354,10 +354,10 @@ const NON_CONFLICT_HAZARD_STRIKES_RE =
 const NON_BREAKING_FIRE_NOUN_RE = /\b(?:artillery|mortar|rocket|shell)\s+fire\b/gi;
 const LIVE_FIRE_CUE_RE =
   /\b(?:exchange[sd]?|exchanging|came?\s+under|comes?\s+under|reported|reports?|fresh|new|resume[sd]?|renew(?:s|ed)?|intensif(?:y|ies|ied)|continuous|sustained|heavy)\b/i;
-// A cyber attack on Iran is not a kinetic attack on Iran: drop the target
-// before matching the contextual "attack on iran" patterns so "cyber attack"
-// still carries cyber weight.
-const CYBER_ATTACK_ON_IRAN_RE = /\bcyber[\s-]*attack\s+(?:on|against)\s+iran\b/g;
+// A cyber attack on Iran is not a kinetic attack on Iran: replace the
+// preposition so the contextual "attack on iran" pattern does not fire, while
+// keeping "iran" for compound escalation on separate kinetic strikes.
+const CYBER_ATTACK_ON_IRAN_RE = /\bcyber[\s-]*attack\s+(?:on|against)\s+(iran)\b/g;
 
 /**
  * Lowercased title with metaphorical coups and the non-threat idioms above
@@ -366,7 +366,7 @@ const CYBER_ATTACK_ON_IRAN_RE = /\bcyber[\s-]*attack\s+(?:on|against)\s+iran\b/g
 export function withoutNonThreatIdioms(titleLower: string): string {
   let text = withoutMetaphoricalCoup(titleLower)
     .replace(NON_CONFLICT_HAZARD_STRIKES_RE, '$1')
-    .replace(CYBER_ATTACK_ON_IRAN_RE, 'cyber attack');
+    .replace(CYBER_ATTACK_ON_IRAN_RE, 'cyber attack in $1');
   let afterIdioms = text;
   for (const re of NON_THREAT_IDIOM_RES) afterIdioms = afterIdioms.replace(re, ' ');
 
@@ -430,9 +430,9 @@ const keywordRegexCache = new Map<string, RegExp>([
   // A launch needs a military object. Civilian launches alone are not attacks.
   ['iran launches', /\biran launches\s+(?:[\w,-]+\s+){0,5}(?:missiles?|drones?|rockets?|attacks?|strikes?|airstrikes?|offensive|assault|barrage|salvo)\b/],
   // Ignore accident casualties without masking separate attack keywords.
-  // Ignore accident casualties and natural-hazard deaths so the hazard
-  // keyword later in the cascade keeps the disaster category.
-  ['killed in', /\bkilled in\b(?!\s+(?:(?:a|an|the|fatal|deadly|road|traffic|car|bus|truck|train|plane|helicopter|multi-vehicle)\s+){0,4}(?:crash|accident|collision)\b)(?!\s+(?:a|an|the|deadly|massive|powerful)\s+(?:earthquake|quake|tsunami|hurricane|typhoon|flood|flooding|wildfire|storm|cyclone)\b)(?!\s+(?:earthquake|quake|tsunami|hurricane|typhoon|flood|flooding|wildfire|storm|cyclone)\b)/],
+  // Ignore accident casualties and natural-hazard deaths that carry their own
+  // disaster keyword later in the cascade, so the hazard keeps the category.
+  ['killed in', /\bkilled in\b(?!\s+(?:(?:a|an|the|fatal|deadly|road|traffic|car|bus|truck|train|plane|helicopter|multi-vehicle)\s+){0,4}(?:crash|accident|collision)\b)(?!\s+(?:a|an|the|deadly|massive|powerful)\s+(?:earthquake|tsunami|hurricane|typhoon|flood|flooding|wildfire)\b)(?!\s+(?:earthquake|tsunami|hurricane|typhoon|flood|flooding|wildfire)\b)/],
 ]);
 
 function getKeywordRegex(kw: string): RegExp {
@@ -527,16 +527,21 @@ const LIVE_EVENT_VERB_RE =
 // Kyiv on invasion anniversary", "Russia attacks Kyiv on war anniversary",
 // "Russian airstrike on Kyiv on invasion anniversary").
 const LIVE_ATTACK_TARGET_RE =
-  /\b(?:([A-Z][\w'’-]*)\s+)?(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+(?!(?:on|in|of|remembered|commemorated|that|which|killing|wounding|injuring)\b)([a-z])/gi;
-// A capitalized actor directly before the verb ("Russia strikes power
-// plants...") marks an active attack even when its object is lowercase; a
-// noun compound ("missile strikes Putin ordered") does not. The actor must
-// open the headline or the leading clause ("On anniversary, Russia strikes
-// ...") and must not be an adjective or weapon modifier.
-const NON_ACTOR_BEFORE_ATTACK_RE =
-  /^(?:The|A|An|This|That|These|Those|His|Her|Its|Their|Of|In|On|At|For|With|Amid|After|Before|During|Remembering|Commemorating|Anniversary|Retrospective|Flashback|Throwback|Nuclear|Missile|Drone|Artillery|Rocket|Air|Cyber|\d+(?:st|nd|rd|th))$/;
-const ADJECTIVAL_ACTOR_RE = /(?:ian|ean|ese|ish|ic|al|ern)$/;
-const RELATIVE_PRONOUN_RE = /^(?:who|whom|whose)$/i;
+  /\b(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+(?!(?:on|in|of|remembered|commemorated|that|which|killing|wounding|injuring)\b)([a-z])/gi;
+// A named state or armed group as the subject ("Russia strikes power plants",
+// "North Korea strikes border posts", "On anniversary, United States strikes
+// power plants") marks an active attack even when its object is lowercase.
+// Adjectival heads ("Russian strikes", "Israeli strikes", "Deadly strikes")
+// are event noun phrases, not live actors.
+const LIVE_ATTACK_ACTORS = [
+  'russia', 'ukraine', 'china', 'united states', 'u\\.s\\.?', 'us', 'israel', 'iran',
+  'north korea', 'south korea', 'nato', 'hamas', 'hezbollah', 'houthis', 'pentagon',
+  'moscow', 'kyiv', 'beijing', 'tehran', 'turkey', 'saudi arabia', 'pakistan', 'india',
+];
+const LIVE_ATTACK_ACTOR_RE = new RegExp(
+  `(?:^|[;:,]\\s*)(?:${LIVE_ATTACK_ACTORS.join('|')})\\s+(?:strikes|bombs|attacks|airstrikes?\\s+on|drone\\s+strikes?\\s+on|missile\\s+strikes?\\s+on)\\s+(?!(?:still|recalled|remembered|commemorated|revisited|haunt|reopen|marks?|killing|wounding|injuring)\\b)`,
+  'i',
+);
 
 function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
   const currentYear = new Date(nowMs).getUTCFullYear();
@@ -583,16 +588,9 @@ export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): 
   liveCheckTitle = liveCheckTitle.replace(/\b(?:old|past|deep|open|unhealed|war)\s+wounds\b/gi, ' ');
   if (LIVE_EVENT_VERB_RE.test(liveCheckTitle)) return false;
   for (const match of liveCheckTitle.matchAll(LIVE_ATTACK_TARGET_RE)) {
-    const targetWord = liveCheckTitle.slice(match.index + match[0].length - 1).match(/^[\w'’-]*/)?.[0] ?? '';
-    if (targetWord !== targetWord.toUpperCase() && RELATIVE_PRONOUN_RE.test(targetWord)) continue;
-    if (/[A-Z]/.test(match[2]!)) return false;
-    const actor = match[1];
-    if (!actor || !/^[A-Z]/.test(actor)) continue;
-    const before = liveCheckTitle.slice(0, match.index).trimEnd();
-    if (before && !before.endsWith(',')) continue;
-    if (NON_ACTOR_BEFORE_ATTACK_RE.test(actor) || ADJECTIVAL_ACTOR_RE.test(actor)) continue;
-    return false;
+    if (/[A-Z]/.test(match[1]!)) return false;
   }
+  if (LIVE_ATTACK_ACTOR_RE.test(liveCheckTitle)) return false;
   return true;
 }
 

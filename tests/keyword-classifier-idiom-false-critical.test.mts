@@ -364,9 +364,23 @@ describe('keyword classifier: #13305 six-headline regression list', () => {
         'Serbia marks anniversary of NATO airstrikes on civilian targets',
         'Russian strikes still haunt survivors on invasion anniversary',
         'Nuclear attacks revisited on war anniversary',
+        'Deadly strikes still haunt survivors on invasion anniversary',
+        'Israeli strikes still haunt survivors on war anniversary',
+        'Saudi strikes still haunt survivors on war anniversary',
+        'Iraqi strikes recalled by veterans on war anniversary',
       ]) {
         assert.equal(classify(title).level, 'info', title);
       }
+    });
+
+    it(`${name}: multiword and clause-leading actors mark live strikes`, () => {
+      assert.equal(classify('North Korea strikes border posts on war anniversary').level, 'critical');
+      assert.equal(classify('On invasion anniversary, United States strikes power plants').level, 'critical');
+    });
+
+    it(`${name}: cyber normalization keeps separate kinetic escalation context`, () => {
+      const result = classify('Cyber-attack on Iran accompanies missile strikes on its military bases');
+      assert.equal(result.level, 'critical');
     });
 
     it(`${name}: live artillery exchange and reported fire stay live`, () => {
