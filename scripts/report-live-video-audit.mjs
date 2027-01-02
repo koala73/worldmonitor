@@ -361,8 +361,9 @@ export async function publishAudit(report, {
   // A regression after a recovery reopens the closed issue, so recover and regress cycles never pile up duplicates.
   const [closed] = auditIssues(repository, gh, 'closed');
   if (closed) {
-    gh(['api', '--method', 'PATCH', `repos/${repository}/issues/${closed.number}`, '--input', '-'], { title: ISSUE_TITLE, body, state: 'open' });
+    // The comment goes first here too, so a failed run repeats it instead of recording it as sent.
     gh(['api', '--method', 'POST', `repos/${repository}/issues/${closed.number}/comments`, '--input', '-'], { body: regressedComment(report, findings, runUrl) });
+    gh(['api', '--method', 'PATCH', `repos/${repository}/issues/${closed.number}`, '--input', '-'], { title: ISSUE_TITLE, body, state: 'open' });
     return { findings, action: 'reopened', issue: closed.number };
   }
   gh(['api', '--method', 'POST', `repos/${repository}/issues`, '--input', '-'], { title: ISSUE_TITLE, body });

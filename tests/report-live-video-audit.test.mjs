@@ -237,13 +237,13 @@ describe('live video audit issue', () => {
     assert.deepEqual(result, { findings: 1, action: 'reopened', issue: 17 });
     assert.equal(calls.length, 4);
     assert.ok(calls[1].args.includes('search/issues'));
-    assert.deepEqual(calls[2].args, ['api', '--method', 'PATCH', 'repos/owner/repo/issues/17', '--input', '-']);
-    assert.equal(calls[2].payload.title, ISSUE_TITLE);
-    assert.equal(calls[2].payload.state, 'open');
-    assert.match(calls[2].payload.body, /webcams\/kyiv/);
-    assert.deepEqual(calls[3].args, ['api', '--method', 'POST', 'repos/owner/repo/issues/17/comments', '--input', '-']);
-    assert.match(calls[3].payload.body, /^Regressed: 1 slot\(s\) need attention as of 2026-09-15T05:17:00\.000Z\./);
-    assert.match(calls[3].payload.body, /actions\/runs\/9/);
+    assert.deepEqual(calls[3].args, ['api', '--method', 'PATCH', 'repos/owner/repo/issues/17', '--input', '-']);
+    assert.equal(calls[3].payload.title, ISSUE_TITLE);
+    assert.equal(calls[3].payload.state, 'open');
+    assert.match(calls[3].payload.body, /webcams\/kyiv/);
+    assert.deepEqual(calls[2].args, ['api', '--method', 'POST', 'repos/owner/repo/issues/17/comments', '--input', '-'], 'the comment goes first, so a failed reopen repeats it instead of losing it');
+    assert.match(calls[2].payload.body, /^Regressed: 1 slot\(s\) need attention as of 2026-09-15T05:17:00\.000Z\./);
+    assert.match(calls[2].payload.body, /actions\/runs\/9/);
   });
 
   it('creates a new issue only when no open or closed issue has the exact title', async () => {
