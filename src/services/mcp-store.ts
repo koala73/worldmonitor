@@ -143,6 +143,17 @@ export const MCP_PRESETS: McpPreset[] = [
     defaultTitle: 'Market Data',
   },
   {
+    name: 'Equibles',
+    icon: '📑',
+    description: 'SEC filings, financial statements, earnings-call transcripts, 13F holdings, and insider trades',
+    serverUrl: 'https://mcp.equibles.com/mcp',
+    authNote: 'Requires Authorization: Bearer <EQUIBLES_API_KEY> (free at equibles.com)',
+    apiKeyHeader: 'Authorization: Bearer {key}',
+    defaultTool: 'GetLatestClosingPrices',
+    defaultArgs: { tickers: ['SPY'] },
+    defaultTitle: 'Company Filings',
+  },
+  {
     name: 'GitHub',
     icon: '🐙',
     description: 'Your repos, issues, PRs, pull requests, and code reviews',
