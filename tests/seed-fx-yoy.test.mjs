@@ -49,11 +49,11 @@ test('the 24-month drawdown still comes from the monthly bars', async () => {
   assert.equal(row('UAH').drawdown24m, -7.3);
 });
 
-test('an unpublished table moves both ends for every currency', async () => {
+test('a missing table at either end moves both ends, so the window stays 365 days', async () => {
+  // Today's table is not published, and the table a year before yesterday's is missing.
   const { '2027-01-02': _today, '2026-01-01': _anchor, ...snapshots } = tables;
   const { data } = await run({ snapshots });
-  // The newest table is 1 January 2027, and the day before the missing anchor is the nearest one left.
-  assert.deepEqual(new Set(data.rates.map((r) => `${r.yearAgo} → ${r.asOf}`)), new Set(['2025-12-31 → 2027-01-01']));
+  assert.deepEqual(new Set(data.rates.map((r) => `${r.yearAgo} → ${r.asOf}`)), new Set(['2025-12-31 → 2026-12-31']));
 });
 
 test('without both tables the change is null, and health sees no dated content', async () => {

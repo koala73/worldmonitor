@@ -35,17 +35,22 @@ async function collectSnapshots(days, fetchSnapshot) {
     .flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
 }
 
-const YEAR_LATEST_LOOKBACK_DAYS = 5;
-// Nearest first. A table further than this from the anniversary is not a year-on-year anchor.
-const YEAR_ANCHOR_OFFSETS = [0, -1, 1, -2, 2];
+const YEAR_LOOKBACK_DAYS = 5;
 
-/** The newest table and the one 365 days before it, so that every currency is compared over the same two days. Null when either is unavailable. */
+/**
+ * The newest table that has a table exactly 365 days before it, and that earlier
+ * table, so that every currency is compared over the same 365 days. A missing
+ * table at either end moves both ends back a day. Null when no pair is complete.
+ */
 export async function fetchYearOnYearTables(nowMs = Date.now(), { fetchSnapshot = fetchCurrencyApiSnapshot } = {}) {
-  const [latest] = await collectSnapshots(Array.from({ length: YEAR_LATEST_LOOKBACK_DAYS + 1 }, (_, d) => nowMs - d * DAY_MS), fetchSnapshot);
-  if (!latest) return null;
-  const anniversary = Date.parse(latest.date) - 365 * DAY_MS;
-  const [yearAgo] = await collectSnapshots(YEAR_ANCHOR_OFFSETS.map((d) => anniversary + d * DAY_MS), fetchSnapshot);
-  return yearAgo ? { latest, yearAgo } : null;
+  const days = Array.from({ length: YEAR_LOOKBACK_DAYS + 1 }, (_, d) => nowMs - d * DAY_MS);
+  const [latest, yearAgo] = await Promise.all([days, days.map((ms) => ms - 365 * DAY_MS)].map((d) => collectSnapshots(d, fetchSnapshot)));
+  const byDate = new Map(yearAgo.map((table) => [table.date, table]));
+  for (const table of latest) {
+    const anchor = byDate.get(isoDay(Date.parse(table.date) - 365 * DAY_MS));
+    if (anchor) return { latest: table, yearAgo: anchor };
+  }
+  return null;
 }
 
 /** Snapshots for the newest `points` days up to `nowMs` and the `points` days centred `windowDays` before the newest. */
