@@ -313,13 +313,100 @@ test('publication accepts bounded X text without loosening unrelated strings or 
   assert.equal(validateCrossStraitActivitySnapshot(snapshot), false);
 });
 
-test('integrated X discovery retains the newest 15 candidates', async () => {
-  const body = payload(); body.data = Array.from({ length: 16 }, (_, index) => ({ ...body.data[0], id: String(100 + index),
-    created_at: new Date(now - (index + 1) * 60000).toISOString() })); body.meta.result_count = 16;
+const DAY = 24 * 60 * 60 * 1000;
+const postsAt = (times) => {
+  const body = payload();
+  body.data = times.map((at, index) => ({ ...body.data[0], id: String(900 - index), created_at: new Date(at).toISOString() }));
+  body.meta.result_count = body.data.length;
+  return body;
+};
+const outage = (errorCode, days = 10) => ({ candidates: parseJapanXPosts(payload()),
+  lastSuccessAt: new Date(now - days * DAY).toISOString(),
+  xDiscovery: { checkedAt: new Date(now - JAPAN_X_SLOT_MS).toISOString(), ok: false, errorCodes: [errorCode] } });
+const requestedStart = async (previousSource) => {
+  let start;
+  await fetchOutcome({ previousSource, fetchFn: async input => {
+    start = new URL(input).searchParams.get('start_time');
+    return Response.json(payload());
+  } });
+  return start;
+};
+
+test('the first read after an outage starts from the last success, not the three-day window', async () => {
+  const catchUpStart = new Date(now - 10 * DAY - 3600000).toISOString();
+  for (const code of ['JMOD_X_HTTP_402', 'JMOD_X_HTTP_401', 'JMOD_X_AUTH_MISSING', 'JMOD_X_BUDGET_MONTHLY_LIMIT',
+    'JMOD_X_REQUEST_FAILED', 'JMOD_X_EMPTY_AFTER_FAILURE']) {
+    assert.equal(await requestedStart(outage(code)), catchUpStart, code);
+  }
+  // A seeder that did not run at all leaves a successful, old check behind.
+  const stopped = outage('unused');
+  stopped.xDiscovery = { checkedAt: stopped.lastSuccessAt, ok: true, errorCodes: [] };
+  assert.equal(await requestedStart(stopped), catchUpStart);
+});
+
+test('normal reads and short outages keep the three-day window', async () => {
+  const normal = new Date(now - 3 * DAY).toISOString();
+  assert.equal(await requestedStart(null), normal);
+  assert.equal(await requestedStart({ candidates: [], lastSuccessAt: null }), normal);
+  assert.equal(await requestedStart(outage('JMOD_X_HTTP_402', 2)), normal);
+});
+
+test('a rejected catch-up falls back to the three-day window, even after a budget denial', async () => {
+  const normal = new Date(now - 3 * DAY).toISOString();
+  const catchUp = new Date(now - 10 * DAY - 3600000).toISOString();
+  const nextSource = (source, outcome) => ({ ...source,
+    xDiscovery: { ...outcome.xDiscovery, checkedAt: new Date(now - JAPAN_X_SLOT_MS).toISOString() } });
+  const reply = (body, init) => async () => Response.json(body, init);
+  const badMedia = payload(); badMedia.includes.media = [];
+  const partial = payload(); partial.meta.next_token = 'more';
+  const deny = { withReturnedPosts: async () => ({ allowed: false, reason: 'monthly_limit' }) };
+  for (const [code, fetchFn] of [
+    ['JMOD_X_MISSING_MEDIA', reply(badMedia)], ['JMOD_X_COVERAGE_PARTIAL', reply(partial)],
+    ['JMOD_X_INVALID_RESPONSE', reply({ ...payload(), errors: [{ detail: 'partial' }] })], ['JMOD_X_HTTP_400', reply({}, { status: 400 })],
+    ['JMOD_X_RESPONSE_TOO_LARGE', async () => new Response('x'.repeat(1024 * 1024 + 1))],
+  ]) {
+    const source = outage('JMOD_X_HTTP_402');
+    const rejected = await fetchOutcome({ previousSource: source, fetchFn });
+    assert.deepEqual(rejected.errorCodes, [code]);
+    const afterRejection = nextSource(source, rejected);
+    assert.equal(await requestedStart(afterRejection), normal, code);
+    const denied = await fetchOutcome({ previousSource: afterRejection, budget: deny });
+    assert.deepEqual(denied.errorCodes, ['JMOD_X_BUDGET_MONTHLY_LIMIT']);
+    assert.equal(await requestedStart(nextSource(source, denied)), normal, `${code} then budget denial`);
+  }
+  // A later outage is a new gap, so it gets its own catch-up read.
+  const source = outage('JMOD_X_HTTP_402');
+  const rejected = await fetchOutcome({ previousSource: source, fetchFn: reply(badMedia) });
+  const newOutage = await fetchOutcome({ previousSource: nextSource(source, rejected), fetchFn: reply({}, { status: 402 }) });
+  assert.equal(await requestedStart(nextSource(source, newOutage)), catchUp);
+});
+
+test('a full catch-up page is kept and marked truncated only when it still covers the three-day window', async () => {
+  const read = (times) => {
+    const body = postsAt(times); body.meta.next_token = 'more';
+    return fetchOutcome({ previousSource: outage('JMOD_X_HTTP_402'), fetchFn: async () => Response.json(body) });
+  };
+  const kept = await read([now - DAY, now - 5 * DAY]);
+  assert.equal(kept.ok, true);
+  assert.equal(kept.xDiscovery.truncated, true);
+  assert.equal(kept.xDiscovery.coveredFrom, new Date(now - 5 * DAY).toISOString());
+  const short = await read([now - DAY, now - 2 * DAY]);
+  assert.equal(short.ok, false);
+  assert.deepEqual(short.errorCodes, ['JMOD_X_COVERAGE_PARTIAL']);
+  const complete = await fetchOutcome({ previousSource: outage('JMOD_X_HTTP_402') });
+  assert.equal(complete.xDiscovery.truncated, undefined);
+});
+
+test('integrated X discovery retains a full catch-up page beside the newest 15 candidates', async () => {
+  const body = payload(); body.data = Array.from({ length: 25 }, (_, index) => ({ ...body.data[0], id: String(100 + index),
+    created_at: new Date(now - (index + 1) * 60000).toISOString() })); body.meta.result_count = 25;
+  const retained = Array.from({ length: 16 }, (_, index) => ({ ...parseJapanXPosts(payload())[0], documentId: `x-${900 - index}`,
+    sourceUrl: `https://x.com/jointstaffpa/status/${900 - index}`, publicationTime: new Date(now - DAY - index * 60000).toISOString() }));
   const snapshot = await fetchCrossStraitActivitySnapshot({ now, japanXToken: 'test-only', japanXBudget: budget(),
+    previousSourceHealth: { id: 'japan-mod', candidates: retained },
     mndListUrl: 'https://invalid.example/list', proxyUrl: '', mndProxyUrl: '', sleepFn: async () => {},
     fetchFn: async () => Response.json(body) });
   const source = snapshot.sources.find(row => row.id === 'japan-mod');
-  assert.equal(source.candidates.length, 15);
-  assert.equal(source.candidates.at(-1).documentId, 'x-114');
+  assert.equal(source.candidates.length, 40);
+  assert.equal(source.candidates.at(-1).documentId, 'x-886');
 });
