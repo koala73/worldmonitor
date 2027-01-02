@@ -13,6 +13,11 @@
  *
  * Never re-record the snapshot after optimizations begin. If --verify fails,
  * the optimization changed behavior and is WRONG.
+ *
+ * The one exception is a change that is meant to alter a locked response, such
+ * as a new entry in a data file a locked handler reads. Re-record with
+ * ALLOW_OVERWRITE_CONTRACT_LOCK=1 and --record, and commit the snapshot only if
+ * its diff holds recordedAt and the cases that change was meant to move.
  */
 import crypto from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';

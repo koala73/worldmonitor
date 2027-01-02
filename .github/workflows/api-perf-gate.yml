@@ -6,7 +6,7 @@ on:
       - 'api/**'
       - 'server/**'
       - 'shared/**'
-      - 'scripts/shared/rss-feed-codec.mjs'
+      - 'scripts/shared/**'
       - 'perf/**'
       - '.github/workflows/api-perf-gate.yml'
   push:
@@ -15,7 +15,7 @@ on:
       - 'api/**'
       - 'server/**'
       - 'shared/**'
-      - 'scripts/shared/rss-feed-codec.mjs'
+      - 'scripts/shared/**'
       - 'perf/**'
       - '.github/workflows/api-perf-gate.yml'
 
