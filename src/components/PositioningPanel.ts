@@ -289,11 +289,17 @@ export class PositioningPanel extends Panel {
         };
       }
 
+      // When a refresh returns no GMX snapshot, keep the rows already on
+      // screen instead of making the section disappear; renderGmxSection
+      // rechecks their freshness so expired splits still show as stale "--".
+      const priorGmx = this._flow && !this._flow.unavailable ? this._flow.gmxMarkets : [];
+      const carryForwardGmx = (next: GmxView[]) => (next.length > 0 ? next : priorGmx);
+
       const needsGmxFallback = gmxMarkets.length === 0;
       // Commit healthy hydrated Hyperliquid cards before awaiting the GMX
       // fallback; a slow GMX RPC must not stall the venue that already loaded.
       if (flowFromHydration && needsGmxFallback) {
-        this._flow = { ...flowFromHydration, gmxMarkets: [], unavailable: false };
+        this._flow = { ...flowFromHydration, gmxMarkets: priorGmx, unavailable: false };
         this._render();
       }
 
@@ -307,6 +313,7 @@ export class PositioningPanel extends Panel {
           console.error('[PositioningPanel] GMX RPC failed:', err instanceof Error ? err.message : err);
         }
       }
+      gmxMarkets = carryForwardGmx(gmxMarkets);
 
       if (flowFromHydration) {
         this._flow = {

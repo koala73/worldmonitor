@@ -313,6 +313,37 @@ describe('PositioningPanel', () => {
     expect(row?.textContent?.replace(/\s+/g, ' ').trim()).toBe('BTC stale --');
   });
 
+  it('keeps previously shown GMX rows when a GMX refresh returns nothing', async () => {
+    const now = Date.now();
+    hydrated.set('hyperliquidFlow', {
+      assets: [{ symbol: 'BTC', display: 'BTC', group: 'crypto', funding: 0.0001, composite: 10, sparkOi: [] }],
+    });
+    hydrated.set('gmxOpenInterest', {
+      network: 'arbitrum',
+      ts: now,
+      markets: [
+        { symbol: 'BTC', display: 'BTC', longInterest: '1', shortInterest: '1', longShare: 0.5198, updatedAt: now, stale: false, unavailable: false },
+      ],
+    });
+    const panel = new PositioningPanel();
+    document.body.appendChild(panel.getElement());
+    await panel.fetchData();
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+    expect(panel.getElement().querySelector('.pos-gmx__split')?.textContent).toBe('Long 51.98% / Short 48.02%');
+
+    // A later refresh: Hyperliquid still hydrates, GMX bootstrap is gone and
+    // the GMX RPC fails. The earlier rows stay on screen.
+    hydrated.delete('gmxOpenInterest');
+    rpcState.gmx = 'throw';
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await panel.fetchData();
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+    errorSpy.mockRestore();
+
+    expect(panel.getElement().querySelectorAll('.pos-gmx__row').length).toBe(1);
+    expect(panel.getElement().querySelector('.pos-gmx__split')?.textContent).toBe('Long 51.98% / Short 48.02%');
+  });
+
   it('preserves prior Hyperliquid cards when a refresh fails but GMX succeeds', async () => {
     const now = Date.now();
     hydrated.set('hyperliquidFlow', {
