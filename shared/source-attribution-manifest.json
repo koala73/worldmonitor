@@ -13309,6 +13309,9 @@
         },
         {
           "path": "scripts/seed-portwatch.mjs"
+        },
+        {
+          "path": "scripts/snapshot-wrapped-2026-lenses.mjs"
         }
       ]
     },
@@ -25410,6 +25413,9 @@
         },
         {
           "path": "src/embed/panels/fear-greed.ts"
+        },
+        {
+          "path": "src/wrapped/dom.ts"
         }
       ]
     },
@@ -26440,6 +26446,9 @@
         },
         {
           "path": "src/services/orbital/credits.ts"
+        },
+        {
+          "path": "src/wrapped/links.ts"
         }
       ]
     },
