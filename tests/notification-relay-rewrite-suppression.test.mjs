@@ -840,6 +840,8 @@ describe('threat clause in a roundup', () => {
     const two = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
     assert.deepEqual(judgedClauses(two), compoundClauses(two));
     assert.deepEqual(judgedClauses('Houthis threaten Jeddah port and Riyadh towers'), []);
+    const commonNounEvent = 'Mutiny threatens Jeddah port; Gaza strikes kill 10';
+    assert.deepEqual(judgedClauses(commonNounEvent), compoundClauses(commonNounEvent));
   });
 
   const gazaVector = (text) => {
