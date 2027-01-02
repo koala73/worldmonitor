@@ -250,6 +250,26 @@ describe('headlines the digest had no slot for', () => {
     history.resetPools();
     assert.deepEqual((await find('radar base')).headlines.map(h => h.title), [alerted.title]);
   });
+
+  it('keeps the 12 most recently served wordings when an unserved build re-fetches a 13th older served wording', async () => {
+    const url = 'https://www.reuters.com/thirteen-retitles';
+    const oldest = row('Reuters World', 'Oldest served wording alpha zero', url, '2027-01-02T01:00:00Z');
+    mock.timers.setTime(at('2027-01-02T01:00:00Z'));
+    await writeHeadlineHistory([oldest], 'full', 'en', Date.now());
+    for (let i = 1; i <= 12; i += 1) {
+      const ts = at('2027-01-02T01:00:00Z') + i * 10 * 60_000;
+      const tag = `wording${String(i).padStart(2, '0')}`;
+      mock.timers.setTime(ts);
+      await writeHeadlineHistory([row('Reuters World', `Newer served title ${tag}`, url, ts)], 'full', 'en', ts);
+    }
+    // Later unserved fetch sees the oldest served wording again; it must not bump
+    // its served timestamp ahead of wording01 (which is inside the 12 most recently served).
+    mock.timers.setTime(at('2027-01-02T05:00:00Z'));
+    await unserved([row('Reuters World', oldest.title, url, at('2027-01-02T01:00:00Z'))]);
+    history.resetPools();
+    assert.deepEqual((await find('wording01')).headlines.map(h => h.title), ['Newer served title wording01']);
+    assert.deepEqual((await find('alpha zero')).headlines, []);
+  });
 });
 
 describe('rows past the per-feed cap', () => {

@@ -439,12 +439,15 @@ async function readIndex(variant: string, lang: string, windowHours: number, now
         if (!entry || entry.until < nowMs) continue;
         const id = `${entry.link}\n${entry.key}`;
         const seen = byWording.get(id);
-        // Served, then fetched without a slot: the newer copy, for the longer window, keeping served status.
         if (seen) {
-          entry.until = seen.until = Math.max(entry.until, seen.until);
-          entry.served = seen.served = entry.served || seen.served;
+          seen.until = Math.max(seen.until, entry.until);
+          // Served, then fetched without a slot: keep the served timestamp so a
+          // later unserved fetch of an older wording cannot displace more recently
+          // served wordings from the 12-per-URL served limit.
+          if (seen.served && !entry.served) continue;
+          entry.until = seen.until;
         }
-        if (!seen || entry.lastServedAt > seen.lastServedAt) byWording.set(id, entry);
+        if (!seen || (entry.served && !seen.served) || entry.lastServedAt > seen.lastServedAt) byWording.set(id, entry);
       }
     }
   };
