@@ -1,4 +1,6 @@
-import '../src/styles/wrapped-2026.css';
+import './bootstrap/abort-signal-fallbacks';
+import './bootstrap/dom-fallbacks';
+import './wrapped/wrapped-2026.css';
 import type { Topology } from 'topojson-specification';
 import { guessWindowCodeFromTimezone } from './wrapped/archetypes';
 import { BEATS } from './wrapped/beats';
@@ -101,7 +103,10 @@ async function boot(): Promise<void> {
           inspectData = d;
           return d;
         })
-        .catch(() => null);
+        .catch(() => {
+          inspectPromise = null;
+          return null;
+        });
     }
     return inspectPromise;
   };
@@ -277,11 +282,15 @@ async function boot(): Promise<void> {
   const stage = new WorldStage({ canvas: bgCanvas, core, topo });
   window.addEventListener('resize', () => stage.resize(), { passive: true });
 
+  let inspectRequestSeq = 0;
   const openCurrentInspect = async () => {
     state.paused = true;
     pauseBtn.textContent = '▶';
-    const beat = BEATS[state.beatIndex]!;
+    const targetIndex = state.beatIndex;
+    const beat = BEATS[targetIndex]!;
+    const reqId = ++inspectRequestSeq;
     const loaded = await loadInspect();
+    if (reqId !== inspectRequestSeq || state.beatIndex !== targetIndex) return;
     drawer.open(beat, loaded, core);
   };
 
@@ -432,6 +441,7 @@ async function boot(): Promise<void> {
   function goToBeat(nextIdx: number): void {
     const clamped = Math.max(0, Math.min(BEATS.length - 1, nextIdx));
     if (clamped === state.beatIndex) return;
+    inspectRequestSeq += 1;
     const dir: 'next' | 'prev' = clamped > state.beatIndex ? 'next' : 'prev';
     if (drawer.isOpen()) drawer.close();
     state.beatIndex = clamped;
@@ -468,6 +478,8 @@ async function boot(): Promise<void> {
       e.preventDefault();
       goToBeat(state.beatIndex - 1);
     } else if (e.key === ' ') {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, a[href], summary, [role="button"], [role="link"]')) return;
       e.preventDefault();
       state.paused = !state.paused;
       pauseBtn.textContent = state.paused ? '▶' : '⏸';

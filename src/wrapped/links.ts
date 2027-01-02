@@ -20,7 +20,9 @@ export function getExplorerConfig(search = typeof window !== 'undefined' ? windo
   enabled: boolean;
   baseUrl: string;
 } {
-  const envEnabled = import.meta.env.VITE_WRAPPED_EXPLORER_ENABLED as string | undefined;
+  const envEnabled = import.meta.env
+    ? (import.meta.env.VITE_WRAPPED_EXPLORER_ENABLED as string | undefined)
+    : undefined;
   if (envEnabled === 'false') {
     return { enabled: false, baseUrl: '' };
   }
@@ -30,12 +32,24 @@ export function getExplorerConfig(search = typeof window !== 'undefined' ? windo
     if (raw === 'off' || raw === '0') {
       return { enabled: false, baseUrl: '' };
     }
-    if (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\')) {
-      return { enabled: true, baseUrl: raw.split('#')[0] ?? raw };
+    if (raw) {
+      try {
+        const origin = typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
+          ? window.location.origin
+          : WM_BASE_URL;
+        const resolved = new URL(raw, origin);
+        if (resolved.origin === origin && !resolved.username && !resolved.password) {
+          return { enabled: true, baseUrl: `${resolved.pathname}${resolved.search}` };
+        }
+      } catch {
+        // Ignore malformed overrides and fall through to env configuration
+      }
     }
   }
 
-  const envUrl = (import.meta.env.VITE_WRAPPED_EXPLORER_URL as string | undefined)?.trim();
+  const envUrl = import.meta.env
+    ? (import.meta.env.VITE_WRAPPED_EXPLORER_URL as string | undefined)?.trim()
+    : undefined;
   if (!envUrl) {
     return { enabled: false, baseUrl: '' };
   }

@@ -120,16 +120,36 @@ for (const vp of VIEWPORTS) {
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toContain('worldmonitor-earth-wrapped-2026-receipt-ve-story-9x16.png');
 
-    // Verify Sources & data drawer opens, shows data-date caveats on the happy path, omits dead Explorer links by default, and closes cleanly
-    await page.getByTestId('inspect-signal-btn').click();
+    // Verify Sources & data drawer opens, shows data-date caveats on the happy path, omits dead Explorer links by default, and restores focus on close
+    const inspectBtn = page.getByTestId('inspect-signal-btn');
+    await inspectBtn.focus();
+    await inspectBtn.click();
     await expect(page.locator('.inspect-sheet')).toBeVisible();
     await expect(page.locator('.inspect-sheet')).toContainText('Ship calls compare 1 Jan to 27 Dec');
     await expect(page.locator('.inspect-sheet [data-explorer-link="true"]')).toHaveCount(0);
     await page.locator('.inspect-close').click();
     await expect(page.locator('.inspect-sheet')).toBeHidden();
+    await expect(inspectBtn).toBeFocused();
 
-    // Verify Replay button cycles smoothly back to Beat 1
-    await nextBtn.click();
+    // Verify desktop 900px breakpoint keeps the Beat 9 country picker and chart inside the viewport
+    if (vp.width >= 900) {
+      await page.setViewportSize({ width: 900, height: 800 });
+      const fit = await page.evaluate(() => {
+        const slot = document.querySelector('.instrument-slot')?.getBoundingClientRect();
+        return {
+          right: slot ? Math.round(slot.right) : 0,
+          vw: window.innerWidth,
+          overflow: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      });
+      expect(fit.overflow).toBe(false);
+      expect(fit.right).toBeLessThanOrEqual(fit.vw);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+    }
+
+    // Verify Space on a focused button activates it (Replay -> Beat 1) instead of toggling pause
+    await nextBtn.focus();
+    await page.keyboard.press('Space');
     await expect(page.locator('.beat-counter')).toContainText('01 / 09');
 
     // Zero horizontal overflow & zero errors

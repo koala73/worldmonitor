@@ -8,11 +8,16 @@ export interface InspectDrawerController {
   isOpen: () => boolean;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function createInspectDrawer(onCloseCallback: () => void): {
   root: HTMLElement;
   controller: InspectDrawerController;
 } {
   let openState = false;
+  let previouslyFocused: HTMLElement | null = null;
+  let inertSiblings: HTMLElement[] = [];
   const backdrop = el('div', { className: 'inspect-backdrop', hidden: true });
   const sheet = el('aside', {
     className: 'inspect-sheet',
@@ -45,12 +50,60 @@ export function createInspectDrawer(onCloseCallback: () => void): {
   root.addEventListener('pointerdown', (e) => e.stopPropagation());
   root.addEventListener('click', (e) => e.stopPropagation());
 
+  const setBackgroundInert = (inert: boolean) => {
+    if (inert) {
+      inertSiblings = [];
+      const parent = root.parentElement;
+      if (parent) {
+        for (const child of Array.from(parent.children)) {
+          if (child === root || !(child instanceof HTMLElement) || child.inert) continue;
+          child.inert = true;
+          inertSiblings.push(child);
+        }
+      }
+    } else {
+      for (const child of inertSiblings) {
+        child.inert = false;
+      }
+      inertSiblings = [];
+    }
+  };
+
+  sheet.addEventListener('keydown', (e) => {
+    if (!openState || e.key !== 'Tab') return;
+    const focusables = Array.from(sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+      .filter((node) => !node.hidden && node.getClientRects().length > 0);
+    if (focusables.length === 0) {
+      e.preventDefault();
+      closeBtn.focus();
+      return;
+    }
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    const active = document.activeElement as HTMLElement | null;
+    if (e.shiftKey) {
+      if (!active || active === first || !sheet.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !sheet.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+
   const close = () => {
     if (!openState) return;
     openState = false;
+    setBackgroundInert(false);
     backdrop.hidden = true;
     sheet.hidden = true;
     root.classList.remove('open');
+    const restoreTarget = previouslyFocused;
+    previouslyFocused = null;
+    if (restoreTarget && restoreTarget.isConnected) {
+      restoreTarget.focus();
+    }
     onCloseCallback();
   };
 
@@ -58,6 +111,10 @@ export function createInspectDrawer(onCloseCallback: () => void): {
   backdrop.addEventListener('click', close);
 
   const open = (beat: BeatDefinition, inspect: Wrapped2026Inspect | null, core: Wrapped2026Core) => {
+    const wasOpen = openState;
+    if (!wasOpen) {
+      previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
     openState = true;
     titleEl.textContent = `Beat ${beat.code} — ${beat.eyebrow}`;
     clearNode(contentEl);
@@ -200,6 +257,7 @@ export function createInspectDrawer(onCloseCallback: () => void): {
     backdrop.hidden = false;
     sheet.hidden = false;
     root.classList.add('open');
+    if (!wasOpen) setBackgroundInert(true);
     closeBtn.focus();
   };
 

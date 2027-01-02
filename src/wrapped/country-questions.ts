@@ -55,18 +55,19 @@ function buildStrip(strip: LensStrip, value: number): HTMLElement {
     svg.appendChild(svgEl('line', { x1: x(v), x2: x(v), y1: 5, y2: 15, stroke: 'rgba(255,255,255,0.3)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
   }
   const mine = x(value);
-  svg.appendChild(svgEl('line', { x1: mine, x2: mine, y1: 1, y2: 19, stroke: 'var(--poster-accent)', 'stroke-width': 4, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+  svg.appendChild(svgEl('line', { x1: mine, x2: mine, y1: 1, y2: 19, stroke: 'var(--poster-accent, #44ff88)', 'stroke-width': 4, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
   return el('div', { className: 'q-strip-box' },
     svg,
     el('div', { className: 'q-strip-ends' }, el('span', null, strip.lo), el('span', null, strip.hi)),
   );
 }
 
-function linePath(series: number[], lo: number, hi: number, w: number, h: number, padY: number): string {
+function linePath(series: number[], lo: number, hi: number, w: number, h: number, padY: number, slots = series.length): string {
   const span = hi - lo || 1;
+  const denom = Math.max(slots - 1, 1);
   return series
     .map((v, i) => {
-      const px = series.length > 1 ? (i / (series.length - 1)) * w : w / 2;
+      const px = slots > 1 ? (i / denom) * w : w / 2;
       const py = padY + (1 - (v - lo) / span) * (h - padY * 2);
       return `${i === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`;
     })
@@ -79,11 +80,12 @@ function buildSpark(spark: QuestionSpark): HTMLElement {
   const all = spark.b ? [...spark.a, ...spark.b] : spark.a;
   const lo = spark.fixed ? spark.fixed[0] : Math.min(0, ...all);
   const hi = spark.fixed ? spark.fixed[1] : Math.max(...all, 1);
+  const slots = Math.max(spark.a.length, spark.b?.length ?? 0);
   const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, class: 'q-spark', preserveAspectRatio: 'none', role: 'img', 'aria-label': spark.caption });
   if (spark.b) {
-    svg.appendChild(svgEl('path', { d: linePath(spark.b, lo, hi, w, h, 4), fill: 'none', stroke: 'rgba(255,255,255,0.42)', 'stroke-width': 1.6, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke' }));
+    svg.appendChild(svgEl('path', { d: linePath(spark.b, lo, hi, w, h, 4, slots), fill: 'none', stroke: 'rgba(255,255,255,0.42)', 'stroke-width': 1.6, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke' }));
   }
-  svg.appendChild(svgEl('path', { d: linePath(spark.a, lo, hi, w, h, 4), fill: 'none', stroke: 'var(--poster-accent)', 'stroke-width': 2.2, 'vector-effect': 'non-scaling-stroke' }));
+  svg.appendChild(svgEl('path', { d: linePath(spark.a, lo, hi, w, h, 4, slots), fill: 'none', stroke: 'var(--poster-accent, #44ff88)', 'stroke-width': 2.2, 'vector-effect': 'non-scaling-stroke' }));
   return el('div', { className: 'q-spark-wrap' },
     el('div', { className: 'q-spark-legend' },
       el('span', null, spark.caption),
@@ -156,7 +158,7 @@ export function buildCopeCard(win: CountryWindow2026, lenses: WrappedLenses): HT
   }
   const cx = x(cope.rank);
   const cy = y(cope.growthPct);
-  svg.appendChild(svgEl('circle', { cx, cy, r: 5.5, fill: 'var(--poster-accent)', stroke: '#060908', 'stroke-width': 1.5 }));
+  svg.appendChild(svgEl('circle', { cx, cy, r: 5.5, fill: 'var(--poster-accent, #44ff88)', stroke: '#060908', 'stroke-width': 1.5 }));
   const labelRight = cx < w * 0.62;
   svg.appendChild(svgEl('text', {
     x: labelRight ? cx + 9 : cx - 9,

@@ -1406,10 +1406,10 @@ body {
 
   .wrapped-stage-grid {
     display: grid;
-    grid-template-columns: minmax(360px, 42%) minmax(500px, 58%);
+    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
     align-items: center;
-    gap: 32px;
-    padding: 12px 76px 18px;
+    gap: clamp(16px, 2.5vw, 32px);
+    padding: 12px clamp(64px, 5.5vw, 76px) 18px;
     overflow: hidden;
   }
 

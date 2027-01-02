@@ -64,6 +64,8 @@ export const EXCLUDED_DESKTOP_BUILD_ENV = {
   VITE_E2E: 'test-harness flag, never set in real builds',
   VITE_ANALYTICS_ENABLED: "self-host Docker build switch (#11477); only 'false' disables, so the unset desktop default keeps analytics on",
   VITE_LIVE_MEDIA_PANELS_ENABLED: "self-host Docker build switch (#11477); only 'false' disables, so the unset desktop default keeps the live media panels on",
+  VITE_WRAPPED_EXPLORER_ENABLED: 'web-only standalone /wrapped-2026 page flag; not used in desktop Tauri builds',
+  VITE_WRAPPED_EXPLORER_URL: 'web-only standalone /wrapped-2026 analytical explorer link override; disabled by default when unset',
 };
 
 // Workflow files are discovered rather than hand-listed so a new release or
