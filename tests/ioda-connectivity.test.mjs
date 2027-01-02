@@ -677,6 +677,23 @@ describe('IODA seeder fetch', () => {
     assert.match(error.message, /incomplete datasource coverage \(bgp 0\/3\)/);
   });
 
+  it('counts only stale signals toward a stalled feed, not no-series or too-few-points', async () => {
+    // Two of three series pass the batch guard, so coverage sees stale,
+    // too-few-points and no-series side by side. Only the stale one counts.
+    const error = await fetchIodaConnectivity({
+      nowMs: NOW,
+      retryDelayMs: 0,
+      watchlist: [['IR', 'Iran'], ['SY', 'Syria'], ['YE', 'Yemen']],
+      fetchImpl: fakeBatchFetch({
+        IR: { bgp: [...Array(27).fill(100), ...Array(14).fill(null)] },
+        SY: { bgp: [...Array(39).fill(null), 100, 100] },
+        YE: { bgp: 'omit' },
+      }),
+    }).then((result) => result, (err) => err);
+    assert.ok(error instanceof Error, 'one stale signal out of three is not enough coverage');
+    assert.match(error.message, /incomplete datasource coverage \(bgp 1\/3\) \(0 failed requests\)/);
+  });
+
   it('validate() accepts a datasource IODA stopped updating, not one that failed to fetch', () => {
     const normal = { band: 'normal', ratio: 1, latestAt: NOW, points: 41, reason: '' };
     const stale = { band: 'unknown', ratio: 0, latestAt: NOW - 7 * 3_600_000, points: 41, reason: 'stale' };
