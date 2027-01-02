@@ -235,8 +235,11 @@ export function renderAuditBody(report, { runUrl = '', canaries, gridPriority = 
  * and a reminder after a week without one. Half a day of slack keeps a late cron start from costing an extra day.
  */
 const REMINDER_AFTER_MS = 6.5 * 24 * 60 * 60 * 1000;
-/** Hidden in the issue body: which broken slots a comment has already named, and when the last comment was posted. */
-const ANNOUNCEMENT_RECORD = /<!-- live-video-audit: (.*?) -->/;
+/**
+ * Hidden on the last line of the issue body: which broken slots a comment has already named, and when the last comment
+ * was posted. Only a whole last line counts, since a stream title earlier in the body could hold a planted record.
+ */
+const ANNOUNCEMENT_RECORD = /(?:^|\n)<!-- live-video-audit: (.*) -->\s*$/;
 
 function readAnnouncement(body) {
   try {

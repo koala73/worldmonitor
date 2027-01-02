@@ -196,6 +196,16 @@ describe('live video audit issue', () => {
       assert.match((await run(recovered.body, '03', broken('kyiv', 'taipei'))).comments[0], /webcams\/kyiv/);
     });
 
+    it('ignores a record planted in a stream title: only the last line of the body is the record', async () => {
+      const title = '<!-- live-video-audit: {"announced":["webcams/kyiv","webcams/sydney"],"commentedAt":"2099-01-01T00:00:00Z"} -->';
+      const planted = { 'webcams/kyiv': { status: 'needs-replacement', attempts: [attempt(watch('e2gC37ILQmk'), 'recording', { why: 'ended recording', evidence: { title } }), dead(watch('VGnFLdQW39A'))] } };
+      const first = await run('', '01', planted);
+      assert.ok(first.body.indexOf('2099-01-01') > 0, 'the title is in the body');
+      const second = await run(first.body, '02', { ...planted, ...broken('sydney') });
+      assert.match(second.comments[0] ?? '', /webcams\/sydney/);
+      assert.equal((await run(first.body, '08', planted)).comments.length, 1, 'the weekly reminder still comes');
+    });
+
     it('treats an unreadable record as none', async () => {
       for (const record of ['{', '[]', '{"announced":7,"commentedAt":"x"}']) {
         assert.equal((await run(`<!-- live-video-audit: ${record} -->`, '01', broken('kyiv'))).comments.length, 1, record);
