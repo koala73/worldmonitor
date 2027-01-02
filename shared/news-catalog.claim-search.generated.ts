@@ -1075,11 +1075,11 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Mada Masr",
-    "url": "https://news.google.com/rss/search?q=site%3Amadamasr.com%20when%3A30d&hl=en-US&gl=US&ceid=US:en"
+    "url": "https://www.madamasr.com/en/feed/"
   },
   {
     "name": "Times of Israel",
-    "url": "https://news.google.com/rss/search?q=site%3Atimesofisrael.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
+    "url": "https://www.timesofisrael.com/news-sitemap.xml"
   },
   {
     "name": "Middle East Eye",
@@ -1143,7 +1143,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Arab Times Kuwait",
-    "url": "https://news.google.com/rss/search?q=site%3Aarabtimesonline.com+when%3A7d&hl=en&gl=US&ceid=US%3Aen"
+    "url": "https://www.arabtimesonline.com/sitemaps/newsSitemap.xml"
   },
   {
     "name": "Bahrain Mirror",
@@ -1303,7 +1303,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Saudi Gazette",
-    "url": "https://news.google.com/rss/search?q=site%3Asaudigazette.com.sa+when%3A7d&hl=en&gl=US&ceid=US%3Aen"
+    "url": "https://saudigazette.com.sa/sitemaps/news_sitemap.xml"
   },
   {
     "name": "Shafaq News",
@@ -1351,7 +1351,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Times of Oman",
-    "url": "https://news.google.com/rss/search?q=site%3Atimesofoman.com+when%3A7d&hl=en-US&gl=US&ceid=US%3Aen"
+    "url": "https://timesofoman.com/feed"
   },
   {
     "name": "Hacker News",
