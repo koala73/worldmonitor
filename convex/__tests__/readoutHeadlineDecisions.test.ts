@@ -158,6 +158,30 @@ describe("headline decisions daily readout", () => {
     expect(fact(out, /^Sent critical/)).toBe("1 shown lower, 0 not shown, of 2 sent");
   });
 
+  test("a rule the diplomacy promotion undid is not a case for that rule", async () => {
+    // Production, 2027-01-02: the cap took an LLM high to medium, the promotion raised it back to high (#13332).
+    const TRUCE = "Airborne Forces say Russian troops exploited New Year's truce to break through Ukrainian defences";
+    const out = await evaluate({
+      fields: {
+        ...fields,
+        "cap:h9": row("cap", TRUCE, { l: "high", a: "high", sv: 1, cf: 1 }),
+        "served:cap:h9": "high",
+        "lock:h10": row("lock", "Ceasefire talks resume in Doha", { kw: "medium", kc: 0.9, l: "high", a: "high", sv: 1, cf: 1 }),
+      },
+    });
+    expect(out.primaryValue).toBe("cap 3 · lock 1 · retrospective 1");
+    expect(day(out)).toMatchObject({ cap: 3, capServed: 1, lock: 1, promo: 3, llmAlertLevel: 7 });
+    expect(slot(out, /^Held by the cap \(3\)/).items.map((i: { headline: string }) => i.headline)).not.toContain(TRUCE);
+    expect(slot(out, /^Kept by the 0\.9 keyword lock \(1\)/).items).toHaveLength(1);
+    expect(fact(out, /^Raised by diplomacy/)).toBe("3");
+  });
+
+  test("a capped headline first served at the LLM's level did not reach the dashboard below it", async () => {
+    // Recorded unserved at medium against an LLM high, then promoted to high and served.
+    const out = await evaluate({ fields: { ...fields, "served:cap:h3": "high" } });
+    expect(day(out)).toMatchObject({ cap: 3, capServed: 1, capDropped: 1 });
+  });
+
   test("says so when the alert log or the trial log was only partly read", async () => {
     const clean = await evaluate();
     expect(clean.guardrails.find((g) => g.id === "side_logs_partial")?.triggered).toBe(false);
