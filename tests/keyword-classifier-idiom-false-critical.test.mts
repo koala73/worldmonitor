@@ -119,3 +119,32 @@ describe('keyword classifier: lifestyle exclusions match whole words', () => {
     assert.equal(classifyInBrowser('Russian forces shelling Kharkiv, consolidating gains in the east').level, 'high');
   });
 });
+
+describe('keyword classifier: plural "explosions" reaches high in both digest and browser', () => {
+  const EXPLOSION_HEADLINES = [
+    'Three explosions heard in Iran’s Mashhad, nature unclear, Fars reports',
+    'Several blasts reportedly heard in Iran’s Mashhad; reason for explosions unknown - The Times of Israel',
+    'Iran: Explosions hit Tehran, Mashhad — state media',
+  ];
+
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    it(`${name}: conflict explosion headlines classify as high/conflict`, () => {
+      for (const title of EXPLOSION_HEADLINES) {
+        const result = classify(title);
+        assert.equal(result.level, 'high', title);
+        assert.equal(result.category, 'conflict', title);
+      }
+    });
+
+    it(`${name}: lifestyle and figurative singular "explosion" headlines do not classify as high`, () => {
+      assert.equal(classify('Flavor explosions in summer recipes').level, 'info');
+      assert.notEqual(classify('AI startup explosion draws record investment').level, 'high');
+    });
+  }
+
+  it('digest: historical retrospectives with "explosions" still downgrade to info', () => {
+    const result = classifyByKeyword('Flashback: 1983 Beirut barracks explosions');
+    assert.equal(result.level, 'info');
+    assert.equal(result.source, 'keyword-historical-downgrade');
+  });
+});

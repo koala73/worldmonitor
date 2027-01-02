@@ -58,6 +58,7 @@ const HIGH_KEYWORDS: KeywordMap = {
   'military escalation': 'military',
   'bombing': 'conflict',
   'casualties': 'conflict',
+  'explosions': 'conflict',
   'hostage': 'terrorism',
   'terrorist': 'terrorism',
   'terror attack': 'terrorism',
