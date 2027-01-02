@@ -393,8 +393,15 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       assert.equal(r.source, 'keyword');
     });
 
-    it('current-event high: missile launch (no markers)', () => {
+    it('current-event compound critical: North Korea missile launch escalates without downgrade', () => {
       const r = classifyByKeyword('North Korea launches missile over Japan');
+      assert.equal(r.level, 'critical');
+      assert.equal(r.confidence, 0.85);
+      assert.equal(r.source, 'keyword');
+    });
+
+    it('current-event high: missile launch without escalation target stays high', () => {
+      const r = classifyByKeyword('Ballistic missile fired toward Red Sea shipping lane');
       assert.equal(r.level, 'high');
       assert.equal(r.source, 'keyword');
     });

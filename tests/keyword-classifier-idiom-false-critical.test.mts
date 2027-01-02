@@ -115,8 +115,64 @@ describe('keyword classifier: lifestyle exclusions match whole words', () => {
     });
   }
 
-  it('browser: "shelling", a browser-only keyword, survives "consolidating"', () => {
-    assert.equal(classifyInBrowser('Russian forces shelling Kharkiv, consolidating gains in the east').level, 'high');
+  it('both classifiers: "shelling" survives "consolidating"', () => {
+    for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+      assert.equal(
+        classify('Russian forces shelling Kharkiv, consolidating gains in the east').level,
+        'high',
+        name,
+      );
+    }
+  });
+});
+
+describe('keyword classifier: unified digest and browser parity', () => {
+  const STRIKE_AND_CONFLICT_HEADLINES: Array<[string, 'critical' | 'high' | 'medium', number]> = [
+    ['U.S. and Israel launch major strikes against Iran', 'critical', 0.85],
+    ['The U.S. and Israel have launched new strikes against Iran', 'critical', 0.85],
+    ['US, Israel launch new strikes on Iran', 'critical', 0.85],
+    ['Iran retaliates against regional bases', 'critical', 0.85],
+    ['US, Israel launch new major combat operations against Iran as war spreads across region', 'critical', 0.85],
+    ['Colombia Military Kills 29 In Strike On Drug Trafficking Group – President', 'high', 0.8],
+    ['Russia-Ukraine New Year ceasefire ends', 'medium', 0.7],
+  ];
+
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    it(`${name}: "strikes deal" idiom is blanked without hiding real threats`, () => {
+      assert.equal(classify('Company strikes a deal with union').level, 'info');
+      const dealMixed = classify('US strikes deal with allies on air defense after missile attack');
+      assert.ok(['high', 'critical'].includes(dealMixed.level), dealMixed.level);
+    });
+
+    it(`${name}: breaking strike, escalation, and ceasefire headlines stay in parity`, () => {
+      for (const [title, expectedLevel, expectedConfidence] of STRIKE_AND_CONFLICT_HEADLINES) {
+        const result = classify(title);
+        assert.equal(result.level, expectedLevel, title);
+        assert.equal(result.confidence, expectedConfidence, title);
+      }
+    });
+  }
+
+  it('digest: contextual Iran-strike critical matches stay below 0.9 so LLM cache can downgrade secondary coverage', () => {
+    for (const title of [
+      'Buy Gold Now Or Wait? What The Latest Iran Strikes Could Mean For Your Wallet - NDTV Profit',
+      'Renewed attacks on Iran put fresh upward pressure on oil prices - Reuters',
+      'US-Israel War on Iran: Latest Updates - Garowe Online',
+    ]) {
+      const result = classifyByKeyword(title);
+      assert.equal(result.level, 'critical', title);
+      assert.ok(result.confidence < 0.9, `${title} had confidence ${result.confidence}`);
+    }
+  });
+
+  it('digest and browser: historical retrospectives downgrade critical/high matches identically', () => {
+    const title = 'Flashback: 1983 Beirut barracks explosions';
+    const digest = classifyByKeyword(title);
+    const browser = classifyInBrowser(title);
+    assert.equal(digest.level, 'info');
+    assert.equal(digest.source, 'keyword-historical-downgrade');
+    assert.equal(browser.level, 'info');
+    assert.equal(browser.source, 'keyword');
   });
 });
 
