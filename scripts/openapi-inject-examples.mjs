@@ -990,7 +990,7 @@ function getGoldIntelligenceExample() {
 function getGmxOpenInterestExample() {
   return {
     ts: 1798824362223,
-    fetchedAt: '2026-01-01T17:26:02.223Z',
+    fetchedAt: new Date(1798824362223).toISOString(),
     network: 'arbitrum',
     unavailable: false,
     markets: [

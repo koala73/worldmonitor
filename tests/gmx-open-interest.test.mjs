@@ -146,7 +146,7 @@ describe('GMX seeder', () => {
     await fetchGmxMarkets(async (url, init) => {
       request = { url, init };
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    });
+    }, { readCooldown: async () => 0, recordCooldown: async () => true });
     assert.equal(request.url, BITPONT_GMX_MARKETS_URL);
     assert.equal(request.init.method, 'GET');
     assert.ok(request.init.headers['User-Agent']);
@@ -216,7 +216,7 @@ describe('GMX seeder', () => {
 
   it('rejects a non-JSON content type', async () => {
     await assert.rejects(
-      () => fetchGmxMarkets(async () => new Response('<html>', { status: 200, headers: { 'Content-Type': 'text/html' } })),
+      () => fetchGmxMarkets(async () => new Response('<html>', { status: 200, headers: { 'Content-Type': 'text/html' } }), { readCooldown: async () => 0, recordCooldown: async () => true }),
       /content-type/,
     );
   });

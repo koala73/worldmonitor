@@ -26,6 +26,9 @@ interface GmxView {
   /** long / (long + short) as 0-1; null when zero total, unavailable or stale. */
   longShare: number | null;
   stale: boolean;
+  unavailable: boolean;
+  updatedAt: number;
+  snapshotTs: number;
 }
 
 interface FlowSnapshot {
@@ -91,6 +94,7 @@ function mapGmxMarkets(raw: unknown, now = Date.now()): GmxView[] {
   const markets = (raw as { markets?: unknown }).markets;
   if (!Array.isArray(markets) || markets.length === 0) return [];
   const fresh = applyGmxFreshness(raw as { ts?: number; markets: Array<{ symbol?: string; longShare?: number | null; updatedAt?: number; stale?: boolean; unavailable?: boolean }> }, now);
+  const snapshotTs = Number((raw as { ts?: unknown }).ts);
   const out: GmxView[] = [];
   for (const meta of GMX_MARKETS) {
     const market = fresh.markets?.find((entry) => entry?.symbol === meta.symbol);
@@ -102,14 +106,20 @@ function mapGmxMarkets(raw: unknown, now = Date.now()): GmxView[] {
       symbol: meta.symbol,
       longShare: market.stale || market.unavailable ? null : share,
       stale: Boolean(market.stale),
+      unavailable: Boolean(market.unavailable),
+      updatedAt: Number.isFinite(market.updatedAt) ? Number(market.updatedAt) : 0,
+      snapshotTs: Number.isFinite(snapshotTs) ? snapshotTs : 0,
     });
   }
   return out;
 }
 
-function renderGmxSection(markets: GmxView[]): string {
+function renderGmxSection(markets: GmxView[], now = Date.now()): string {
   if (markets.length === 0) return '';
-  const rows = markets.map((market) => {
+  const rows = markets.map((retained) => {
+    // Retained rows can outlive the 15-minute freshness window, so re-check
+    // each row's snapshot and market clocks at render time.
+    const market = applyGmxFreshness({ ts: retained.snapshotTs, markets: [retained] }, now).markets?.[0] ?? retained;
     const longPct = market.longShare == null ? null : displayedPercent(market.longShare, 2);
     const shortPct = longPct == null || market.longShare == null ? null : displayedPercent(1 - market.longShare, 2);
     const split = longPct == null || shortPct == null
@@ -279,8 +289,16 @@ export class PositioningPanel extends Panel {
         };
       }
 
+      const needsGmxFallback = gmxMarkets.length === 0;
+      // Commit healthy hydrated Hyperliquid cards before awaiting the GMX
+      // fallback; a slow GMX RPC must not stall the venue that already loaded.
+      if (flowFromHydration && needsGmxFallback) {
+        this._flow = { ...flowFromHydration, gmxMarkets: [], unavailable: false };
+        this._render();
+      }
+
       const client = getMarketClient();
-      if (gmxMarkets.length === 0) {
+      if (needsGmxFallback) {
         try {
           const gmxResp = await client.getGmxOpenInterest({});
           if (!this.element?.isConnected) return false;
@@ -319,12 +337,15 @@ export class PositioningPanel extends Panel {
       if (flow) {
         this._flow = { ...flow, gmxMarkets };
       } else if (gmxMarkets.length > 0) {
-        // Hyperliquid is unavailable or failed; keep the readable GMX rows and
-        // show the warmup notice for the missing venue instead of hiding both.
-        this._flow = {
-          warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [],
-          gmxMarkets, unavailable: false,
-        };
+        // Hyperliquid is unavailable or failed while GMX responded. Keep any
+        // previously loaded Hyperliquid cards instead of clearing them; only a
+        // fresh panel with no prior Hyperliquid data shows the warmup notice.
+        const prior = this._flow;
+        const hasPriorCards = Boolean(prior && !prior.unavailable
+          && (prior.commodityAssets.length + prior.cryptoAssets.length + prior.fxAssets.length) > 0);
+        this._flow = hasPriorCards && prior
+          ? { ...prior, gmxMarkets, unavailable: false }
+          : { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], gmxMarkets, unavailable: false };
       } else if (!this._flow) {
         this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], gmxMarkets: [], unavailable: true };
       }

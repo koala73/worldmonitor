@@ -265,4 +265,75 @@ describe('PositioningPanel', () => {
     expect(panel.getElement().querySelectorAll('.pos-card').length).toBeGreaterThan(0);
     errorSpy.mockRestore();
   });
+
+  it('renders hydrated Hyperliquid cards before a slow GMX fallback settles', async () => {
+    hydrated.set('hyperliquidFlow', {
+      assets: [{ symbol: 'BTC', display: 'BTC', group: 'crypto', funding: 0.0001, composite: 10, sparkOi: [] }],
+    });
+    let releaseGmx: (value: unknown) => void = () => {};
+    rpcState.gmx = new Promise((resolve) => { releaseGmx = resolve; });
+    const panel = new PositioningPanel();
+    document.body.appendChild(panel.getElement());
+    const pending = panel.fetchData();
+    await vi.advanceTimersByTimeAsync(CONTENT_DEBOUNCE_MS);
+
+    expect(rpcCalls).toContain('getGmxOpenInterest');
+    expect(panel.getElement().querySelectorAll('.pos-card').length).toBeGreaterThan(0);
+
+    releaseGmx({ unavailable: true, markets: [] });
+    await pending;
+  });
+
+  it('rechecks retained GMX rows at render time and suppresses an expired split', async () => {
+    const now = Date.now();
+    hydrated.set('hyperliquidFlow', {
+      assets: [{ symbol: 'BTC', display: 'BTC', group: 'crypto', funding: 0.0001, composite: 10, sparkOi: [] }],
+    });
+    hydrated.set('gmxOpenInterest', {
+      network: 'arbitrum',
+      ts: now,
+      markets: [
+        { symbol: 'BTC', display: 'BTC', longInterest: '1', shortInterest: '1', longShare: 0.5198, updatedAt: now, stale: false, unavailable: false },
+      ],
+    });
+    const panel = new PositioningPanel();
+    document.body.appendChild(panel.getElement());
+    await panel.fetchData();
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+    expect(panel.getElement().querySelector('.pos-gmx__split')?.textContent).toBe('Long 51.98% / Short 48.02%');
+
+    // Refresh with no fresh venue data: the panel retains its rows, but the
+    // 15-minute limit has passed so the split must be suppressed.
+    hydrated.clear();
+    vi.setSystemTime(now + 16 * 60_000);
+    await panel.fetchData();
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+
+    const row = panel.getElement().querySelector('.pos-gmx__row');
+    expect(row?.textContent?.replace(/\s+/g, ' ').trim()).toBe('BTC stale --');
+  });
+
+  it('preserves prior Hyperliquid cards when a refresh fails but GMX succeeds', async () => {
+    const now = Date.now();
+    hydrated.set('hyperliquidFlow', {
+      assets: [{ symbol: 'BTC', display: 'BTC', group: 'crypto', funding: 0.0001, composite: 10, sparkOi: [] }],
+    });
+    const panel = new PositioningPanel();
+    document.body.appendChild(panel.getElement());
+    await panel.fetchData();
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+    expect(panel.getElement().querySelectorAll('.pos-card').length).toBe(1);
+
+    hydrated.set('hyperliquidFlow', { unavailable: true, assets: [] });
+    hydrated.set('gmxOpenInterest', {
+      network: 'arbitrum',
+      ts: now,
+      markets: [{ symbol: 'BTC', display: 'BTC', longInterest: '1', shortInterest: '1', longShare: 0.5198, updatedAt: now, stale: false, unavailable: false }],
+    });
+    await panel.fetchData();
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+
+    expect(panel.getElement().querySelectorAll('.pos-card').length).toBe(1);
+    expect(panel.getElement().querySelector('.pos-gmx__split')?.textContent).toBe('Long 51.98% / Short 48.02%');
+  });
 });
