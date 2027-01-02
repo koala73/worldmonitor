@@ -194,14 +194,18 @@ export function matchedAnchorId(decision, variant) {
 
 /**
  * The canonical same-edition anchors (`[{ id, title }]`) when a compound
- * rewrite check unanimously matched two or more anchors on `variant`, or null
- * for a single-anchor match, split vote, cooldown, or cross-edition match.
+ * rewrite check unanimously matched two or more single-event anchors on
+ * `variant`, or null for a single-anchor match, split vote, cooldown,
+ * cross-edition match, or when any matched anchor is itself a multi-event
+ * roundup (where folding could grant a receipt for an unseen clause).
  */
 export function matchedCompoundAnchors(decision, variant) {
   if (!decision || decision.cooldown || !decision.compound || !decision.unanimousCompound) return null;
   if (typeof variant !== 'string' || !variant || !Array.isArray(decision.anchors) || decision.anchors.length < 2) return null;
   const prefix = `${variant}:`;
-  return decision.anchors.every(a => typeof a?.id === 'string' && a.id.startsWith(prefix) && typeof a.title === 'string')
+  return decision.anchors.every(a =>
+    typeof a?.id === 'string' && a.id.startsWith(prefix)
+    && typeof a.title === 'string' && !isMultiEventAnchorTitle(a.title))
     ? decision.anchors
     : null;
 }
@@ -387,6 +391,32 @@ const THREAT_INFINITIVE = new RegExp(String.raw`^to\s+\p{Ll}+((?:\s+${INFINITIVE
 // An event or development named as the subject, or where a target belongs
 // ("warns 12 Killed in Jeddah Port Attack").
 const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?|sanctions?|blockades?|embargo|ceasefire|truce|collapses?|siege|offensive|coup|crisis|outbreak|shortages?|escalation|closures?|shutdown|flood(?:s|ing)?|storms?|quake|earthquake|eruption|cyclone|hurricane|typhoon|famine|drought|tariffs?|wildfires?|blaze|standoff|volcano|landslides?|tsunami|heatwave|epidemic|pandemic|virus|protests?|unrest|riots?|violence|fighting|clashes|dispute|outage|blackout|spill|leak|cyberattack|hack)\b/i;
+
+function isMultiEventAnchorTitle(title) {
+  if (compoundClauses(title).length >= 2) return true;
+  const text = cleanTitle(title).replace(TRAILING_PUBLISHER_SUFFIX, '').trim();
+  if (!text) return false;
+  // Also catch shorter semicolon roundups and comma-joined two-event headlines
+  // so folding a compound headline into an earlier roundup never grants a
+  // receipt for a clause the new headline did not report.
+  if (CLAUSE_SEPARATOR.test(text)) {
+    const semiParts = text.split(CLAUSE_SEPARATOR).map(s => s.trim()).filter(Boolean);
+    const eventParts = semiParts.filter((p, i) => CLAUSE_EVENT_WORD.test(i === 0 ? p.replace(RUBRIC_PREFIX, '') : p));
+    if (eventParts.length >= 2) return true;
+  }
+  const commaParts = text.split(/,\s+/);
+  if (commaParts.length >= 2) {
+    let eventClauses = 0;
+    for (let i = 0; i < commaParts.length; i++) {
+      const core = i === 0 ? commaParts[i].replace(RUBRIC_PREFIX, '') : commaParts[i];
+      if (clauseWordCount(commaParts[i], { isFirst: i === 0 }) >= MIN_COMPOUND_CLAUSE_WORDS && CLAUSE_EVENT_WORD.test(core)) {
+        eventClauses += 1;
+        if (eventClauses >= 2) return true;
+      }
+    }
+  }
+  return false;
+}
 
 function isThreatOnlyClause(clause) {
   const threat = THREAT_CLAUSE.exec(clause);
@@ -1065,6 +1095,7 @@ export async function recordAlertAnchor(event, userIds, {
   const compoundTargets = !matched && Array.isArray(matchedAnchors)
     ? matchedAnchors.filter((a, i, arr) =>
       typeof a?.id === 'string' && a.id.startsWith(`${event.variant}:`) && a.id !== id
+      && typeof a?.title === 'string' && !isMultiEventAnchorTitle(a.title)
       && arr.findIndex(b => b?.id === a.id) === i)
     : [];
   const foldedCompound = compoundTargets.length >= 2;
@@ -1093,14 +1124,40 @@ export async function recordAlertAnchor(event, userIds, {
       if (refreshedAnchor) {
         commands.push(['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000]);
       }
-      // Count one delivered compound alert once in deliveryRecipientsKey (on the
-      // primary constituent anchor) so cluster pacing never double-counts it.
-      if (directReceipts.length) {
-        commands.push(
-          ['ZREMRANGEBYSCORE', deliveryRecipientsKey(compoundTargets[0].id), '-inf', now - STORY_COOLDOWN_WINDOW_MS],
-          ['ZADD', deliveryRecipientsKey(compoundTargets[0].id), ...directReceipts],
-          ['EXPIRE', deliveryRecipientsKey(compoundTargets[0].id), STORY_COOLDOWN_WINDOW_MS / 1000],
+      // Record each user's compound delivery in one constituent anchor's
+      // deliveryRecipientsKey — choosing the first constituent anchor where
+      // that user does not already hold a fresh delivery receipt — so a user
+      // who previously got A and now receives A+B counts as 2 deliveries for
+      // cluster pacing, while a user who had neither still counts as 1.
+      if (directUsers.length) {
+        const cooldownCutoff = now - STORY_COOLDOWN_WINDOW_MS;
+        const deliveryTargetIds = compoundTargets.map(t => t.id);
+        const existingDeliveries = await readUserAnchorScores(
+          deliveryRecipientsKey, deliveryTargetIds, directUsers, pipeline, 1, 1_000,
         );
+        const deliveriesByTarget = new Map();
+        for (let u = 0; u < directUsers.length; u++) {
+          let chosenId = compoundTargets[0].id;
+          if (existingDeliveries) {
+            for (let t = 0; t < deliveryTargetIds.length; t++) {
+              const raw = existingDeliveries[t]?.result?.[u];
+              const score = raw != null ? Number(raw) : NaN;
+              if (!Number.isFinite(score) || score <= cooldownCutoff) {
+                chosenId = deliveryTargetIds[t];
+                break;
+              }
+            }
+          }
+          if (!deliveriesByTarget.has(chosenId)) deliveriesByTarget.set(chosenId, []);
+          deliveriesByTarget.get(chosenId).push(now, directUsers[u]);
+        }
+        for (const [targetId, pairs] of deliveriesByTarget) {
+          commands.push(
+            ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', cooldownCutoff],
+            ['ZADD', deliveryRecipientsKey(targetId), ...pairs],
+            ['EXPIRE', deliveryRecipientsKey(targetId), STORY_COOLDOWN_WINDOW_MS / 1000],
+          );
+        }
       }
     }
     if (exactReceipts.length) {

@@ -2332,4 +2332,97 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       assert.equal(h.calls.judge.length, 0);
     } finally { h.restore(); }
   });
+
+  it('does not fold compound recipients into an earlier multi-event roundup anchor so unseen clauses still alert', async () => {
+    const AB_ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
+    const C_MOAB = 'U.S. drops "Mother of All Bombs" on Iran, official says';
+    const AC_ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US drops "Mother of All Bombs" on Iran';
+    const B_JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
+    const multiVector = (text) => {
+      const v = new Array(512).fill(0);
+      const a = /riyadh/i.test(text);
+      const b = /fighter jet/i.test(text);
+      const c = /mother of all bombs/i.test(text);
+      const norm = Math.sqrt((a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0)) || 1;
+      if (a) v[0] = 1 / norm;
+      if (b) v[1] = 1 / norm;
+      if (c) v[2] = 1 / norm;
+      if (!a && !b && !c) v[3] = 1;
+      return v;
+    };
+    const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
+    try {
+      await relay.processEvent(alert(AB_ROUNDUP, 'full'));
+      await relay.processEvent(alert(C_MOAB, 'full'));
+
+      // AC_ROUNDUP matches [AB_ROUNDUP, C_MOAB] unanimously: user-ab-c is skipped,
+      // user-new receives AC_ROUNDUP (learns A and C, NEVER B!).
+      h.calls.sends.length = 0;
+      h.state.users = ['user-ab-c', 'user-new'];
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        return JSON.stringify({ same: [slots.find(s => s.title === AB_ROUNDUP).n, slots.find(s => s.title === C_MOAB).n] });
+      };
+      await relay.processEvent(alert(AC_ROUNDUP, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-new']);
+      assert.equal(h.record().anchored, true, 'must not fold into a multi-event roundup anchor');
+      const abId = `full:${newsPublisherCoverageKey(AB_ROUNDUP).split(':').pop()}`;
+      const acId = `full:${newsPublisherCoverageKey(AC_ROUNDUP).split(':').pop()}`;
+      assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${abId}`)?.has('user-new') ?? false, false, 'user-new must NOT receive an AB_ROUNDUP receipt for unseen story B');
+      assert.ok(h.zsets.get(`news:alert-anchor-recipients:v1:${acId}`)?.has('user-ab-c'), 'spawned AC_ROUNDUP anchor still carries primary-skipped user-ab-c');
+
+      // Later B-only headline matches AB_ROUNDUP: user-ab-c is skipped, user-new MUST receive B!
+      h.calls.sends.length = 0;
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        return JSON.stringify({ same: slots.find(s => s.title === AB_ROUNDUP).n });
+      };
+      await relay.processEvent(alert(B_JET, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-new'], 'user-new never saw B and must still be alerted');
+    } finally { h.restore(); }
+  });
+
+  it('preserves distinct cluster-pacing delivery count when a user with A receives an A+B compound roundup', async () => {
+    const A = 'Two oil tankers hit by explosions in Strait of Hormuz';
+    const B = 'Bulk carrier struck by projectile in Strait of Hormuz';
+    const AB = 'Two oil tankers hit by explosions in Strait of Hormuz as bulk carrier struck by projectile';
+    const C = 'Third vessel reports blast in Strait of Hormuz';
+    const h = installHarness({
+      users: ['user-a'],
+      verdict: '{"same": 0}',
+      vector: () => { const v = new Array(512).fill(0); v[0] = 1; return v; },
+    });
+    try {
+      // user-a receives A (delivery #1); user-b receives B (delivery #1).
+      await relay.processEvent(alert(A, 'full'));
+      h.state.users = ['user-b'];
+      await relay.processEvent(alert(B, 'full'));
+
+      // AB matches [A, B] unanimously: user-a receives AB (delivery #2), user-fresh receives AB (delivery #1).
+      h.calls.sends.length = 0;
+      h.state.users = ['user-a', 'user-fresh'];
+      h.state.verdict = (body) => {
+        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+        return JSON.stringify({ same: [slots.find(s => s.title === A).n, slots.find(s => s.title === B).n] });
+      };
+      await relay.processEvent(alert(AB, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-a', 'chat-user-fresh']);
+
+      const aId = `full:${newsPublisherCoverageKey(A).split(':').pop()}`;
+      const bId = `full:${newsPublisherCoverageKey(B).split(':').pop()}`;
+      // user-a must have fresh delivery receipts on BOTH A and B (2 distinct deliveries);
+      // user-fresh must have a delivery receipt on only ONE of them (1 delivery).
+      assert.equal(h.zsets.get(`news:alert-anchor-deliveries:v1:${aId}`)?.has('user-a'), true);
+      assert.equal(h.zsets.get(`news:alert-anchor-deliveries:v1:${bId}`)?.has('user-a'), true);
+      const freshSlots = [aId, bId].filter(id => h.zsets.get(`news:alert-anchor-deliveries:v1:${id}`)?.has('user-fresh')).length;
+      assert.equal(freshSlots, 1);
+
+      // Weakly corroborated 3rd alert C in the same cluster: user-a (2 deliveries) is paced,
+      // while user-fresh (1 delivery) still receives it.
+      h.calls.sends.length = 0;
+      h.state.verdict = '{"same": 0}';
+      await relay.processEvent(alert(C, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-fresh'], 'user-a must be paced after 2 deliveries (A + AB) while user-fresh (1 delivery) still receives C');
+    } finally { h.restore(); }
+  });
 });
