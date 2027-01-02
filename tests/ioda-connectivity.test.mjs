@@ -169,6 +169,18 @@ describe('IODA short-window readings', () => {
     const s = series(Array(48).fill(100));
     assert.equal(scoreSeries(s, undefined, endOf(s)).reason, 'fetch-failed');
   });
+
+  // A feed that stays stalled for weeks loses its saved baselines too. Its
+  // readings must still read stale, or the seeder stops counting the feed as
+  // stalled and keeps last-good again.
+  it('reads old or empty readings as stale even without a usable baseline', () => {
+    const old = series(Array(48).fill(100));
+    const empty = series(Array(48).fill(null));
+    for (const saved of [undefined, { baseline: null, points: 3 }]) {
+      assert.equal(scoreSeries(old, saved, endOf(old) + MAX_READING_AGE_MS + 1).reason, 'stale');
+      assert.equal(scoreSeries(empty, saved, endOf(empty)).reason, 'stale');
+    }
+  });
 });
 
 describe('IODA worse-of-two rule', () => {
