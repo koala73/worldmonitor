@@ -119,4 +119,35 @@ describe('the aviation client attaches Pro credentials on metered routes', () =>
     assert.equal(second[0]?.flightNumber, 'AA1');
     assert.equal(airportBoardCalls, 2, 'partial boards must not be retained in the client cache');
   });
+  it('does not cache a flight-status lookup the provider could not answer', async () => {
+    let statusCalls = 0;
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : (input as Request).url ?? String(input);
+      if (url.includes('get-flight-status')) statusCalls++;
+      return new Response(JSON.stringify({ flights: [], source: 'budget', cacheHit: false }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const { fetchFlightStatus } = await import('../src/services/aviation/index.ts');
+    await fetchFlightStatus('QQ901');
+    await fetchFlightStatus('QQ901');
+
+    assert.equal(statusCalls, 2, 'an unavailable lookup must not be served from the client cache');
+  });
+
+  it('sends today (UTC) for a flight-status lookup without a date', async () => {
+    const urls: string[] = [];
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      urls.push(typeof input === 'string' ? input : (input as Request).url ?? String(input));
+      return new Response(JSON.stringify({ flights: [], source: 'aviationstack', cacheHit: false }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const { fetchFlightStatus } = await import('../src/services/aviation/index.ts');
+    await fetchFlightStatus('QQ902');
+
+    const call = urls.find(u => u.includes('get-flight-status'));
+    assert.ok(call);
+    assert.equal(new URL(call, 'https://x.test').searchParams.get('date'), new Date().toISOString().slice(0, 10));
+  });
 });

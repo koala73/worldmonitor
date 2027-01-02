@@ -747,8 +747,8 @@ paths:
                     type: string
                 - name: date
                   in: query
-                  description: Departure date in ISO 8601 format (e.g., "2026-03-05").
-                  required: true
+                  description: Departure date in ISO 8601 format (e.g., "2026-03-05"). Defaults to today (UTC).
+                  required: false
                   example: "2026-01-15"
                   schema:
                     type: string
@@ -2641,13 +2641,12 @@ components:
                     description: IATA flight number (e.g., "TK1952").
                 date:
                     type: string
-                    description: Departure date in ISO 8601 format (e.g., "2026-03-05").
+                    description: Departure date in ISO 8601 format (e.g., "2026-03-05"). Defaults to today (UTC).
                 origin:
                     type: string
                     description: Optional origin airport IATA code to disambiguate.
             required:
                 - flightNumber
-                - date
             description: GetFlightStatusRequest specifies a flight to look up.
         GetFlightStatusResponse:
             type: object

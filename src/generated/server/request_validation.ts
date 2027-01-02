@@ -262,7 +262,7 @@ export const GENERATED_MESSAGE_RULES = {
       },
       "date": {
         "kind": "string",
-        "required": true,
+        "ignore": "IGNORE_IF_ZERO_VALUE",
         "stringLen": 10,
         "stringMaxBytes": 65536
       },
