@@ -18,6 +18,8 @@ import { PINNED_WEBCAMS_KEY, normalizePinnedWebcamsPreference } from '../../shar
 
 const MAX_IMPORT_SIZE_BYTES = 5 * 1024 * 1024;
 
+const WORLD_CLOCK_KEY = 'worldmonitor-world-clock-cities';
+
 const SETTINGS_KEYS: readonly string[] = [
   ...CLOUD_SYNC_KEYS,
   // device-local / export-only (excluded from cloud sync)
@@ -36,7 +38,25 @@ const SETTINGS_KEYS: readonly string[] = [
   'map-pinned',
   'mobile-map-collapsed',
   'positive-threshold',
+  'wm-locale-explicit',
+  'wm-map-news-flash',
+  'wm-badge-animation',
+  'wm-alert-popup-enabled',
+  'worldmonitor-panel-collapsed',
+  WORLD_CLOCK_KEY,
+  'worldmonitor-trending-config-v1',
+  'telegram:watchlist:v1',
+  'wm-webcam-marker-mode',
+  'worldmonitor-mission-preset-v1',
 ];
+
+// Each news panel's own sort order (NewsPanel.sortStorageKey).
+const NEWS_SORT_KEY_RE = /^wm_sort_(?:full|tech|finance|commodity|energy|happy)_[\w-]{1,64}$/;
+
+// App.ts switches on each language's own sources once and then sets this
+// marker. It travels with the language, or the first start after an import
+// would switch on sources that the same backup lists as off.
+const LOCALE_BOOST_KEY_RE = /^worldmonitor-locale-boost-[a-z]{2,3}$/;
 
 // src/services/tab-store.ts keeps two per-variant keys: the dashboard tabs
 // (`worldmonitor-tabs-v1:<variant>`) and the panels new tabs start with
@@ -54,6 +74,8 @@ function tabStoreKeyFamily(key: string): TabStoreKeyFamily | null {
 function isSettingsKey(key: string): boolean {
   return SETTINGS_KEYS.includes(key)
     || /^(?:worldmonitor-panels|worldmonitor-layers|worldmonitor-disabled-feeds)-(?:full|tech|finance|commodity|energy|happy)$/.test(key)
+    || NEWS_SORT_KEY_RE.test(key)
+    || LOCALE_BOOST_KEY_RE.test(key)
     || tabStoreKeyFamily(key) !== null;
 }
 
@@ -183,6 +205,9 @@ async function parseImportedEntries(parsed: unknown): Promise<Array<[string, str
   const encoder = new TextEncoder();
   for (const [key, value] of Object.entries(parsed.data)) {
     if (!isSettingsKey(key)) continue;
+    // Without the source list it belongs to, the marker would stop this browser
+    // from ever switching on the sources of the restored language.
+    if (LOCALE_BOOST_KEY_RE.test(key) && !('worldmonitor-disabled-feeds' in parsed.data)) continue;
     // Pinned webcams accept any input shape here and are re-serialized through
     // the shared normalizer, matching the browser-store write path; every
     // other setting must already be a stored string.
@@ -191,7 +216,7 @@ async function parseImportedEntries(parsed: unknown): Promise<Array<[string, str
       throw new Error(`Invalid setting: ${key} must be a string.`);
     }
     const size = encoder.encode(stored).length;
-    decodedBytes += size;
+    decodedBytes += size + key.length;
     if (size > 256 * 1024 || decodedBytes > 1024 * 1024) throw new Error('Settings payload is too large.');
     // Tab-store values are admitted under the same shape rules the app reads
     // storage with. Unusable ones are skipped, not fatal: the rest of the
@@ -294,6 +319,11 @@ export function importSettings(file: File): Promise<ImportResult> {
         // The imported panels are the imported active tab's.
         if (importedKeys.includes('worldmonitor-panels')) safeStorageRemove(LIVE_LAYOUT_TAB_KEY);
         invalidatePanelStorageCacheForKeys(importedKeys);
+        // An open World Clock keeps its cities in memory and would save them over the
+        // imported ones. It re-reads them on a storage event, which the browser does
+        // not send to the window that wrote the value.
+        const clock = entries.find(([key]) => key === WORLD_CLOCK_KEY);
+        if (clock) window.dispatchEvent(new StorageEvent('storage', { key: clock[0], newValue: clock[1] }));
         invalidateFrameworkCache();
         const keysImported = entries.length;
 
