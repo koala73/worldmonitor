@@ -37,6 +37,7 @@ import {
 import {
   IODA_DATASOURCES,
   IODA_WATCHLIST,
+  MAX_READING_AGE_MS,
   READINGS_DAYS,
   BASELINE_DAYS,
   buildCountryRecord,
@@ -97,9 +98,25 @@ export const IODA_PUBLISH_RESERVE_MS = 30_000;
  * datasource. A mostly-unknown or single-datasource payload would replace a
  * real dual-signal list with "not measured" and hide outages visible only on
  * the missing feed.
+ *
+ * A signal that reads `stale` still counts toward its datasource: IODA sent the
+ * series but has no reading in the last six hours, so the feed itself has
+ * stopped updating (BGP for every country, 2027-01-01). Last-good cannot cover
+ * that gap, because its readings of that feed expire at the same age, so keeping
+ * it would only freeze the other datasource's fresh readings.
  */
 export const MIN_MEASURED_SHARE = 0.5;
 const SIGNAL_FIELD_BY_DATASOURCE = Object.freeze({ 'ping-slash24': 'activeProbing', bgp: 'bgp' });
+
+/** The datasources with fewer than `minRequired` countries measured or stale, as `[datasource, count]`. */
+function uncoveredDatasources(records, minRequired) {
+  return IODA_DATASOURCES
+    .map((ds) => [ds, records.filter((record) => {
+      const signal = record?.[SIGNAL_FIELD_BY_DATASOURCE[ds]];
+      return signal?.band && (signal.band !== 'unknown' || signal.reason === 'stale');
+    }).length])
+    .filter(([, count]) => count < minRequired);
+}
 
 export function sleepWithSignal(ms, signal) {
   if (!(ms > 0) || signal?.aborted) return Promise.resolve();
@@ -340,9 +357,7 @@ export async function fetchIodaConnectivity({
 
   const minRequired = Math.ceil(watchlist.length * MIN_MEASURED_SHARE);
   const measured = records.filter((record) => record.band !== 'unknown').length;
-  const degradedDatasources = IODA_DATASOURCES
-    .map((ds) => [ds, records.filter((record) => record[SIGNAL_FIELD_BY_DATASOURCE[ds]]?.band !== 'unknown').length])
-    .filter(([, count]) => count < minRequired);
+  const degradedDatasources = uncoveredDatasources(records, minRequired);
 
   if (measured < minRequired || degradedDatasources.length > 0) {
     const detail = degradedDatasources.length > 0 && measured >= minRequired
@@ -356,6 +371,13 @@ export async function fetchIodaConnectivity({
     error.nonRetryable = true;
     throw error;
   }
+  for (const datasource of IODA_DATASOURCES) {
+    const stale = records.map((record) => record[SIGNAL_FIELD_BY_DATASOURCE[datasource]]).filter((signal) => signal.reason === 'stale');
+    if (stale.length < minRequired) continue;
+    const newestAt = Math.max(0, ...stale.map((signal) => signal.latestAt));
+    const newest = newestAt > 0 ? ` (newest ${((nowMs - newestAt) / HOUR_MS).toFixed(1)}h old)` : '';
+    console.warn(`  IODA ${datasource}: no reading in the last ${MAX_READING_AGE_MS / HOUR_MS}h for ${stale.length}/${watchlist.length} countries${newest}; IODA has stopped updating it, publishing it as unknown`);
+  }
   console.log(`  IODA: ${measured}/${watchlist.length} countries measured, ${failedRequests} failed requests${skipped}`);
   return { countries: records, measuredCount: measured, watchlistSize: watchlist.length };
 }
@@ -364,9 +386,7 @@ export function validate(data) {
   if (!data || !Array.isArray(data.countries) || data.countries.length === 0) return false;
   const minRequired = Math.ceil(data.countries.length * MIN_MEASURED_SHARE);
   const measured = data.countries.filter((c) => c?.band && c.band !== 'unknown').length;
-  const activeProbing = data.countries.filter((c) => c?.activeProbing?.band && c.activeProbing.band !== 'unknown').length;
-  const bgp = data.countries.filter((c) => c?.bgp?.band && c.bgp.band !== 'unknown').length;
-  return measured >= minRequired && activeProbing >= minRequired && bgp >= minRequired;
+  return measured >= minRequired && uncoveredDatasources(data.countries, minRequired).length === 0;
 }
 
 export function declareRecords(data) {

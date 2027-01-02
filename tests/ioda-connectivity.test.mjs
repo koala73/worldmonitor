@@ -169,6 +169,18 @@ describe('IODA short-window readings', () => {
     const s = series(Array(48).fill(100));
     assert.equal(scoreSeries(s, undefined, endOf(s)).reason, 'fetch-failed');
   });
+
+  // A feed that stays stalled for weeks loses its saved baselines too. Its
+  // readings must still read stale, or the seeder stops counting the feed as
+  // stalled and keeps last-good again.
+  it('reads old or empty readings as stale even without a usable baseline', () => {
+    const old = series(Array(48).fill(100));
+    const empty = series(Array(48).fill(null));
+    for (const saved of [undefined, { baseline: null, points: 3 }]) {
+      assert.equal(scoreSeries(old, saved, endOf(old) + MAX_READING_AGE_MS + 1).reason, 'stale');
+      assert.equal(scoreSeries(empty, saved, endOf(empty)).reason, 'stale');
+    }
+  });
 });
 
 describe('IODA worse-of-two rule', () => {
@@ -630,6 +642,86 @@ describe('IODA seeder fetch', () => {
         { countryCode: 'SY', countryName: 'Syria', band: 'unknown', activeProbing: unknown, bgp: unknown },
       ],
     }), true);
+  });
+
+  // 2027-01-01 19:50Z: IODA stopped updating BGP for every country while active
+  // probing stayed current. Every bgp batch answered 200 with the series, but
+  // the newest known bin aged past six hours, so each bgp signal read stale.
+  // Last-good could not help (its BGP readings were expiring too), and keeping
+  // it froze the fresh active-probing readings until health went stale.
+  it('publishes fresh active probing when IODA stops updating BGP, and logs the stalled feed', async (t) => {
+    const warnings = [];
+    t.mock.method(console, 'warn', (line) => { warnings.push(line); });
+    const stalledBgp = [...Array(27).fill(100), ...Array(14).fill(null)];
+    const watchlist = [['IR', 'Iran'], ['SY', 'Syria'], ['YE', 'Yemen']];
+    const result = await fetchIodaConnectivity({
+      nowMs: NOW,
+      retryDelayMs: 0,
+      watchlist,
+      fetchImpl: fakeBatchFetch(Object.fromEntries(watchlist.map(([code]) => [code, { bgp: stalledBgp }]))),
+    });
+    assert.equal(result.measuredCount, 3);
+    for (const country of result.countries) {
+      assert.equal(country.activeProbing.band, 'normal');
+      assert.equal(country.bgp.band, 'unknown');
+      assert.equal(country.bgp.reason, 'stale');
+    }
+    assert.ok(validate(result));
+    assert.ok(
+      warnings.some((line) => /IODA bgp: no reading in the last 6h for 3\/3 countries \(newest 7\.0h old\)/.test(line)),
+      `expected a stalled-feed warning, got ${JSON.stringify(warnings)}`,
+    );
+  });
+
+  it('still keeps last-good when a datasource is missing rather than stalled', async () => {
+    const stalledBgp = [...Array(27).fill(100), ...Array(14).fill(null)];
+    const error = await fetchIodaConnectivity({
+      nowMs: NOW,
+      retryDelayMs: 0,
+      watchlist: [['IR', 'Iran'], ['SY', 'Syria'], ['YE', 'Yemen']],
+      fetchImpl: fakeBatchFetch({
+        IR: { bgp: stalledBgp },
+        SY: { bgp: 'omit' },
+        YE: { bgp: 'omit' },
+      }),
+    }).then(() => null, (err) => err);
+    assert.ok(error, 'series IODA did not return are a fetch gap, not a stalled feed');
+    assert.match(error.message, /incomplete datasource coverage \(bgp 0\/3\)/);
+  });
+
+  it('counts only stale signals toward a stalled feed, not no-series or too-few-points', async () => {
+    // Two of three series pass the batch guard, so coverage sees stale,
+    // too-few-points and no-series side by side. Only the stale one counts.
+    const error = await fetchIodaConnectivity({
+      nowMs: NOW,
+      retryDelayMs: 0,
+      watchlist: [['IR', 'Iran'], ['SY', 'Syria'], ['YE', 'Yemen']],
+      fetchImpl: fakeBatchFetch({
+        IR: { bgp: [...Array(27).fill(100), ...Array(14).fill(null)] },
+        SY: { bgp: [...Array(39).fill(null), 100, 100] },
+        YE: { bgp: 'omit' },
+      }),
+    }).then((result) => result, (err) => err);
+    assert.ok(error instanceof Error, 'one stale signal out of three is not enough coverage');
+    assert.match(error.message, /incomplete datasource coverage \(bgp 1\/3\) \(0 failed requests\)/);
+  });
+
+  it('validate() accepts a datasource IODA stopped updating, not one that failed to fetch', () => {
+    const normal = { band: 'normal', ratio: 1, latestAt: NOW, points: 41, reason: '' };
+    const stale = { band: 'unknown', ratio: 0, latestAt: NOW - 7 * 3_600_000, points: 41, reason: 'stale' };
+    const failed = { band: 'unknown', ratio: 0, latestAt: 0, points: 0, reason: 'fetch-failed' };
+    const countries = (bgp) => [
+      { countryCode: 'IR', countryName: 'Iran', band: 'normal', activeProbing: normal, bgp },
+      { countryCode: 'SY', countryName: 'Syria', band: 'normal', activeProbing: normal, bgp },
+    ];
+    assert.equal(validate({ countries: countries(stale) }), true);
+    assert.equal(validate({ countries: countries(failed) }), false);
+    assert.equal(validate({
+      countries: [
+        { countryCode: 'IR', countryName: 'Iran', band: 'unknown', activeProbing: stale, bgp: stale },
+        { countryCode: 'SY', countryName: 'Syria', band: 'unknown', activeProbing: stale, bgp: stale },
+      ],
+    }), false, 'both feeds stalled is nothing measured');
   });
 
   it('retries HTTP 408 timeouts and skips retries on permanent 4xx and non-200 2xx responses', async () => {

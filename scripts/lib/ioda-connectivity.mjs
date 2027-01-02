@@ -135,12 +135,13 @@ export function scoreSeries(series, saved, nowMs) {
   if (!series || !Array.isArray(series.values)) return unknown('no-series');
   const known = knownBins(series);
   if (!known) return unknown('bad-timebase');
-  if (!saved) return unknown('fetch-failed');
-  if (saved.baseline === null) return unknown('too-few-points');
-
+  // Staleness comes before the baseline: a feed IODA stopped updating loses its
+  // saved baselines too if the stall lasts, and must still read stale.
   const latestAt = known.at(-1)?.latestAt;
   if (latestAt === undefined) return unknown('stale');
   if (nowMs - latestAt > MAX_READING_AGE_MS) return unknown('stale', { latestAt });
+  if (!saved) return unknown('fetch-failed');
+  if (saved.baseline === null) return unknown('too-few-points');
   if (known.length < RECENT_READINGS) return unknown('too-few-points', { latestAt });
   const { baseline } = saved;
   if (!(baseline > 0)) return unknown('zero-baseline', { latestAt });
