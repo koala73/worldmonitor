@@ -7586,8 +7586,8 @@ function theaterDetectAircraftType(callsign) {
 
 // POSTURE_THEATERS and the posture rule live in scripts/shared/theater-posture.js.
 
-// In-memory index of recently-seen Wingbits positions, keyed by ICAO24.
-// Populated on every successful bbox response; served for callsign-only lookups.
+// In-memory index of recently-seen Wingbits positions, keyed by lowercase ICAO24.
+// Populated on every successful bbox response; served for identifier-only lookups.
 // Entries expire after 5 minutes (Wingbits data is live, stale beyond that is misleading).
 const WINGBITS_POS_INDEX = new Map(); // icao24 -> { position, ts }
 const WINGBITS_POS_INDEX_TTL_MS = 5 * 60 * 1000;
@@ -7595,7 +7595,7 @@ const WINGBITS_POS_INDEX_TTL_MS = 5 * 60 * 1000;
 function wingbitsIndexUpdate(positions) {
   const ts = Date.now();
   for (const p of positions) {
-    if (p.icao24) WINGBITS_POS_INDEX.set(p.icao24, { position: p, ts });
+    if (p.icao24) WINGBITS_POS_INDEX.set(String(p.icao24).trim().toLowerCase(), { position: p, ts });
   }
   // Prune stale entries to prevent unbounded growth.
   if (WINGBITS_POS_INDEX.size > 5000) {
@@ -7617,6 +7617,16 @@ function wingbitsIndexLookupCallsign(callsign) {
   return results;
 }
 
+function wingbitsIndexLookupIcao24(icao24) {
+  const entry = WINGBITS_POS_INDEX.get(icao24);
+  if (!entry) return [];
+  if (Date.now() - entry.ts > WINGBITS_POS_INDEX_TTL_MS) {
+    WINGBITS_POS_INDEX.delete(icao24);
+    return [];
+  }
+  return [entry.position];
+}
+
 
 async function handleWingbitsTrackRequest(req, res) {
   const apiKey = process.env.WINGBITS_API_KEY;
@@ -7628,16 +7638,25 @@ async function handleWingbitsTrackRequest(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const params = url.searchParams;
   const callsignFilter = (params.get('callsign') || '').trim().toUpperCase();
+  const icao24Filter = (params.get('icao24') || '').trim().toLowerCase();
   const laminStr = params.get('lamin');
   const lominStr = params.get('lomin');
   const lamaxStr = params.get('lamax');
   const lomaxStr = params.get('lomax');
 
-  // For callsign-only searches (no bbox), serve from the in-memory position index populated
+  // For identifier-only searches (no bbox), serve from the in-memory position index populated
   // by recent bbox responses. On index miss, fall back to a global Wingbits API call.
   const isBboxMissing = !laminStr || !lominStr || !lamaxStr || !lomaxStr;
-  if (callsignFilter && isBboxMissing) {
-    const hits = wingbitsIndexLookupCallsign(callsignFilter);
+  if ((callsignFilter || icao24Filter) && isBboxMissing) {
+    let hits;
+    if (icao24Filter) {
+      hits = wingbitsIndexLookupIcao24(icao24Filter);
+      if (callsignFilter) {
+        hits = hits.filter((p) => (p.callsign || '').trim().toUpperCase().includes(callsignFilter));
+      }
+    } else {
+      hits = wingbitsIndexLookupCallsign(callsignFilter);
+    }
     if (hits.length > 0) {
       return sendCompressed(req, res, 200,
         { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -7671,8 +7690,9 @@ async function handleWingbitsTrackRequest(req, res) {
             for (const f of flightList) {
               const icao24 = f.h || f.icao24 || f.id || '';
               if (!icao24 || seenIds.has(icao24)) continue;
+              if (icao24Filter && String(icao24).trim().toLowerCase() !== icao24Filter) continue;
               const cs = (f.f || f.callsign || f.flight || '').trim().toUpperCase();
-              if (!cs.includes(callsignFilter)) continue;
+              if (callsignFilter && !cs.includes(callsignFilter)) continue;
               seenIds.add(icao24);
               positions.push({
                 icao24,
@@ -7690,17 +7710,18 @@ async function handleWingbitsTrackRequest(req, res) {
             }
           }
           wingbitsIndexUpdate(positions);
-          logThrottled('log', 'wingbits-callsign-global', `[Wingbits Track] global callsign fallback: ${positions.length} hits for "${callsignFilter}"`);
+          const queryDesc = [icao24Filter && `icao24="${icao24Filter}"`, callsignFilter && `callsign="${callsignFilter}"`].filter(Boolean).join(' ');
+          logThrottled('log', 'wingbits-identifier-global', `[Wingbits Track] global identifier fallback: ${positions.length} hits for ${queryDesc}`);
           return sendCompressed(req, res, 200,
             { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
             JSON.stringify({ positions, source: 'wingbits' }));
         }
       } else {
         const errBody = await gbResp.text().catch(() => '');
-        console.warn(`[Wingbits Track] Regional callsign fallback error: ${gbResp.status} — ${errBody.slice(0, 200)}`);
+        console.warn(`[Wingbits Track] Regional identifier fallback error: ${gbResp.status} — ${errBody.slice(0, 200)}`);
       }
     } catch (err) {
-      console.warn(`[Wingbits Track] Global callsign fallback failed: ${err?.message || err}`);
+      console.warn(`[Wingbits Track] Global identifier fallback failed: ${err?.message || err}`);
     }
     return sendCompressed(req, res, 200,
       { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -7772,7 +7793,8 @@ async function handleWingbitsTrackRequest(req, res) {
       for (const f of flightList) {
         const icao24 = f.h || f.icao24 || f.id || '';
         if (!icao24 || seenIds.has(icao24)) continue;
-        // For callsign searches, skip non-matching flights early to keep response small.
+        // For identifier searches, skip non-matching flights early to keep response small.
+        if (icao24Filter && String(icao24).trim().toLowerCase() !== icao24Filter) continue;
         if (callsignFilter) {
           const cs = (f.f || f.callsign || f.flight || '').trim().toUpperCase();
           if (!cs.includes(callsignFilter)) continue;
@@ -7800,7 +7822,7 @@ async function handleWingbitsTrackRequest(req, res) {
       }
     }
 
-    // Populate in-memory index so callsign-only lookups can resolve without a global API call.
+    // Populate in-memory index so identifier-only lookups can resolve without a global API call.
     wingbitsIndexUpdate(positions);
     logThrottled('log', 'wingbits-track', `[Wingbits Track] ${positions.length} flights for bbox ${lamin},${lomin},${lamax},${lomax}`);
     return sendCompressed(req, res, 200,

@@ -62,15 +62,37 @@ test('invalid or oversized identifiers fail before cache or upstream I/O', async
     assert.equal(calls.length, 0);
   }
 });
-test('canonical ICAO shares bounded key and retains OpenSky lookup/filter behavior', async () => {
+test('canonical ICAO shares bounded key and prioritizes Wingbits before OpenSky', async () => {
+  wingbitsPositions = [{ ...wingbitsPosition, icao24: 'ABC123' }];
   const first = await read({ icao24: ' ABC123 ' });
   const second = await read({ icao24: 'abc123' });
-  assert.equal(first.source, 'opensky');
-  assert.equal(first.positions[0]?.icao24, 'abc123');
+  assert.equal(first.source, 'wingbits');
+  assert.equal(first.positions[0]?.icao24, 'ABC123');
   assert.deepEqual(second.positions, first.positions);
   assert.equal(providers().length, 1);
+  assert.equal(providers()[0]!.pathname, '/wingbits/track');
   assert.equal(providers()[0]!.search, '?icao24=abc123');
   assert.deepEqual([...redis.redis.keys()].filter(key => key.startsWith('aviation:track:')), ['aviation:track:icao:abc123:v2']);
+});
+test('ICAO lookup falls back to OpenSky when Wingbits misses or returns non-2xx', async () => {
+  wingbitsPositions = [];
+  const emptyMiss = await read({ icao24: 'abc123' });
+  assert.equal(emptyMiss.source, 'opensky');
+  assert.equal(emptyMiss.positions[0]?.icao24, 'abc123');
+  assert.deepEqual(providers().map(url => `${url.pathname}${url.search}`), [
+    '/wingbits/track?icao24=abc123',
+    '/opensky/states/all?icao24=abc123',
+  ]);
+
+  calls = [];
+  wingbitsPositions = [wingbitsPosition];
+  wingbitsStatus = 400;
+  const legacyRelay = await read({ icao24: 'def456' });
+  assert.equal(legacyRelay.source, 'opensky');
+  assert.deepEqual(providers().map(url => `${url.pathname}${url.search}`), [
+    '/wingbits/track?icao24=def456',
+    '/opensky/states/all?icao24=def456',
+  ]);
 });
 test('canonical callsign retains substring matching and Wingbits priority', async () => {
   assert.equal((await read({ callsign: ' uae ' })).positions[0]?.callsign, 'UAE20');
@@ -221,13 +243,13 @@ test('identifier provider failures preserve empty none responses and no-identifi
   assert.equal(providers().length, 1);
   openSkyStatus = 502;
   assert.equal((await read({ icao24: 'fffffe' })).source, 'none');
-  assert.equal(providers().length, 2);
+  assert.equal(providers().length, 3);
   assert.deepEqual((await read({})).positions, []);
-  assert.equal(providers().length, 2);
+  assert.equal(providers().length, 3);
 });
 test('both identifiers and identifiers with bbox are validated and admitted without changing filtering', async () => {
   const both = await read({ icao24: 'ABC123', callsign: ' uae ' });
-  assert.equal(both.source, 'opensky');
+  assert.equal(both.source, 'wingbits');
   assert.equal(both.positions[0]?.icao24, 'abc123');
   const withBbox = await read({ icao24: 'abc123', callsign: 'UAE', swLat: 24, swLon: 54, neLat: 26, neLon: 56 });
   assert.equal(withBbox.positions[0]?.icao24, 'abc123');
@@ -294,7 +316,7 @@ test('native HTTP identifier admission preserves real auth, data, cache and wind
       const response = await originalFetch(url, { headers });
       assert.equal(response.status, 200);
       const body = await response.json();
-      assert.equal(body.source, 'opensky');
+      assert.equal(body.source, 'wingbits');
       assert.deepEqual(body.positions.map((p: { icao24: string }) => p.icao24), ['abc123']);
     }
     const denied = await originalFetch(url, { headers });
@@ -306,7 +328,7 @@ test('native HTTP identifier admission preserves real auth, data, cache and wind
     now += 1;
     const recovered = await originalFetch(url, { headers });
     assert.equal(recovered.status, 200);
-    assert.equal((await recovered.json()).source, 'opensky');
+    assert.equal((await recovered.json()).source, 'wingbits');
     assert.equal(providers().length, 1);
     const bboxUrl = `http://127.0.0.1:${port}${PATH}?sw_lat=24&sw_lon=54&ne_lat=26&ne_lon=56`;
     const bbox = await originalFetch(bboxUrl, { headers });
@@ -395,9 +417,8 @@ test('gateway answers 200 empty for a viewport just above the relay area limit w
 });
 test('identifier lookup with an oversized viewport skips only the bbox tier', async () => {
   const result = await read({ swLat: -90, swLon: -180, neLat: 90, neLon: 180, icao24: 'abc123' });
-  assert.deepEqual(providers().map(url => url.pathname), ['/opensky/states/all']);
-  assert.equal(providers()[0]!.searchParams.get('icao24'), 'abc123');
-  assert.notEqual(result.source, 'wingbits');
+  assert.deepEqual(providers().map(url => `${url.pathname}${url.search}`), ['/wingbits/track?icao24=abc123']);
+  assert.equal(result.source, 'wingbits');
 });
 for (const status of [408, 429, 503]) test(`Wingbits ${status} outage retains display fallback`, async () => {
   wingbitsStatus = status;

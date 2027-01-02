@@ -3653,10 +3653,9 @@ export const RATE_LIMIT_DEGRADED_HEADERS = { 'X-RateLimit-Mode': 'degraded', 'Re
 
       assert.equal(wingbitsBboxCalls, 0, 'degenerate bbox must not trigger Wingbits');
       assert.equal(openskyBboxCalls, 0, 'degenerate bbox must not trigger OpenSky');
-      assert.equal(icao24Calls, 1, 'icao24-only should reach the icao24 tier');
-      // The icao24 tier fires a single OpenSky fetch. It returns !ok here
-      // (jsonResponse({}, false)), so the handler returns no positions. That's
-      // acceptable — we are testing the bbox gate, not the icao24 response path.
+      assert.equal(icao24Calls, 2, 'icao24-only should try Wingbits then fall back to OpenSky');
+      // Both icao24 tiers return !ok here (jsonResponse({}, false)), so the
+      // handler returns no positions.
       assert.equal(result.source, 'none');
     } finally {
       cleanup();
@@ -3665,7 +3664,7 @@ export const RATE_LIMIT_DEGRADED_HEADERS = { 'X-RateLimit-Mode': 'degraded', 'Re
     }
   });
 
-  it('pins the worst-case timeout ladder for an icao24-only request to a single 8s tier', async () => {
+  it('pins the worst-case timeout ladder for an icao24-only request inside the edge deadline', async () => {
     const { module, cleanup } = await importTrackAircraft();
     const restoreEnv = withEnv({
       WS_RELAY_URL: 'wss://relay.test',
@@ -3682,6 +3681,7 @@ export const RATE_LIMIT_DEGRADED_HEADERS = { 'X-RateLimit-Mode': 'degraded', 'Re
     };
     globalThis.fetch = async (url) => {
       const raw = String(url);
+      if (raw.includes('/wingbits/track') && raw.includes('icao24=')) return jsonResponse({ positions: [], source: 'wingbits' });
       if (raw.includes('/opensky/states/all') && raw.includes('icao24=')) return jsonResponse({ states: [] });
       throw new Error(`Unexpected fetch URL: ${raw}`);
     };
@@ -3694,12 +3694,11 @@ export const RATE_LIMIT_DEGRADED_HEADERS = { 'X-RateLimit-Mode': 'degraded', 'Re
         neLat: 0,
         neLon: 0,
       });
-      // The icao24 path must not run the two 6s bbox tiers first. Before the
-      // degenerate-bbox gate, this request spent 6s + 6s + 8s = 20s; now only
-      // the single 8s icao24 tier runs.
-      assert.deepEqual(requestedTimeouts, [8_000]);
+      // The icao24 path skips the two 6s bbox tiers and runs Wingbits icao24 (6s)
+      // followed by OpenSky icao24 fallback (8s), staying within the edge deadline.
+      assert.deepEqual(requestedTimeouts, [6_000, 8_000]);
       assert.equal(
-        requestedTimeouts.reduce((sum, timeout) => sum + timeout, 0), 8_000,
+        requestedTimeouts.reduce((sum, timeout) => sum + timeout, 0), 14_000,
         'icao24 must not spend time on the bbox provider ladder',
       );
       assert.equal(result.source, 'none');
@@ -3795,6 +3794,57 @@ export const RATE_LIMIT_DEGRADED_HEADERS = { 'X-RateLimit-Mode': 'degraded', 'Re
       assert.equal(api.source, 'none');
       assert.deepEqual(api.positions, [], 'programmatic API responses must not redistribute OpenSky data');
       assert.equal(openskyCalls, 1, 'only the dashboard request may spend an OpenSky fallback call');
+    } finally {
+      cleanup();
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+
+  it('serves icao24 lookups from Wingbits for both product and API-key callers without OpenSky', async () => {
+    const { module, cleanup } = await importTrackAircraft();
+    const restoreEnv = withEnv({
+      WS_RELAY_URL: 'wss://relay.test',
+      UPSTASH_REDIS_REST_URL: undefined,
+      UPSTASH_REDIS_REST_TOKEN: undefined,
+    });
+    const originalFetch = globalThis.fetch;
+    let wingbitsCalls = 0;
+    let openskyCalls = 0;
+
+    globalThis.fetch = async (url) => {
+      const raw = String(url);
+      if (raw.includes('/wingbits/track') && raw.includes('icao24=4851ae')) {
+        wingbitsCalls += 1;
+        return jsonResponse({
+          positions: [{ icao24: '4851ae', callsign: 'KLM705', lat: 52.3, lon: 4.7, source: 'POSITION_SOURCE_WINGBITS' }],
+          source: 'wingbits',
+        });
+      }
+      if (raw.includes('/opensky/')) {
+        openskyCalls += 1;
+      }
+      throw new Error(`Unexpected fetch URL: ${raw}`);
+    };
+
+    try {
+      const product = await module.trackAircraft({
+        request: new Request('https://wm.test/api/aviation/v1/track-aircraft', {
+          headers: { 'X-WorldMonitor-Key': 'wms_browser-session' },
+        }),
+      }, { icao24: '4851ae', swLat: 0, swLon: 0, neLat: 0, neLon: 0 });
+      const api = await module.trackAircraft({
+        request: new Request('https://wm.test/api/aviation/v1/track-aircraft', {
+          headers: { 'X-Api-Key': 'wm_customer-key' },
+        }),
+      }, { icao24: '4851ae', swLat: 0, swLon: 0, neLat: 0, neLon: 0 });
+
+      assert.equal(product.source, 'wingbits');
+      assert.equal(product.positions[0].icao24, '4851ae');
+      assert.equal(api.source, 'wingbits');
+      assert.equal(api.positions[0].icao24, '4851ae');
+      assert.equal(wingbitsCalls, 2);
+      assert.equal(openskyCalls, 0);
     } finally {
       cleanup();
       globalThis.fetch = originalFetch;
