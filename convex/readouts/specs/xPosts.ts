@@ -91,7 +91,7 @@ function ageOf(state: XSourceState | null, now: number): number {
   return state?.lastSuccessAt ? Math.max(0, now - state.lastSuccessAt) : Infinity;
 }
 
-/** Carried between daily runs, because the relay's record expires an hour after its last write. */
+/** Carried between daily runs, because the relay's record expires a week after its last write. */
 interface XPostsSnapshot {
   outage: { eventKey: string; seenAt: number } | null;
 }

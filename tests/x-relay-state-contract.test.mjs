@@ -155,6 +155,26 @@ describe('X relay wiring contract', () => {
     assert.match(relay, /if \(!includeDeleted && it\.contentState === 'deleted'\) return false/);
   });
 
+  it('keeps the status record of a stopped relay across several daily readouts', async () => {
+    const ttl = relay.match(/const X_FEED_META_TTL_SECONDS = ([\d* ]+);/);
+    assert.ok(ttl, 'the status record TTL must be a named constant');
+    const ttlSeconds = new Function(`return (${ttl[1]});`)();
+    assert.ok(ttlSeconds >= 7 * 86_400, `status record lives ${ttlSeconds}s`);
+
+    // The longer-lived record must not soften the missing feed in health.
+    const { __testing__: api } = await import('../api/health.js');
+    const now = Date.parse('2027-01-02T02:00:00Z');
+    const feedKey = 'intelligence:x-feed:v1';
+    const stopped = now - 20 * 60 * 60_000;
+    const meta = { fetchedAt: stopped, lastAttemptAt: stopped, recordCount: 200, sourceState: 'ok' };
+    const entry = api.classifyKey('xFeed', feedKey, { allowOnDemand: false }, {
+      now,
+      keyStrens: new Map([[feedKey, 0]]), keyErrors: new Map(),
+      keyMetaValues: new Map([[`seed-meta:${feedKey}`, JSON.stringify(meta)]]), keyMetaErrors: new Map(),
+    });
+    assert.equal(entry.status, 'EMPTY');
+  });
+
   it('keeps the public xFeed staleness budget at three fixed slots', () => {
     assert.match(health, /xFeed:\s+\{ key: 'seed-meta:intelligence:x-feed:v1', maxStaleMin: 45 \}/);
   });

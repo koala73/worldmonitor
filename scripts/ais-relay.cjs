@@ -2745,7 +2745,9 @@ const X_FEED_META_KEY = 'seed-meta:intelligence:x-feed:v1';
 const X_FEED_POLL_STATE_KEY = 'intelligence:x-feed:poll-state:v1';
 const X_FEED_POLL_LOCK_KEY = 'intelligence:x-feed:poll-lock:v1';
 const X_FEED_TTL_SECONDS = 5400;
-const X_FEED_META_TTL_SECONDS = 3600;
+// Outlives the feed so the daily readout can tell when a stopped relay last
+// pulled, and tell a new outage from the previous one.
+const X_FEED_META_TTL_SECONDS = 7 * 86400;
 // Two bounded 15-second X calls plus Redis work fit inside two minutes. A short
 // lease lets another replica recover at the next quarter-hour boundary after an
 // owner crash instead of losing two slots to the old cadence-sized lease.
