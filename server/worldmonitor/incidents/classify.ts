@@ -112,6 +112,7 @@ function isFrenchTrialFollowup(title: string): boolean {
   // On either side of the trial date, a time may refer only to the announcement.
   return FRENCH_TRIAL_MONTH_RE.test(title) &&
     !RECENT_EVENT_RE.test(title) &&
+    !FRENCH_ONGOING_EMERGENCY_RE.test(title) &&
     !FRENCH_COURTHOUSE_EMERGENCY_RE.test(title);
 }
 
@@ -750,18 +751,37 @@ export function classifyReport(
   }).join('. ') : normText;
   const impact = extractObservableImpact(report, impactText, incidentClass === 'transport_disruption');
 
-  // Only the recovery may be forecast. A forecast closure is not an observed impact.
+  // Only the recovery may be forecast. A forecast closure or outage is not an observed impact.
   const resolutionText = normText.replace(FORECAST_RECOVERY_RE, ' ');
   const recovery = title.search(FORECAST_RECOVERY_RE);
   const beforeRecovery = recovery >= 0
     ? title.slice(0, recovery)
     : title.split(/\b(?:a quoi s'attendre|previsions? meteo)\b/, 1)[0]!;
-  const observedWeatherImpact = incidentClass === 'hazard_weather' &&
+  const metaphoricalWeather =
+    /\b(?:tempete|seisme) (?:politique|electoral|mediatique|financier)|\bavalanche de (?:critiques|reactions|messages)\b/.test(title);
+  const forecastClauseRe =
+    /\b(?:sera|seront|devrait|devraient|pourrait|pourraient|va|vont|risque|risquent|attendue?s?|annoncee?s?|envisagee?s?|prevue?s?|pour demain|demain|semaine prochaine)\b/;
+  const observedOutageRe =
+    /\b(?:privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant)|panne (?:d'electricite|de courant|electrique|de reseau|de chauffage|d'eau))\b/;
+  const hasObservedTitleOutage = beforeRecovery.split(/[:,;!?]+/).some(
+    clause => observedOutageRe.test(clause) && !forecastClauseRe.test(clause),
+  );
+  const normSummary = normalizeIncidentText(report.summary ?? '');
+  const hasObservedSummaryImpact = normSummary.length > 0 && normSummary.split(/[.!?;]+/).some(sentence => {
+    const clean = sentence.replace(FORECAST_RECOVERY_RE, ' ');
+    if (!clean.trim() || forecastClauseRe.test(clean) || isFrenchRetrospective(clean, nowMs)) return false;
+    return /\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?)\b/.test(clean) ||
+      observedOutageRe.test(clean) ||
+      SERVICE_CLOSURE_RE.test(clean) ||
+      FRENCH_TRANSPORT_RE.test(clean);
+  });
+  const observedWeatherImpact = incidentClass === 'hazard_weather' && !metaphoricalWeather &&
     (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?)\b/.test(title) ||
-      FRENCH_OUTAGE_RE.test(title) ||
+      hasObservedTitleOutage ||
+      hasObservedSummaryImpact ||
       (impact.disruptedServices.length > 0 &&
         !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
-        !/\b(?:sera|seront|devrait|devraient|pourrait|pourraient|va|vont)\s+(?:etre\s+)?(?:fermee?s?|coupee?s?|interrompue?s?|bloquee?s?|suspendue?s?)\b/.test(beforeRecovery) &&
+        !forecastClauseRe.test(beforeRecovery) &&
         /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
   // A proposed opening can mention a venue and a district without disrupting either.
   // Keep impacts extracted from the summary, even when the headline only mentions reopening.
