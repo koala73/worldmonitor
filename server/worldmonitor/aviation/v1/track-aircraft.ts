@@ -201,8 +201,10 @@ export async function trackAircraft(
                 // Skip a degenerate (zero-span) bbox. The generated GET decoder coerces
                 // absent query params to 0 rather than leaving them null, so an icao24-only
                 // request would otherwise issue a real authenticated bbox relay call for
-                // `lamin=0&lomin=0&lamax=0&lomax=0` before reaching its own 8s tier.
+                // `lamin=0&lomin=0&lamax=0&lomax=0` before reaching its icao24 tiers.
+                let triedWingbitsBbox = false;
                 if (!isCallsignOnly && relayBase && !isDegenerateBbox(req) && !oversizedViewport) {
+                    triedWingbitsBbox = true;
                     const wbUrl = `${relayBase}/wingbits/track?lamin=${req.swLat}&lomin=${req.swLon}&lamax=${req.neLat}&lomax=${req.neLon}`;
                     try {
                         const wbResp = await fetch(wbUrl, {
@@ -242,21 +244,43 @@ export async function trackAircraft(
 
                     // Both relay paths exhausted. A bbox-only request now spends at most
                     // 6s + 6s here. An icao24-only request is also nondegenerate-bbox-gated
-                    // so it skips this block entirely and goes straight to its own 8s tier.
+                    // so it skips this block entirely and goes straight to its Wingbits + OpenSky tiers.
                 }
 
-                // For icao24-only queries, try the OpenSky relay
-                if (!redistributableOnly && !isCallsignOnly && relayBase && req.icao24) {
-                    try {
-                        const osUrl = `${relayBase}/opensky/states/all?icao24=${encodeURIComponent(req.icao24)}`;
-                        const resp = await fetch(osUrl, { headers: getRelayHeaders({}), signal: AbortSignal.timeout(8_000) });
-                        if (resp.ok) {
-                            const data = await resp.json() as OpenSkyResponse;
-                            const positions = parseOpenSkyStates(data.states ?? []);
-                            if (positions.length > 0) return { positions, source: 'opensky' };
+                // For icao24 queries, try Wingbits first (index + regional fallback)
+                // when the bbox tier did not already query Wingbits, then fall back
+                // to OpenSky if Wingbits fails or returns no match.
+                if (!isCallsignOnly && relayBase && req.icao24) {
+                    if (!triedWingbitsBbox) {
+                        try {
+                            const wbUrl = `${relayBase}/wingbits/track?icao24=${encodeURIComponent(req.icao24)}`;
+                            const wbResp = await fetch(wbUrl, {
+                                headers: getRelayHeaders({}),
+                                signal: AbortSignal.timeout(BBOX_RELAY_TIMEOUT_MS),
+                            });
+                            if (wbResp.ok) {
+                                const wbData = await wbResp.json() as WingbitsRelayResponse;
+                                if (wbData.positions && wbData.positions.length > 0) {
+                                    return { positions: wbData.positions, source: 'wingbits' };
+                                }
+                            }
+                        } catch (err) {
+                            console.warn(`[Aviation] Wingbits icao24 relay failed: ${err instanceof Error ? err.message : err}`);
                         }
-                    } catch (err) {
-                        console.warn(`[Aviation] Relay icao24 failed: ${err instanceof Error ? err.message : err}`);
+                    }
+
+                    if (!redistributableOnly) {
+                        try {
+                            const osUrl = `${relayBase}/opensky/states/all?icao24=${encodeURIComponent(req.icao24)}`;
+                            const resp = await fetch(osUrl, { headers: getRelayHeaders({}), signal: AbortSignal.timeout(8_000) });
+                            if (resp.ok) {
+                                const data = await resp.json() as OpenSkyResponse;
+                                const positions = parseOpenSkyStates(data.states ?? []);
+                                if (positions.length > 0) return { positions, source: 'opensky' };
+                            }
+                        } catch (err) {
+                            console.warn(`[Aviation] Relay icao24 failed: ${err instanceof Error ? err.message : err}`);
+                        }
                     }
                 }
 
@@ -280,7 +304,7 @@ export async function trackAircraft(
                 source = 'none';
             }
         }
-        if (req.icao24) positions = positions.filter(p => p.icao24 === req.icao24);
+        if (req.icao24) positions = positions.filter(p => (p.icao24 ?? '').trim().toLowerCase() === req.icao24);
         if (req.callsign) positions = positions.filter(p => p.callsign.includes(req.callsign.toUpperCase()));
         return { positions, source, updatedAt: Date.now() };
     }

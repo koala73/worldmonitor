@@ -1014,6 +1014,51 @@ test('Wingbits bbox relay tiles wide viewports without silently clipping coverag
     assert.ok(payload.positions.every((position) =>
       position.lat >= 0 && position.lat <= 60 && position.lon >= 0 && position.lon <= 60
     ));
+
+    // The bbox response above populates the in-memory index keyed by lowercase icao24.
+    // Lookup must match case-insensitively and return the indexed bbox tile coordinates
+    // (lat/lon 15), not the regional fallback center (lat 40, lon 35).
+    const indexed = await get(port, '/wingbits/track?icao24=TILE0');
+    assert.equal(indexed.status, 200, indexed.body);
+    assert.equal(indexed.headers['cache-control'], 'no-store');
+    const indexedPayload = JSON.parse(indexed.body);
+    assert.equal(indexedPayload.source, 'wingbits');
+    assert.equal(indexedPayload.positions.length, 1);
+    assert.equal(indexedPayload.positions[0].icao24, 'tile0');
+    assert.equal(indexedPayload.positions[0].lat, 15);
+    assert.equal(indexedPayload.positions[0].lon, 15);
+
+    const both = await get(port, '/wingbits/track?icao24=tile0&callsign=TILE0');
+    assert.equal(both.status, 200, both.body);
+    assert.equal(JSON.parse(both.body).positions.length, 1);
+
+    const mismatched = await get(port, '/wingbits/track?icao24=tile0&callsign=NOPE');
+    assert.equal(mismatched.status, 200, mismatched.body);
+    assert.deepEqual(JSON.parse(mismatched.body), { positions: [], source: 'wingbits' });
+
+    const miss = await get(port, '/wingbits/track?icao24=ffffff');
+    assert.equal(miss.status, 200, miss.body);
+    assert.deepEqual(JSON.parse(miss.body), { positions: [], source: 'wingbits' });
+  } finally {
+    await stop(child);
+  }
+});
+
+test('Wingbits icao24 relay falls back to regional flights on an index miss', async () => {
+  const { child, ready } = spawnRelay({
+    WINGBITS_API_KEY: 'test-wingbits-key',
+  });
+
+  try {
+    const { port } = await ready;
+    const response = await get(port, '/wingbits/track?icao24=AE1234');
+    assert.equal(response.status, 200, response.body);
+    assert.equal(response.headers['cache-control'], 'no-store');
+    const payload = JSON.parse(response.body);
+    assert.equal(payload.source, 'wingbits');
+    assert.equal(payload.positions.length, 1);
+    assert.equal(payload.positions[0].icao24, 'ae1234');
+    assert.equal(payload.positions[0].callsign, 'RCH123');
   } finally {
     await stop(child);
   }
