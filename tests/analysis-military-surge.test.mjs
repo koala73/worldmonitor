@@ -171,6 +171,57 @@ describe('surge detection against regional baselines', () => {
     assert.equal(active[0].currentCount, 7);
   });
 
+  it('updates rather than re-emits a fighter surge that is already active', () => {
+    const { engine, clock } = makeEngine();
+    const [alert] = engine.analyzeFlightsForSurge(flightsAt(4, AL_UDEID, { aircraftType: 'fighter' }));
+    const firstDetected = alert.firstDetected.getTime();
+    clock.now += 10 * 60 * 1000;
+    assert.deepEqual(engine.analyzeFlightsForSurge(flightsAt(5, { lat: 30, lon: 44 }, {
+      aircraftType: 'fighter', aircraftModel: 'F-16',
+    })), []);
+    const active = engine.getActiveSurges();
+    assert.equal(active.length, 1);
+    assert.equal(active[0].currentCount, 5);
+    assert.equal(active[0].surgeMultiple, 2.5);
+    assert.deepEqual(active[0].aircraftTypes, new Map([['F-16', 5]]));
+    assert.deepEqual(active[0].nearbyBases, []);
+    assert.equal(active[0].lastUpdated.getTime(), clock.now);
+    assert.equal(active[0].firstDetected.getTime(), firstDetected);
+  });
+
+  it('refreshes the published baseline of an active fighter surge', () => {
+    const { engine, clock } = makeEngine();
+    const [alert] = engine.analyzeFlightsForSurge(flightsAt(4, AL_UDEID, { aircraftType: 'fighter' }));
+    assert.equal(alert.baselineCount, 2);
+    for (let tick = 0; tick < 4; tick += 1) {
+      clock.now += 10 * 60 * 1000;
+      engine.analyzeFlightsForSurge(flightsAt(4, AL_UDEID, { aircraftType: 'fighter' }));
+    }
+    // The sixth sample replaces the seeded baseline of 2 with the average, (5 * 4 + 10) / 6 = 5.
+    clock.now += 10 * 60 * 1000;
+    assert.deepEqual(engine.analyzeFlightsForSurge(flightsAt(10, AL_UDEID, { aircraftType: 'fighter' })), []);
+    const [active] = engine.getActiveSurges();
+    assert.equal(active.currentCount, 10);
+    assert.equal(active.baselineCount, 5);
+    assert.equal(active.surgeMultiple, 2);
+  });
+
+  it('does not re-emit a sustained fighter surge past the expiry window', () => {
+    const { engine, clock } = makeEngine();
+    const flights = flightsAt(4, AL_UDEID, { aircraftType: 'fighter' });
+    const [alert] = engine.analyzeFlightsForSurge(flights);
+    const firstDetected = alert.firstDetected.getTime();
+    // Refresh hourly for longer than the two-hour active-surge expiry window.
+    for (let tick = 0; tick < 3; tick += 1) {
+      clock.now += HOUR_MS;
+      assert.deepEqual(engine.analyzeFlightsForSurge(flights), []);
+    }
+    const active = engine.getActiveSurges();
+    assert.equal(active.length, 1);
+    assert.equal(active[0].lastUpdated.getTime(), clock.now);
+    assert.equal(active[0].firstDetected.getTime(), firstDetected);
+  });
+
   it('learns the regional baseline from accumulated history', () => {
     const { engine, clock } = makeEngine();
     // Six quiet-but-busy samples: 4 transports never trips the >=5 floor...
