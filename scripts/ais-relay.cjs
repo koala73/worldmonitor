@@ -5937,7 +5937,16 @@ const THREAT_COUNTRY_NAME_ENTRIES = Object.entries(THREAT_COUNTRY_NAME_TO_ISO2)
 // "Yemen says UK and US strikes hit Hodeidah" → [] (Hodeidah is a city, skip)
 // "Russia invades Ukraine" → ['UA']
 const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/gi;
+const COORDINATED_TARGET_SEP_RE = /^(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+)(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/i;
 const ATTACKER_NOUN_AFTER_IN_RE = /^\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)\b/i;
+function matchCountryEntryAtStart(text) {
+  for (const entry of THREAT_COUNTRY_NAME_ENTRIES) {
+    if (text.startsWith(entry.name) && (text.length === entry.name.length || /\W/.test(text[entry.name.length]))) {
+      return entry;
+    }
+  }
+  return null;
+}
 function matchCountryNamesInText(text) {
   const lower = text.toLowerCase();
   const found = [];
@@ -5945,16 +5954,24 @@ function matchCountryNamesInText(text) {
   AFFECTED_PREFIX_RE.lastIndex = 0;
   while ((match = AFFECTED_PREFIX_RE.exec(lower)) !== null) {
     const preposition = match[1].toLowerCase();
-    const afterPfx = lower.slice(match.index + match[0].length);
-    for (const { name, iso2 } of THREAT_COUNTRY_NAME_ENTRIES) {
-      if (afterPfx.startsWith(name) && (afterPfx.length === name.length || /\W/.test(afterPfx[name.length]))) {
-        // "in Saudi airstrike on Yemen" names the attacker as a modifier after "in", not the target.
-        if (preposition === 'in' && ATTACKER_NOUN_AFTER_IN_RE.test(afterPfx.slice(name.length))) {
-          break;
-        }
-        if (!found.includes(iso2)) found.push(iso2);
-        break;
-      }
+    let rest = lower.slice(match.index + match[0].length);
+    let entry = matchCountryEntryAtStart(rest);
+    if (!entry) continue;
+    // "in Saudi airstrike on Yemen" names the attacker as a modifier after "in", not the target.
+    if (preposition === 'in' && ATTACKER_NOUN_AFTER_IN_RE.test(rest.slice(entry.name.length))) {
+      continue;
+    }
+    if (!found.includes(entry.iso2)) found.push(entry.iso2);
+    // Collect coordinated targets sharing one preposition/verb ("on Iran and Iraq", "hit Tehran, Syria and Iraq").
+    rest = rest.slice(entry.name.length);
+    while (true) {
+      const sep = COORDINATED_TARGET_SEP_RE.exec(rest);
+      if (!sep) break;
+      rest = rest.slice(sep[0].length);
+      entry = matchCountryEntryAtStart(rest);
+      if (!entry) break;
+      if (!found.includes(entry.iso2)) found.push(entry.iso2);
+      rest = rest.slice(entry.name.length);
     }
   }
   return found;

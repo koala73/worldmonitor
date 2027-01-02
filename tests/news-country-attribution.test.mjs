@@ -172,6 +172,18 @@ describe('relay threat summary attribution', () => {
       relay.matchCountryNamesInText('Blasts Reported In Tehran, Air Raid Sirens Blare In Tel Aviv'),
       ['IR', 'IL'],
     );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US launches strikes on Iran and Iraq'),
+      ['IR', 'IQ'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Strikes hit Tehran and Tel Aviv'),
+      ['IR', 'IL'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US strikes on Iran, Syria and southern Lebanon'),
+      ['IR', 'SY', 'LB'],
+    );
   });
 
   it('credits cities and regions worldwide when no attack verb names a country', () => {
@@ -248,6 +260,9 @@ describe('primary news country for alert tiers (#10873)', () => {
     assert.equal(primary('Iran warns Israel — Saudi Arabia calls for restraint'), undefined);
     assert.equal(primary('US and UK agree to expand sanctions'), undefined);
     assert.equal(primary('Blasts Reported In Tehran, Air Raid Sirens Blare In Tel Aviv'), undefined);
+    assert.equal(primary('US launches strikes on Iran and Iraq'), undefined);
+    assert.equal(primary('Strikes hit Tehran and Tel Aviv'), undefined);
+    assert.equal(primary('US strikes on Iran, Syria and southern Lebanon'), undefined);
     assert.equal(primary('US strikes Iran; air raid sirens in Tel Aviv'), undefined);
     assert.equal(primary('Israeli strikes kill 14 Palestinians, and other Mideast news'), undefined);
     assert.equal(primary('Middle East crisis live: Trump says US conducted major strikes on Iran'), undefined);
