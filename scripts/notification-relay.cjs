@@ -2845,7 +2845,7 @@ const NO_REWRITE = {
   applies: false,
   decision: null,
   matchedAnchor: null,
-  matchedCompoundAnchors: null,
+  foldPlan: { targets: [], ownAnchor: true },
   alreadyAlerted: new Set(),
   primaryRepeatAlerted: new Map(),
   crossEditionRepeatAlerted: new Map(),
@@ -3010,7 +3010,7 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
     const deadlineAt = checkStartedAt + lib.REWRITE_CHECK_DEADLINE_MS;
     const decision = await lib.findRewriteAnchor(event);
     const matchedAnchor = lib.matchedAnchorId(decision, event.variant);
-    const matchedCompoundAnchors = matchedAnchor ? null : lib.matchedCompoundAnchors(decision, event.variant);
+    const foldPlan = lib.foldPlanFor(decision, event.variant);
     const mergePromise = matchedAnchor ? lib.mergeStoryCoverage(event, matchedAnchor) : Promise.resolve(false);
     const primaryAlerted = await alertedUsersForDecision(lib, decision, userIds);
     const primaryRepeatAlerted = decision.cooldown ? new Map() : primaryAlerted;
@@ -3034,7 +3034,7 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
       applies: true,
       decision,
       matchedAnchor,
-      matchedCompoundAnchors,
+      foldPlan,
       alreadyAlerted,
       primaryRepeatAlerted,
       crossEditionRepeatAlerted,
@@ -3053,30 +3053,25 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
   }
 }
 
-async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers, dedupedUsers = new Map(), exactOnlyUsers = new Map()) {
+async function finishAlertRewrite(event, rewrite, { reachedUsers, skippedUsers, dedupedUsers, primarySkippedUsers }) {
   if (!rewrite.applies) return;
-  const matched = rewrite.matchedAnchor ?? null;
-  const matchedCompound = rewrite.matchedCompoundAnchors ?? null;
-  const isMultiAnchorPrimary = !matched && !matchedCompound && !rewrite.decision?.cooldown && (rewrite.decision?.anchorIds?.length ?? 0) > 1;
-  const shouldRecord = reachedUsers.size > 0
-    || (dedupedUsers.size > 0 && !isMultiAnchorPrimary)
-    || (Boolean(matchedCompound) && exactOnlyUsers.size > 0);
-  const shouldAlias = Boolean(matched && (skippedUsers > 0 || shouldRecord));
+  const { matchedAnchor, foldPlan } = rewrite;
+  const received = reachedUsers.size > 0 || dedupedUsers.size > 0;
+  const shouldRecord = received || primarySkippedUsers.size > 0;
+  const shouldAlias = Boolean(matchedAnchor && (skippedUsers > 0 || shouldRecord));
   const [recorded, aliasRecorded] = await Promise.all([
     shouldRecord
       ? rewrite.lib.recordAlertAnchor(event, [...reachedUsers], {
-        matchedAnchorId: matched,
-        matchedAnchorTitle: rewrite.decision?.anchor?.title ?? null,
-        matchedAnchors: matchedCompound,
+        foldPlan,
         dedupedUserTimestamps: dedupedUsers,
-        exactOnlyUserTimestamps: exactOnlyUsers,
+        exactOnlyUserTimestamps: primarySkippedUsers,
       })
       : Promise.resolve(false),
     shouldAlias
-      ? rewrite.lib.recordSuppressedAlias(event, matched)
+      ? rewrite.lib.recordSuppressedAlias(event, matchedAnchor)
       : Promise.resolve(false),
   ]);
-  const anchored = Boolean(!matched && !matchedCompound && recorded);
+  const anchored = Boolean(recorded && received && foldPlan.ownAnchor);
   const { decision } = rewrite;
   console.info('[news-alert-rewrite]', JSON.stringify({
     at: Date.now(),
@@ -3114,6 +3109,10 @@ async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers, de
     skippedUsers,
     reachedUsers: reachedUsers.size,
     anchored,
+    // The earlier alerts whoever received this headline was added to, and
+    // whether the receipts were written: null when there was nobody to record.
+    foldedAnchors: received ? foldPlan.targets.map(a => a.id) : [],
+    receiptsRecorded: shouldRecord ? recorded : null,
     aliasRecorded,
   }));
 }
@@ -3583,8 +3582,7 @@ async function deliverToRules(event, outcome) {
   if (rewrite.coverageMerged) await refreshAlertCoverage([event]);
   const reachedUsers = new Set();
   const dedupedUsers = new Map();
-  const compoundPrimarySkipped = new Map();
-  const splitPrimarySkipped = new Map();
+  const primarySkippedUsers = new Map();
 
   // Batch tier check: resolve all unique userIds in parallel instead of
   // one-by-one. getUserTier() has a 15-min Redis cache, so this is cheap
@@ -3639,23 +3637,12 @@ async function deliverToRules(event, outcome) {
       bump('repeat');
       if (rewrite.crossEditionRepeatAlerted?.has(rule.userId)) {
         recordDedupedUser(dedupedUsers, rule.userId, rewrite.crossEditionRepeatAlerted.get(rule.userId));
-      } else if (rewrite.matchedAnchor) {
-        // Carry primary-skipped users with their original timestamps into the
-        // folded headline's exact-title recipientsKey (never spawning a new
-        // anchor or delivery receipt) so Stage 2a exact checks on other editions
-        // still find them after 30m dedup expires.
-        recordDedupedUser(dedupedUsers, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId));
-      } else if (rewrite.matchedCompoundAnchors) {
-        // Unanimous compound fold: primary-skipped users already hold per-anchor
-        // receipts on each constituent anchor, so carry them only to this
-        // headline's exact-title recipientsKey for Stage 2a cross-edition checks.
-        recordDedupedUser(compoundPrimarySkipped, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId));
       } else {
-        // Split-vote (single-event or non-unanimous compound) primary repeat:
-        // if another subscriber receives this headline and spawns an anchor,
-        // carry primary-skipped users into its recipientsKey so a later rewrite
-        // matching this anchor never re-alerts them.
-        recordDedupedUser(splitPrimarySkipped, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId) ?? Date.now());
+        // They had the matched alerts, at the time recorded there. Kept on this
+        // headline's own exact title, so another edition's copy skips them once
+        // the 30-minute dedup expires, and so an anchor this headline becomes
+        // never alerts them again.
+        recordDedupedUser(primarySkippedUsers, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId));
       }
       return;
     }
@@ -3860,10 +3847,9 @@ async function deliverToRules(event, outcome) {
     }
   };
   await deliverRulesByUser(matching, deliverRule);
-  if (reachedUsers.size > 0) {
-    for (const [uid, ts] of splitPrimarySkipped) recordDedupedUser(dedupedUsers, uid, ts);
-  }
-  await finishAlertRewrite(event, rewrite, reachedUsers, (outcome.repeat ?? 0) + (outcome.paced ?? 0), dedupedUsers, compoundPrimarySkipped);
+  await finishAlertRewrite(event, rewrite, {
+    reachedUsers, skippedUsers: (outcome.repeat ?? 0) + (outcome.paced ?? 0), dedupedUsers, primarySkippedUsers,
+  });
   if (outcome.repeat) {
     const repeatAnchor = rewrite.primaryRepeatAnchor ?? rewrite.crossEditionRepeatAnchor;
     if (repeatAnchor) outcome.repeatOf = repeatAnchor;

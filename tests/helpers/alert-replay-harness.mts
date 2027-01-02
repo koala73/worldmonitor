@@ -10,8 +10,9 @@
 //   corroboration: recordSightings and crossWordingFamilies (news-corroboration.mjs)
 //   notification relay: ruleDropReason (notification-relay.cjs), then the
 //           reworded-repeat check (#10916) as checkAlertRewrite and
-//           finishAlertRewrite run it: findRewriteAnchor, usersAlertedFor,
-//           mergeStoryCoverage and recordAlertAnchor (news-alert-coverage.mjs)
+//           finishAlertRewrite run it: findRewriteAnchor, foldPlanFor,
+//           usersAlertedTimestamps, mergeStoryCoverage and recordAlertAnchor
+//           (news-alert-coverage.mjs)
 //
 // Seams: one in-memory sorted-set store stands in for Upstash (the digest's
 // coverage write through fetch, the relay's upstashPipeline, the corroboration
@@ -521,7 +522,7 @@ async function checkRepeat(
   if (!matchingIds.length) return { repeatOf: null, repeatCheckError: null };
   const decision = await rewrite.findRewriteAnchor(event, { now, pipeline, embed, judge, ...(deadlineMs ? { deadlineMs } : {}) });
   const matched = rewrite.matchedAnchorId(decision, event.variant);
-  const matchedCompound = matched ? null : rewrite.matchedCompoundAnchors(decision, event.variant);
+  const foldPlan = rewrite.foldPlanFor(decision, event.variant);
   const alertedTimestamps = !decision.anchor || decision.cooldown
     ? new Map<string, number>()
     : await rewrite.usersAlertedTimestamps(decision.anchorIds ?? decision.anchor.id, matchingIds, {
@@ -533,18 +534,8 @@ async function checkRepeat(
   if (matched) await rewrite.mergeStoryCoverage(event, matched, pipeline);
   const repeatCheckError = decision.error ?? null;
   const reached = matchingIds.filter((id) => !alreadyAlerted.has(id));
-  const splitSkipped = !matched && !matchedCompound && !decision.cooldown ? alertedTimestamps : null;
-  const exactOnlySkipped = matchedCompound ? alertedTimestamps : null;
-  const shouldRecord = reached.length > 0 || Boolean(matchedCompound && exactOnlySkipped && exactOnlySkipped.size > 0);
   await Promise.all([
-    shouldRecord
-      ? rewrite.recordAlertAnchor(event, reached, {
-        now, pipeline, matchedAnchorId: matched, matchedAnchorTitle: decision.anchor?.title ?? null,
-        matchedAnchors: matchedCompound,
-        dedupedUserTimestamps: splitSkipped,
-        exactOnlyUserTimestamps: exactOnlySkipped,
-      })
-      : Promise.resolve(false),
+    rewrite.recordAlertAnchor(event, reached, { now, pipeline, foldPlan, exactOnlyUserTimestamps: alertedTimestamps }),
     matched && (reached.length > 0 || alreadyAlerted.size > 0) ? rewrite.recordSuppressedAlias(event, matched, { now, pipeline }) : Promise.resolve(false),
   ]);
   const country = event.payload?.primaryCountryCode;

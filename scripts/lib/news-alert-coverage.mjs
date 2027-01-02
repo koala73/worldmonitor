@@ -2,7 +2,7 @@
 // coverage line and nothing else; the rewrite check below can skip users who
 // already had an alert for the same development. Neither changes scoring or rules.
 import { NEWS_PUBLISHER_COVERAGE_PREFIX, newsPublisherCoverageKey, newsPublisherReprintsKey } from '../shared/story-identity.js';
-import { WIRE_FAMILIES } from '../shared/publisher-families.js';
+import { WIRE_FAMILIES, publisherFamilyFor } from '../shared/publisher-families.js';
 import storyKeys from './news-story-key.cjs';
 import coverageText from './corroboration-text.cjs';
 import { defaultRedisPipeline } from './_upstash-pipeline.mjs';
@@ -193,21 +193,27 @@ export function matchedAnchorId(decision, variant) {
 }
 
 /**
- * The canonical same-edition anchors (`[{ id, title }]`) when a compound
- * rewrite check unanimously matched two or more single-event anchors on
- * `variant`, or null for a single-anchor match, split vote, cooldown,
- * cross-edition match, or when any matched anchor is itself a multi-event
- * roundup (where folding could grant a receipt for an unseen clause).
+ * Where this headline's recipients are recorded: on the earlier same-edition
+ * alerts in `targets` (`[{ id, title }]`), and on an anchor of its own when
+ * `ownAnchor`. One matched alert takes them all. A compound headline both votes
+ * matched to the same alerts (no tie-break) is folded into each one that tells a single story;
+ * an alert that may tell a second story this headline does not is left alone,
+ * and the headline then becomes an anchor too, so what it repeats from there
+ * stays matchable. A headline that matched nothing, or whose votes disagreed,
+ * only becomes an anchor.
+ *
+ * A single match folds even into an alert that tells two stories, so someone it
+ * reached can miss the other one. Giving such headlines their own anchor was
+ * measured and is worse: see "Compound repeats folded into their alerts" in
+ * docs/research/alert-event-identity/README.md.
  */
-export function matchedCompoundAnchors(decision, variant) {
-  if (!decision || decision.cooldown || !decision.compound || !decision.unanimousCompound) return null;
-  if (typeof variant !== 'string' || !variant || !Array.isArray(decision.anchors) || decision.anchors.length < 2) return null;
-  const prefix = `${variant}:`;
-  return decision.anchors.every(a =>
-    typeof a?.id === 'string' && a.id.startsWith(prefix)
-    && typeof a.title === 'string' && !isMultiEventAnchorTitle(a.title))
-    ? decision.anchors
-    : null;
+export function foldPlanFor(decision, variant) {
+  const sameEdition = a => a.id.startsWith(`${variant}:`);
+  const matched = !decision?.anchor || decision.cooldown ? []
+    : decision.anchorIds?.length === 1 ? [{ id: decision.anchor.id, title: decision.anchor.title }]
+      : decision.unanimousCompound ? decision.anchors : [];
+  const targets = matched.filter(a => sameEdition(a) && (matched.length === 1 || tellsOneStory(a.title)));
+  return { targets, ownAnchor: !targets.length || targets.length < matched.length };
 }
 
 /** Whether the event can be checked against earlier alerts at all. */
@@ -392,42 +398,101 @@ const THREAT_INFINITIVE = new RegExp(String.raw`^to\s+\p{Ll}+((?:\s+${INFINITIVE
 // ("warns 12 Killed in Jeddah Port Attack").
 const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?|sanctions?|blockades?|embargo|ceasefire|truce|collapses?|siege|offensive|coup|crisis|outbreak|shortages?|escalation|closures?|shutdown|flood(?:s|ing)?|storms?|quake|earthquake|eruption|cyclone|hurricane|typhoon|famine|drought|tariffs?|wildfires?|blaze|standoff|volcano|landslides?|tsunami|heatwave|epidemic|pandemic|virus|protests?|unrest|riots?|violence|fighting|clashes|dispute|outage|blackout|spill|leak|cyberattack|hack)\b/i;
 
-const MULTI_EVENT_PUNCTUATION_SEPARATOR = new RegExp(
-  `${CLAUSE_SEPARATOR.source}|,\\s+|\\s+(?:\\||[\\u2013\\u2014])\\s+`,
-  'i',
-);
-const MULTI_EVENT_ANCHOR_SEPARATOR = new RegExp(
-  `(${MULTI_EVENT_PUNCTUATION_SEPARATOR.source}|${CONJUNCTION_SEPARATOR.source}|\\s+and\\s+)`,
-  'i',
-);
+// Whether an earlier alert told one story. A headline folded into it marks the
+// readers it reached as having had that alert, which hides every later wording
+// of it from them for 48 hours, so a second story they never saw would be
+// hidden too. No word list names every event ("Assad flees Damascus", "US jet
+// lost"), so this looks for the join instead: a headline split at any of these
+// tells one story only when every part after the first is a detail of it, in a
+// closed form below. Refusing a headline that does tell one story costs the new
+// readers a possible repeat. tests/notification-relay-rewrite-suppression.test.mjs
+// lists headlines on both sides.
+const STORY_JOIN = new RegExp([
+  String.raw`${CLAUSE_SEPARATOR.source.replace(/\\s\+$/, '')}\s*`,
+  String.raw`,\s+`,
+  String.raw`\s*[|\u2014]\s*`,
+  String.raw`\s+(?:-+|\u2013|&)\s+`,
+  String.raw`:\s+`,
+  // A full stop, but not the one in "U.S." or "Gen.".
+  String.raw`(?<!(?<![\p{L}\p{N}])(?:\p{L}|Mr|Mrs|Dr|St|Gen|Lt|Col|Sgt|Maj|Sen|Rep|Gov))[.!?\u2026]+\s+`,
+  String.raw`\s+(?:as|while|and|but|after|before|amid|amidst|following|when|since|until|despite|plus|then|though|although|because|where|whereas)\s+`,
+].join('|'), 'iu');
+const LEADING_LABEL = /^(?:breaking|exclusive|live|watch|video|updates?|urgent|flash|developing|just in)(?:\s+news)?$/i;
 
-function isMultiEventAnchorTitle(title) {
-  if (compoundClauses(title).length >= 2) return true;
-  const text = cleanTitle(title).replace(TRAILING_PUBLISHER_SUFFIX, '').trim();
-  if (!text) return false;
-  // First check punctuation-delimited groups (`;`, `,`, `|`, `–`/`—`) before
-  // splitting on `as`/`while`, so an `as`-attribution tail inside a second
-  // clause cannot hide that clause's event word.
-  const punctParts = text.split(MULTI_EVENT_PUNCTUATION_SEPARATOR).map(s => s.trim()).filter(Boolean);
-  if (punctParts.length >= 2) {
-    let punctEvents = 0;
-    for (let i = 0; i < punctParts.length; i++) {
-      const core = i === 0 ? punctParts[i].replace(RUBRIC_PREFIX, '') : punctParts[i];
-      if (CLAUSE_EVENT_WORD.test(core) && ++punctEvents >= 2) return true;
-    }
-  }
-  const tokens = text.split(MULTI_EVENT_ANCHOR_SEPARATOR);
-  if (tokens.length < 3) return false;
-  let eventParts = 0;
-  for (let i = 0; i < tokens.length; i += 2) {
-    const part = tokens[i].trim();
-    if (!part) continue;
-    const sep = i > 0 ? tokens[i - 1] : '';
-    const core = i === 0 ? part.replace(RUBRIC_PREFIX, '') : part;
-    if (CONJUNCTION_SEPARATOR.test(sep) && CONJUNCTION_NON_EVENT_RIGHT.test(core)) continue;
-    if (CLAUSE_EVENT_WORD.test(core) && ++eventParts >= 2) return true;
-  }
-  return false;
+const COUNTRY = String.raw`(?:US|U\.S\.|UK|U\.K\.|EU|NATO|Israeli?|Iran(?:ian)?|Russian?|Ukrain(?:e|ian)|American|British|French|France|German(?:y)?|Saudi|Turkish|Turkey|India(?:n)?|Pakistani?|China|Chinese|Houthis?|Hezbollah|Hamas)`;
+const WEAPON = String.raw`(?:missiles?|drones?|rockets?|bombs?|shells|mortars|artillery|airstrikes|warplanes|UAVs)`;
+
+const COUNT = String.raw`(?:(?:at\s+least|more\s+than|over|nearly|about|around|up\s+to)\s+)?(?:[0-9][0-9,]*|one|two|three|four|five|six|seven|eight|nine|ten|a\s+dozen|dozens|scores|hundreds|thousands|several|many)`;
+const PERSON = String.raw`(?:others?|people|persons?|civilians?|child(?:ren)?|women|woman|man|men|teen(?:ager)?s?|soldiers?|troops|police|officers?|workers?|sailors?|journalists?|medics?|Palestinians?)`;
+const HARMED = String.raw`(?:(?:are|were)\s+)?(?:killed|dead|injured|wounded|hurt|missing)`;
+const TOLL = String.raw`${COUNT}(?:\s+(?:more|other))?(?:\s+${PERSON}){0,2}`;
+const BARE_TOLL = new RegExp(String.raw`^(?:(?:leav(?:es?|ing)\s+)?${TOLL}\s+${HARMED}|(?:kill|wound|injur)(?:e?s|ing)\s+${TOLL})$`, 'iu');
+// A toll that names a place belongs to the headline only when the first part is
+// itself a toll with no place: "Israeli strike kills 3, wounds 5 in Gaza", not
+// "Israel strikes Beirut, 12 killed in Gaza".
+const PLACELESS_TOLL = new RegExp(String.raw`^(?:(?:${COUNT}\s+)?(?:${PERSON}\s+)?${HARMED}|(?:${COUNTRY}\s+)?(?:air)?(?:strikes?|attacks?)\s+kills?\s+${TOLL})$`, 'iu');
+const TOLL_WITH_PLACE = new RegExp(String.raw`^(?:${TOLL}\s+${HARMED}|(?:wound|injur)e?s\s+${TOLL})\s+(?:in|at|near)\s+(\S.*)$`, 'iu');
+const PLACE = new RegExp(`^${NAME}(?:\\s+${NAME}){0,2}$`, 'u');
+
+const PAIR = String.raw`(?:,|\s+and|\s+&)\s+`;
+// Two countries or two weapons named together are one subject or one object,
+// not two stories, and deaths then injuries with one ending share the event it
+// names ("42 killed and 165 injured in wave of attacks across Iraq"). Only
+// where the grammar says so: "Ukraine fires missiles, drones hit Moscow" and
+// "Israel strikes Iran and Syria" stay split.
+const ONE_EVENT = String.raw`(?:(?:an?|the)\s+)?(?:wave\s+of\s+)?(?:(?:${COUNTRY}|${WEAPON}|suspected)\s+){0,2}(?:air)?(?:strikes?|attacks?|raids?|blasts?|explosions?|shelling|bombings?)(?:\s+(?:on|in|at|near|across)\s+[^\s]+(?:\s+[^\s]+){0,2})?`;
+const SAME_STORY_PAIRS = [
+  new RegExp(String.raw`^(${COUNTRY})${PAIR}(?=${COUNTRY}\s)`, 'iu'),
+  new RegExp(String.raw`^((?:${COUNTRY}\s+)?${WEAPON})${PAIR}(?=${WEAPON}\s)`, 'iu'),
+  new RegExp(String.raw`(\s(?:in|by)\s+${COUNTRY})${PAIR}(?=${COUNTRY}\s+(?:air)?strikes?$)`, 'iu'),
+  new RegExp(String.raw`(\s${WEAPON})\s+and\s+(?=(?:[0-9][0-9,]*\s+)?${WEAPON}(?:\s+(?:launched|fired)\s+(?:by|from)\s+${COUNTRY})?$)`, 'iu'),
+  new RegExp(String.raw`^((?:${COUNT}\s+)?(?:${PERSON}\s+)?(?:(?:are|were)\s+)?(?:killed|dead))${PAIR}(?=${TOLL}\s+(?:injured|wounded|hurt|missing)\s+in\s+${ONE_EVENT}$)`, 'iu'),
+];
+
+// Who said it: a source, or one or two words before "says", so that a whole
+// clause cannot pass as the speaker ("Assad flees Damascus officials say").
+const SOURCE = String.raw`(?:(?:${COUNTRY}|state|state-run|local|health|defen[cs]e|foreign)\s+){0,2}(?:officials?|media|broadcaster|sources?|ministry|army|military|police|reports?)`;
+const SOURCE_LABEL = new RegExp(`^${SOURCE}$`, 'iu');
+const SPEAKER_WORD = String.raw`[\p{L}\p{N}.'\u2019-]+`;
+const SPEAKER = String.raw`(?:${SPEAKER_WORD}\s+)?(?:(?:${COUNTRY}|Palestinian|Lebanese|Iraqi|Syrian|health|interior|defen[cs]e|foreign|prime|state|local)\s+){0,2}(?:officials?|media|broadcaster|sources?|ministry|minister|president|governor|mayor|spokes(?:man|woman|person)|reporter|army|military|police)`;
+const ATTRIBUTION = new RegExp(String.raw`^(?:(?:${SPEAKER}|${SPEAKER_WORD}(?:\s+${SPEAKER_WORD})?)\s+(?:says?|said)|says?\s+(?:${SOURCE}|${SPEAKER_WORD})|(?:${SOURCE}|[\p{L}]+)\s+reports|${SOURCE})$`, 'iu');
+// What the strike itself set off, at most with a place: "sparking fire",
+// "triggering alerts at British airbase", "issues emergency alerts".
+const DIRECT_EFFECT = new RegExp(String.raw`^(?:sparking|causing|triggering|issues)\s+(?:(?:an?|huge|large|massive|major|heavy|emergency|missile)\s+){0,2}(?:fires?|blaze|damage|alerts?|sirens|blackouts?|panic)(?:\s+(?:in|at|near|across)\s+(?:${NAME}|${TARGET_NOUN}|airbase)(?:\s+(?:${NAME}|${TARGET_NOUN}|airbase)){0,2})?$`, 'u');
+
+function isDetail(part, lead) {
+  if (BARE_TOLL.test(part) || DIRECT_EFFECT.test(part)) return true;
+  if (ATTRIBUTION.test(part)) return !CLAUSE_EVENT_WORD.test(part);
+  const place = TOLL_WITH_PLACE.exec(part)?.[1];
+  return Boolean(place) && PLACELESS_TOLL.test(lead) && PLACE.test(place) && !CLAUSE_EVENT_WORD.test(place);
+}
+
+// Google News ends a title with " - Outlet". "Assad Resigns Today" has the same
+// shape, so the name must be a known publisher, one word, or end in a media
+// word as an outlet's name does. None may hold an event word ("Ceasefire").
+const OUTLET_NAME = new RegExp(String.raw`^(?:The\s+)?(?:Middle East Eye|National|Times\s+of\s+${NAME}|${NAME}\s+(?:Today|Post|Mail)|(?:${NAME}\s+){1,3}(?:News|Times|Daily|Online|Agency|Press|Herald|Tribune|Gazette|Journal|Radio|TV|Observer|Chronicle))(?:\s+\([^)]*\))?$`, 'u');
+function withoutOutlet(title) {
+  const at = title.lastIndexOf(' - ');
+  if (at < 0) return title;
+  const name = title.slice(at + 3).trim();
+  const known = !publisherFamilyFor(name).startsWith('label:')
+    || ((!/\s/.test(name) || OUTLET_NAME.test(name)) && !CLAUSE_EVENT_WORD.test(name));
+  return known ? title.slice(0, at).trim() : title;
+}
+
+function storyParts(title) {
+  let text = withoutOutlet(cleanTitle(title).replace(/&amp;/gi, '&'));
+  const label = /^([^:]{1,40}):\s+/.exec(text);
+  if (label && (RUBRIC.test(label[1]) || LEADING_LABEL.test(label[1]) || SOURCE_LABEL.test(label[1]))) text = text.slice(label[0].length);
+  for (const pair of SAME_STORY_PAIRS) text = text.replace(pair, '$1/');
+  return text.split(STORY_JOIN).map(part => part.trim()).filter(Boolean);
+}
+
+function tellsOneStory(title) {
+  const [lead, ...rest] = storyParts(title);
+  // Two tolls at two places are two stories: "2 injured in Gaza, 5 injured in Kabul".
+  return Boolean(lead) && rest.every(part => isDetail(part, lead))
+    && rest.filter(part => TOLL_WITH_PLACE.test(part)).length <= 1;
 }
 
 function isThreatOnlyClause(clause) {
@@ -829,7 +894,7 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
       decision.anchorIds = [...new Set(winningPicks.flatMap(list => list.map(idx => shortlist[idx].id)))];
       const voteSets = winningPicks.map(list => new Set(list.map(idx => shortlist[idx].id)));
       decision.unanimousCompound = Boolean(
-        compound && decision.anchorIds.length > 1
+        compound && !decision.tieBroken && decision.anchorIds.length > 1
         && voteSets.every(set => set.size === decision.anchorIds.length && decision.anchorIds.every(id => set.has(id))),
       );
       // Every named title, so a multi-anchor skip can be audited after the
@@ -1068,146 +1133,70 @@ function mergeReceiptTimestamps(target, source, cutoff, now) {
   }
 }
 
+// Drop a receipt set's expired rows, add the new ones, and keep it for its window.
+const receiptWrites = (key, receipts, windowMs, now) => [
+  ['ZREMRANGEBYSCORE', key, '-inf', now - windowMs],
+  ['ZADD', key, 'GT', ...[...receipts].flatMap(([member, at]) => [at, member])],
+  ['EXPIRE', key, windowMs / 1000],
+];
+
+// One delivered alert is one delivery receipt per user, whatever number of
+// stories it was folded into, because cluster pacing counts stories with a
+// receipt. It goes on the first story where the user holds no fresh one: a user
+// who had A and now gets A+B counts two, a user who had neither counts one.
+// Unreadable receipts put everyone on the first story.
+async function deliveriesByStory(storyIds, userIds, { now, pipeline }) {
+  const rows = storyIds.length > 1
+    ? await readUserAnchorScores(deliveryRecipientsKey, storyIds, userIds, pipeline)
+    : null;
+  const cutoff = now - STORY_COOLDOWN_WINDOW_MS;
+  const byStory = new Map();
+  userIds.forEach((userId, u) => {
+    const open = rows ? rows.findIndex(row => !(Number(row.result[u] ?? NaN) > cutoff)) : 0;
+    const storyId = storyIds[Math.max(open, 0)];
+    if (!byStory.has(storyId)) byStory.set(storyId, new Map());
+    byStory.get(storyId).set(userId, now);
+  });
+  return byStory;
+}
+
 /**
- * Make a delivered (or held) headline an anchor for 48 hours and add the users
- * it reached. When `matchedAnchorId` names an existing canonical anchor on the
- * same edition, fold the new recipients directly into that canonical anchor
- * (without spawning a duplicate anchor entry) so shortlist slots stay clean
- * and recipients never drift across copies of the same story. When
- * `matchedAnchors` names two or more unanimously matched constituent anchors
- * from a compound roundup on the same edition, fold the newly reached (and
- * cross-edition/deduped) recipients into each constituent anchor without
- * spawning a partial-recipient compound anchor that could later hijack single-
- * story matches and re-page already-alerted subscribers. `dedupedUserIds`
- * (users already alerted via exact-title dedup or another edition) are written
- * to `recipientsKey` only, never `deliveryRecipientsKey`, so they are skipped
- * on later rewrites without inflating cluster pacing counts.
- * `exactOnlyUserTimestamps` (e.g. primary-skipped users on a compound fold who
- * already hold per-anchor receipts) are written only to the headline's own
- * exact-title `recipientsKey` for Stage 2a cross-edition checks. Best effort.
+ * Record who a delivered (or held) headline reached, for 48 hours, where
+ * `foldPlan` (foldPlanFor) says. A repeat that folds completely gets no anchor
+ * of its own: later wordings would match it instead of the alert everyone had.
+ *
+ * `dedupedUserTimestamps` (userId -> ms) are users who already had this exact
+ * headline, here or on another edition; they count as recipients but not as
+ * deliveries, which pace a cluster. `exactOnlyUserTimestamps` are users skipped
+ * because they had the matched alerts. Everyone is recorded on the headline's
+ * own exact title, which the cross-edition check reads. Best effort.
  */
 export async function recordAlertAnchor(event, userIds, {
-  now = Date.now(), pipeline = defaultRedisPipeline, matchedAnchorId = null, matchedAnchorTitle = null,
-  matchedAnchors = null, dedupedUserIds = [], dedupedUserTimestamps = null, exactOnlyUserTimestamps = null,
+  now = Date.now(), pipeline = defaultRedisPipeline, foldPlan: { targets, ownAnchor } = { targets: [], ownAnchor: true },
+  dedupedUserTimestamps = null, exactOnlyUserTimestamps = null,
 } = {}) {
   if (!rewriteCheckApplies(event)) return false;
   const directUsers = [...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean))];
   const cutoff = now - REWRITE_WINDOW_MS;
-  const receiptByUser = new Map();
-  mergeReceiptTimestamps(receiptByUser, dedupedUserTimestamps, cutoff, now);
-  for (const uid of (Array.isArray(dedupedUserIds) ? dedupedUserIds : [])) {
-    if (uid && !receiptByUser.has(uid)) receiptByUser.set(uid, now);
-  }
-  for (const uid of directUsers) receiptByUser.set(uid, now);
-  const exactReceiptByUser = new Map(receiptByUser);
-  mergeReceiptTimestamps(exactReceiptByUser, exactOnlyUserTimestamps, cutoff, now);
-  const id = anchorIdFor(event.variant, event.payload.title);
-  const matched = typeof matchedAnchorId === 'string' && matchedAnchorId.startsWith(`${event.variant}:`) && matchedAnchorId !== id
-    ? matchedAnchorId : null;
-  const compoundTargets = !matched && Array.isArray(matchedAnchors)
-    ? matchedAnchors.filter((a, i, arr) =>
-      typeof a?.id === 'string' && a.id.startsWith(`${event.variant}:`) && a.id !== id
-      && typeof a?.title === 'string' && !isMultiEventAnchorTitle(a.title)
-      && arr.findIndex(b => b?.id === a.id) === i)
-    : [];
-  const foldedCompound = compoundTargets.length >= 2;
-  if (!foldedCompound && !receiptByUser.size) return false;
-  if (foldedCompound && !receiptByUser.size && !exactReceiptByUser.size) return false;
-  const allReceipts = [...receiptByUser.entries()].flatMap(([userId, ts]) => [ts, userId]);
-  const exactReceipts = [...exactReceiptByUser.entries()].flatMap(([userId, ts]) => [ts, userId]);
-  const directReceipts = directUsers.flatMap(userId => [now, userId]);
-  const maxReceiptTs = receiptByUser.size ? Math.max(...receiptByUser.values()) : 0;
-  let commands;
-  if (foldedCompound) {
-    commands = [];
-    if (allReceipts.length) {
-      let refreshedAnchor = false;
-      for (const target of compoundTargets) {
-        if (typeof target.title === 'string' && target.title.length > 0) {
-          commands.push(['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: target.id, title: target.title.slice(0, 2000) })]);
-          refreshedAnchor = true;
-        }
-        commands.push(
-          ['ZREMRANGEBYSCORE', recipientsKey(target.id), '-inf', cutoff],
-          ['ZADD', recipientsKey(target.id), 'GT', ...allReceipts],
-          ['EXPIRE', recipientsKey(target.id), REWRITE_WINDOW_MS / 1000],
-        );
-      }
-      if (refreshedAnchor) {
-        commands.push(['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000]);
-      }
-      // Record each user's compound delivery in one constituent anchor's
-      // deliveryRecipientsKey — choosing the first constituent anchor where
-      // that user does not already hold a fresh delivery receipt — so a user
-      // who previously got A and now receives A+B counts as 2 deliveries for
-      // cluster pacing, while a user who had neither still counts as 1.
-      if (directUsers.length) {
-        const cooldownCutoff = now - STORY_COOLDOWN_WINDOW_MS;
-        const deliveryTargetIds = compoundTargets.map(t => t.id);
-        const existingDeliveries = await readUserAnchorScores(
-          deliveryRecipientsKey, deliveryTargetIds, directUsers, pipeline, 1, 1_000,
-        );
-        const deliveriesByTarget = new Map();
-        for (let u = 0; u < directUsers.length; u++) {
-          let chosenId = compoundTargets[0].id;
-          if (existingDeliveries) {
-            for (let t = 0; t < deliveryTargetIds.length; t++) {
-              const raw = existingDeliveries[t]?.result?.[u];
-              const score = raw != null ? Number(raw) : NaN;
-              if (!Number.isFinite(score) || score <= cooldownCutoff) {
-                chosenId = deliveryTargetIds[t];
-                break;
-              }
-            }
-          }
-          if (!deliveriesByTarget.has(chosenId)) deliveriesByTarget.set(chosenId, []);
-          deliveriesByTarget.get(chosenId).push(now, directUsers[u]);
-        }
-        for (const [targetId, pairs] of deliveriesByTarget) {
-          commands.push(
-            ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', cooldownCutoff],
-            ['ZADD', deliveryRecipientsKey(targetId), ...pairs],
-            ['EXPIRE', deliveryRecipientsKey(targetId), STORY_COOLDOWN_WINDOW_MS / 1000],
-          );
-        }
-      }
+  const receipts = new Map();
+  mergeReceiptTimestamps(receipts, dedupedUserTimestamps, cutoff, now);
+  for (const uid of directUsers) receipts.set(uid, now);
+  const ownReceipts = new Map(receipts);
+  mergeReceiptTimestamps(ownReceipts, exactOnlyUserTimestamps, cutoff, now);
+  if (!ownReceipts.size) return false;
+
+  const { title } = event.payload;
+  const id = anchorIdFor(event.variant, title);
+  const commands = receiptWrites(recipientsKey(id), ownReceipts, REWRITE_WINDOW_MS, now);
+  if (receipts.size) {
+    const stories = ownAnchor ? [...targets, { id, title }] : targets;
+    const latest = Math.max(...receipts.values());
+    const members = new Map(stories.map(story => [JSON.stringify({ id: story.id, title: String(story.title).slice(0, 2000) }), latest]));
+    commands.push(...receiptWrites(anchorsKey(event.variant), members, REWRITE_WINDOW_MS, now));
+    for (const target of targets) commands.push(...receiptWrites(recipientsKey(target.id), receipts, REWRITE_WINDOW_MS, now));
+    for (const [storyId, deliveries] of await deliveriesByStory(stories.map(story => story.id), directUsers, { now, pipeline })) {
+      commands.push(...receiptWrites(deliveryRecipientsKey(storyId), deliveries, STORY_COOLDOWN_WINDOW_MS, now));
     }
-    if (exactReceipts.length) {
-      commands.push(
-        ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', cutoff],
-        ['ZADD', recipientsKey(id), 'GT', ...exactReceipts],
-        ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
-      );
-    }
-  } else {
-    const targetId = matched ?? id;
-    const refreshCanonical = matched && typeof matchedAnchorTitle === 'string' && matchedAnchorTitle.length > 0;
-    commands = [
-      ...(!matched ? [
-        ['ZREMRANGEBYSCORE', anchorsKey(event.variant), '-inf', cutoff],
-        ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id, title: String(event.payload.title).slice(0, 2000) })],
-        ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
-      ] : refreshCanonical ? [
-        ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: matched, title: matchedAnchorTitle.slice(0, 2000) })],
-        ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
-      ] : []),
-      ['ZREMRANGEBYSCORE', recipientsKey(targetId), '-inf', cutoff],
-      ['ZADD', recipientsKey(targetId), 'GT', ...allReceipts],
-      ['EXPIRE', recipientsKey(targetId), REWRITE_WINDOW_MS / 1000],
-      // When folding headline B into canonical anchor A, also record B's own
-      // recipientsKey (without creating an anchor or delivery receipt) so Stage 2a
-      // exact-title cross-edition checks still find B after the 30m dedup TTL expires.
-      ...(matched ? [
-        ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', cutoff],
-        ['ZADD', recipientsKey(id), 'GT', ...allReceipts],
-        ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
-      ] : []),
-      ...(directReceipts.length ? [
-        ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', now - STORY_COOLDOWN_WINDOW_MS],
-        ['ZADD', deliveryRecipientsKey(targetId), ...directReceipts],
-        ['EXPIRE', deliveryRecipientsKey(targetId), STORY_COOLDOWN_WINDOW_MS / 1000],
-      ] : []),
-    ];
   }
   try {
     const rows = await pipeline(commands, { timeoutMs: 1_000 });
