@@ -400,6 +400,7 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
 
   beforeEach(() => {
     __resetTregGuardsForTest();
+    delete process.env.WS_RELAY_URL;
     process.env.WORLDMONITOR_VALID_KEYS = TREG_API_KEY;
     delete process.env.TREG_FLIGHTS_DAILY_BUDGET;
     delete process.env.UPSTASH_REDIS_REST_URL;
@@ -520,7 +521,8 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
     assert.equal(seenUrls.filter(u => u.includes('treg.to')).length, 1);
   });
 
-  it('rejects out-of-horizon dates before any Treg call', async () => {
+  it('rejects out-of-horizon dates before any Treg call when no relay is configured', async () => {
+    delete process.env.WS_RELAY_URL;
     process.env.TREG_TOKEN = 'treg_test_token_123';
     let tregCalls = 0;
     mockFetch(async (input) => {
@@ -544,6 +546,163 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
       (err: unknown) => err instanceof ValidationError && err.violations[0]?.field === 'departure_date',
     );
     assert.equal(tregCalls, 0);
+  });
+
+  it('falls back to the relay when entitlement verification returns 503', async () => {
+    process.env.WS_RELAY_URL = 'http://relay.test';
+    process.env.TREG_TOKEN = 'treg_test_token_123';
+    const savedConvexUrl = process.env.CONVEX_SITE_URL;
+    const savedConvexSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
+    process.env.CONVEX_SITE_URL = 'https://convex.test';
+    process.env.CONVEX_SERVER_SHARED_SECRET = 'convex-test-secret';
+    const depDate = futureDate(12);
+
+    const { TRUSTED_USER_ID_HEADER } = await import('../server/_shared/mcp-internal-hmac.ts');
+    const signedUserCtx = {
+      request: new Request('https://api.worldmonitor.app/api/aviation/v1/search-google-flights', {
+        headers: { [TRUSTED_USER_ID_HEADER]: 'user_entitlement_outage' },
+      }),
+      pathParams: {},
+      headers: {},
+    } as never;
+
+    const seenUrls: string[] = [];
+    mockFetch(async (input) => {
+      const url = urlOf(input);
+      seenUrls.push(url);
+      if (url.includes('convex.test')) {
+        return new Response('outage', { status: 503 });
+      }
+      if (url.includes('relay.test/google-flights/search')) {
+        return Response.json({
+          flights: [{
+            legs: [{
+              airlineCode: 'LH',
+              flightNumber: '631',
+              departureAirport: 'DXB',
+              arrivalAirport: 'FRA',
+              departureDatetime: `${depDate}T01:45`,
+              arrivalDatetime: `${depDate}T06:20`,
+              durationMinutes: 395,
+            }],
+            price: 520,
+            durationMinutes: 395,
+            stops: 0,
+          }],
+        });
+      }
+      return Response.json({ results: [] });
+    });
+
+    try {
+      const result = await searchGoogleFlights(signedUserCtx, {
+        origin: 'DXB',
+        destination: 'FRA',
+        departureDate: depDate,
+        returnDate: '',
+        cabinClass: '',
+        maxStops: '',
+        departureWindow: '',
+        airlines: [],
+        sortBy: '',
+        passengers: 1,
+      });
+      assert.equal(result.degraded, false);
+      assert.equal(result.flights[0]?.legs[0]?.airlineCode, 'LH');
+      assert.equal(seenUrls.filter(u => u.includes('treg.to')).length, 0);
+      assert.equal(seenUrls.filter(u => u.includes('relay.test/google-flights/search')).length, 1);
+    } finally {
+      if (savedConvexUrl === undefined) delete process.env.CONVEX_SITE_URL;
+      else process.env.CONVEX_SITE_URL = savedConvexUrl;
+      if (savedConvexSecret === undefined) delete process.env.CONVEX_SERVER_SHARED_SECRET;
+      else process.env.CONVEX_SERVER_SHARED_SECRET = savedConvexSecret;
+    }
+  });
+
+  it('falls back to the relay under the relay cache key when Treg budget is exhausted', async () => {
+    process.env.WS_RELAY_URL = 'http://relay.test';
+    process.env.TREG_TOKEN = 'treg_test_token_123';
+    process.env.TREG_FLIGHTS_DAILY_BUDGET = '1';
+    const depDate1 = futureDate(13);
+    const depDate2 = futureDate(14);
+
+    let tregCalls = 0;
+    let relayCalls = 0;
+    mockFetch(async (input) => {
+      const url = urlOf(input);
+      if (url.includes('treg.to')) {
+        tregCalls++;
+        return Response.json({
+          results: [{
+            price: 610,
+            outbound: {
+              duration_minutes: 470,
+              stops: 0,
+              segments: [{
+                flight_number: 'EY 61',
+                departure_airport: 'AUH',
+                departure_time: `${depDate1} 02:45`,
+                arrival_airport: 'LHR',
+                arrival_time: `${depDate1} 06:40`,
+                duration_minutes: 470,
+              }],
+            },
+          }],
+        });
+      }
+      relayCalls++;
+      return Response.json({
+        flights: [{
+          legs: [{
+            airlineCode: 'BA',
+            flightNumber: '108',
+            departureAirport: 'AUH',
+            arrivalAirport: 'LHR',
+            departureDatetime: `${depDate2}T09:00`,
+            arrivalDatetime: `${depDate2}T13:30`,
+            durationMinutes: 510,
+          }],
+          price: 720,
+          durationMinutes: 510,
+          stops: 0,
+        }],
+      });
+    });
+
+    const first = await searchGoogleFlights(entitledCtx(), {
+      origin: 'AUH',
+      destination: 'LHR',
+      departureDate: depDate1,
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    });
+    assert.equal(first.degraded, false);
+    assert.equal(first.flights[0]?.legs[0]?.airlineCode, 'EY');
+    assert.equal(tregCalls, 1);
+    assert.equal(relayCalls, 0);
+
+    // Budget is now spent: entitled search falls back to the relay with 0 extra Treg calls.
+    const second = await searchGoogleFlights(entitledCtx(), {
+      origin: 'AUH',
+      destination: 'LHR',
+      departureDate: depDate2,
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    });
+    assert.equal(second.degraded, false);
+    assert.equal(second.flights[0]?.legs[0]?.airlineCode, 'BA');
+    assert.equal(tregCalls, 1, 'fallback must never exceed the Treg daily budget');
+    assert.equal(relayCalls, 1);
   });
 
   it('calls Treg Parallel endpoint for entitled callers without WS_RELAY_URL and normalizes itineraries', async () => {

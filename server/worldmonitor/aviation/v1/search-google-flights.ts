@@ -71,11 +71,16 @@ export async function searchGoogleFlights(
     if (relayBaseUrl) {
       // Preserve public/free flight search via the relay while routing entitled
       // callers (Pro, API key, verified MCP) to the metered Treg backend.
+      // 401/403 (unentitled) and 503 (verification outage) stay off Treg so
+      // zero Treg spend occurs and the caller still gets relay results.
       try {
         await requireLiveAviationAccess(_ctx.request);
         useTreg = true;
       } catch (err) {
-        if (err instanceof ApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+        if (
+          err instanceof ApiError
+          && (err.statusCode === 401 || err.statusCode === 403 || err.statusCode === 503)
+        ) {
           useTreg = false;
         } else {
           throw err;
@@ -92,11 +97,16 @@ export async function searchGoogleFlights(
     const todayUtcMs = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
     const minDateMs = todayUtcMs - 86_400_000;
     const maxDateMs = todayUtcMs + TREG_MAX_HORIZON_DAYS * 86_400_000;
-    if (departureTime < minDateMs || departureTime > maxDateMs) {
-      invalid('departure_date', `Departure date must be within the next ${TREG_MAX_HORIZON_DAYS} days`);
-    }
-    if (returnTime !== null && returnTime > maxDateMs) {
-      invalid('return_date', `Return date must be within the next ${TREG_MAX_HORIZON_DAYS} days`);
+    const outOfHorizon = departureTime < minDateMs || departureTime > maxDateMs
+      || (returnTime !== null && returnTime > maxDateMs);
+    if (outOfHorizon) {
+      if (relayBaseUrl) {
+        useTreg = false;
+      } else if (departureTime < minDateMs || departureTime > maxDateMs) {
+        invalid('departure_date', `Departure date must be within the next ${TREG_MAX_HORIZON_DAYS} days`);
+      } else {
+        invalid('return_date', `Return date must be within the next ${TREG_MAX_HORIZON_DAYS} days`);
+      }
     }
   }
   if (!useTreg && !relayBaseUrl) {
@@ -121,16 +131,15 @@ export async function searchGoogleFlights(
   }
 
   const queryHash = await sha256Hex(params.toString());
-  const cacheKey = useTreg
-    ? `aviation:gf:treg:${queryHash}:v1`
-    : `aviation:gf:${queryHash}:v2`;
+  const tregCacheKey = `aviation:gf:treg:${queryHash}:v1`;
+  const relayCacheKey = `aviation:gf:${queryHash}:v2`;
 
-  try {
-    const { data } = await cachedFetchJsonWithMeta<{ flights: unknown[] }>(
-      cacheKey,
-      CACHE_TTL,
-      async () => {
-        if (useTreg) {
+  if (useTreg) {
+    try {
+      const { data } = await cachedFetchJsonWithMeta<{ flights: unknown[] }>(
+        tregCacheKey,
+        CACHE_TTL,
+        async () => {
           const flights = await searchTregFlights({
             origin,
             destination,
@@ -144,7 +153,37 @@ export async function searchGoogleFlights(
             passengers,
           }, tregToken);
           return { flights };
-        }
+        },
+        120,
+        { cacheFailures: false },
+      );
+
+      if (data) {
+        return {
+          flights: data.flights as SearchGoogleFlightsResponse['flights'],
+          degraded: false,
+          error: '',
+        };
+      }
+      if (!relayBaseUrl) {
+        return { flights: [], degraded: true, error: 'no results' };
+      }
+    } catch (err) {
+      if (!relayBaseUrl) {
+        return { flights: [], degraded: true, error: clientSearchError('google-flights', err) };
+      }
+      // Record the Treg failure, then fall through to the relay under its own
+      // cache namespace so entitled callers do not lose search when Treg is
+      // throttled, out of budget, or unavailable.
+      clientSearchError('google-flights', err);
+    }
+  }
+
+  try {
+    const { data } = await cachedFetchJsonWithMeta<{ flights: unknown[] }>(
+      relayCacheKey,
+      CACHE_TTL,
+      async () => {
         const resp = await fetch(`${relayBaseUrl}/google-flights/search?${params}`, {
           headers: getRelayHeaders(),
           signal: AbortSignal.timeout(20_000),
