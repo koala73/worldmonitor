@@ -275,6 +275,15 @@ describe('corroboration rule', () => {
       'agreement must be about the same place');
   });
 
+  it('never counts a headline relay as the second source', () => {
+    const sepah = candidate('sepah', cls({ place: 'Riyadh' }));
+    const relay = candidate('marketfeed', cls({ place: 'Riyadh' }), 5 * MIN);
+    assert.equal(events([relay]).length, 0, 'relay alone');
+    assert.equal(events([sepah, relay]).length, 0, 'a paraphrased state claim is not corroboration');
+    assert.equal(events([sepah, relay, candidate('IDFofficial', cls({ place: 'Riyadh' }))]).length, 1,
+      'a real second source still publishes');
+  });
+
   it('requires the agreeing report inside the corroboration window', () => {
     const sepah = candidate('sepah', cls({ place: 'Abha' }), 10 * MIN);
     const late = candidate('ClashReport', cls({ place: 'Abha', kind: 'claim', severity: 'elevated' }), 10 * MIN + 5 * HOUR);

@@ -183,6 +183,10 @@ const TELEGRAM_STRIKE_TRUST = {
 };
 const TRUST_BY_LOWER = new Map(Object.entries(TELEGRAM_STRIKE_TRUST).map(([handle, value]) => [handle.toLowerCase(), { handle, value }]));
 
+// Channels that only repeat other outlets' headlines. A paraphrase escapes the
+// word-for-word repost check, so these never count toward corroboration.
+const HEADLINE_RELAYS = new Set(['marketfeed']);
+
 /**
  * official     tier 1, not propaganda-risk 'high'  -> stands alone
  * independent  tier 2-3, risk low/medium          -> stands alone unless it only relays a claim
@@ -823,7 +827,7 @@ function independenceGroups(telegram) {
  * enough sources.
  */
 function isCorroborated(support) {
-  const telegram = support.filter((c) => c.src === 'telegram');
+  const telegram = support.filter((c) => c.src === 'telegram' && !HEADLINE_RELAYS.has(c.handle));
   const gdelt = support.filter((c) => c.src === 'gdelt');
   const gdeltCounts = gdelt.length > 0 && gdeltSupport(gdelt).qualifies;
   const groups = independenceGroups(telegram);
