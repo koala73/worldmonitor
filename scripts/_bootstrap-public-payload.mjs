@@ -2,6 +2,7 @@ import { compactWildfireDashboardPayload } from './_wildfire-dashboard.mjs';
 import { compactNaturalEventsDashboardPayload } from './_natural-events-dashboard.mjs';
 import { normalizeSocialVelocity } from './_social-velocity.mjs';
 import { capCommoditySparklines } from './_commodity-sparkline-dashboard.mjs';
+import { applyGmxFreshness } from '../shared/gmx-open-interest.js';
 
 export function stripXFeedRestrictedFields(value) {
   if (value == null || typeof value !== 'object' || Array.isArray(value)) return value;
@@ -82,6 +83,9 @@ export function sanitizeBootstrapValue(name, value) {
   if (name === 'wildfires') return compactWildfireDashboardPayload(value);
   if (name === 'naturalEvents') return compactNaturalEventsDashboardPayload(value);
   if (name === 'commodityQuotes') return capCommoditySparklines(value);
+  // Re-check freshness at serve time: a retained Redis snapshot can outlive
+  // the 15-minute share window, and its published `stale` flag would be frozen.
+  if (name === 'gmxOpenInterest') return applyGmxFreshness(value);
   if (name === 'chokepoints' && Array.isArray(value.chokepoints)) {
     return { ...value, chokepoints: value.chokepoints.map(cp => cp?.transitSummary ? {
       ...cp,

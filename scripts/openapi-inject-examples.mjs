@@ -983,6 +983,43 @@ function getGoldIntelligenceExample() {
   };
 }
 
+// GMX open interest by side: side totals are decimal integer strings and the
+// long share is their long/(long+short) fraction in 0-1. The generic string
+// heuristic emits numbers like "-74.0060" and a share above one, values the
+// handler cannot produce.
+function getGmxOpenInterestExample() {
+  return {
+    ts: 1798824362223,
+    fetchedAt: '2026-01-01T17:26:02.223Z',
+    network: 'arbitrum',
+    unavailable: false,
+    markets: [
+      {
+        symbol: 'BTC',
+        display: 'BTC',
+        address: '0x47c031236e19d024b42f8ae6780e44a573170703',
+        longInterest: '6259841754507497084211082570680378050',
+        shortInterest: '6022868877696855888109554573081412505',
+        longShare: 0.509646,
+        updatedAt: 1798824359792,
+        stale: false,
+        unavailable: false,
+      },
+      {
+        symbol: 'ETH',
+        display: 'ETH',
+        address: '0x70d95587d40a2caf56bd97485ab3eec10bee6336',
+        longInterest: '2869141545638634788100552781257789783',
+        shortInterest: '4155830677023954612320232609276858461',
+        longShare: 0.40842,
+        updatedAt: 1798824359792,
+        stale: false,
+        unavailable: false,
+      },
+    ],
+  };
+}
+
 // One real DTM operation, trimmed to one region and one route.
 function getInternalDisplacementExample() {
   const kassala = { latitude: 15.66, longitude: 35.87 };
@@ -1425,6 +1462,13 @@ function exampleForSchema(schema, spec, context = {}, depth = 0, seen = new Set(
     && String(context.name ?? '').toLowerCase().endsWith('response')
   ) {
     return getGoldIntelligenceExample();
+  }
+  if (
+    depth === 0
+    && String(context.operationId ?? '').toLowerCase() === 'getgmxopeninterest'
+    && String(context.name ?? '').toLowerCase().endsWith('response')
+  ) {
+    return getGmxOpenInterestExample();
   }
   if (
     depth === 0

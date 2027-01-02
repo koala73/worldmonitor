@@ -7,6 +7,7 @@ import type {
 import { getCachedJson } from '../../../_shared/redis';
 import {
   GMX_NETWORK,
+  applyGmxFreshness,
   validateGmxSnapshot,
 } from '../../../../shared/gmx-open-interest.js';
 
@@ -16,11 +17,13 @@ function emptyResponse(): GetGmxOpenInterestResponse {
   return { ts: 0, fetchedAt: '', network: GMX_NETWORK, markets: [], unavailable: true };
 }
 
-export function mapGmxOpenInterest(raw: unknown): GetGmxOpenInterestResponse {
+export function mapGmxOpenInterest(raw: unknown, now = Date.now()): GetGmxOpenInterestResponse {
   // Cached rows were written by buildGmxOpenInterestSnapshot. The validator
   // rejects an incomplete or malformed snapshot instead of serving partial zeros.
   if (!validateGmxSnapshot(raw)) return emptyResponse();
-  const snapshot = raw;
+  // Redis can retain a snapshot past the freshness limit, so re-check the
+  // stored clocks here rather than trusting the publication-time stale flag.
+  const snapshot = applyGmxFreshness(raw, now);
   const markets: GmxOpenInterestMarket[] = snapshot.markets.map((market) => ({
     symbol: market.symbol,
     display: market.display,

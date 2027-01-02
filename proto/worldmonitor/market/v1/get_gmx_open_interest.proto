@@ -18,7 +18,9 @@ message GmxOpenInterestMarket {
   optional double long_share = 6;
   int64 updated_at = 7 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER]; // upstream market update, epoch ms
   bool stale = 8;                 // snapshot or market older than the freshness limit
-  bool unavailable = 9;           // market missing or unreadable upstream
+  // True when this market is unavailable; missing or unreadable upstream data
+  // leaves no share and empty side strings.
+  bool unavailable = 9;
 }
 
 message GetGmxOpenInterestResponse {

@@ -123,3 +123,26 @@ export function validateGmxSnapshot(snapshot) {
   }
   return readable;
 }
+
+/**
+ * Re-check freshness at read time. `stale` was frozen when the seed ran, and
+ * Redis can retain a snapshot past the freshness limit after failed refreshes.
+ * Recompute it from the snapshot and market clocks, and suppress the share once
+ * either is too old so callers never present an expired split as current.
+ */
+export function applyGmxFreshness(snapshot, now = Date.now()) {
+  if (!snapshot || !Array.isArray(snapshot.markets)) return snapshot;
+  const snapshotStale = isGmxSnapshotStale(Number(snapshot.ts), now);
+  return {
+    ...snapshot,
+    markets: snapshot.markets.map((market) => {
+      const stale = Boolean(market.stale) || snapshotStale || isGmxSnapshotStale(market.updatedAt, now);
+      const unavailable = Boolean(market.unavailable);
+      return {
+        ...market,
+        stale,
+        longShare: stale || unavailable ? null : market.longShare,
+      };
+    }),
+  };
+}

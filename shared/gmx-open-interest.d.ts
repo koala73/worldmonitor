@@ -39,3 +39,4 @@ export function computeLongShare(longInterest: unknown, shortInterest: unknown):
 export function isGmxSnapshotStale(updatedAt: number, now: number, maxAgeMs?: number): boolean;
 export function buildGmxOpenInterestSnapshot(payload: unknown, now?: number): GmxOpenInterestSnapshot;
 export function validateGmxSnapshot(snapshot: unknown): snapshot is GmxOpenInterestSnapshot;
+export function applyGmxFreshness<T extends { ts?: number; markets?: readonly { symbol?: string; longShare?: number | null; updatedAt?: number; stale?: boolean; unavailable?: boolean }[] }>(snapshot: T, now?: number): T;

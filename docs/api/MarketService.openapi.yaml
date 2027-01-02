@@ -3430,15 +3430,28 @@ paths:
                     content:
                         application/json:
                             example:
-                                "fetchedAt": "2026-01-15T12:00:00Z"
+                                "fetchedAt": "2026-01-01T17:26:02.223Z"
                                 "markets":
-                                    - "address": "example"
-                                      "display": "example"
-                                      "longInterest": "-74.0060"
-                                      "longShare": 1.5
-                                      "shortInterest": "example"
-                                "network": "example"
-                                "ts": 1
+                                    - "address": "0x47c031236e19d024b42f8ae6780e44a573170703"
+                                      "display": "BTC"
+                                      "longInterest": "6259841754507497084211082570680378050"
+                                      "longShare": 0.509646
+                                      "shortInterest": "6022868877696855888109554573081412505"
+                                      "stale": false
+                                      "symbol": "BTC"
+                                      "unavailable": false
+                                      "updatedAt": 1798824359792
+                                    - "address": "0x70d95587d40a2caf56bd97485ab3eec10bee6336"
+                                      "display": "ETH"
+                                      "longInterest": "2869141545638634788100552781257789783"
+                                      "longShare": 0.40842
+                                      "shortInterest": "4155830677023954612320232609276858461"
+                                      "stale": false
+                                      "symbol": "ETH"
+                                      "unavailable": false
+                                      "updatedAt": 1798824359792
+                                "network": "arbitrum"
+                                "ts": 1798824362223
                                 "unavailable": false
                             schema:
                                 $ref: '#/components/schemas/GetGmxOpenInterestResponse'
@@ -5985,3 +5998,6 @@ components:
                     type: boolean
                 unavailable:
                     type: boolean
+                    description: |-
+                        True when this market is unavailable; missing or unreadable upstream data
+                         leaves no share and empty side strings.

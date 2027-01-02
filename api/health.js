@@ -2214,6 +2214,7 @@ const SEED_META = {
   gmxOpenInterest: {
     key: 'seed-meta:market:gmx-open-interest',
     maxStaleMin: 30,
+    minRecordCount: 2,
     activationKey: 'seed-activated:market:gmx-open-interest',
     cutover: {
       mode: 'activation-marker',
