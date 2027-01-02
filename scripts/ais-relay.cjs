@@ -6812,7 +6812,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
       // serving window, so it is not asked again on each build it appears in.
       const labelTtl = displayOnly(asked) ? CLASSIFY_DISPLAY_CACHE_TTL : CLASSIFY_CACHE_TTL;
       // Keep each time-sensitive alert adjacent to its own cache attempt.
-      if (alertable) await upstashSet(classifyKeyFor(asked), value, labelTtl, { deadlineMs: 5000 });
+      // A display-only label never alerts, so it does not need a write of its
+      // own ahead of the batch (#13302).
+      if (alertable && !displayOnly(asked)) await upstashSet(classifyKeyFor(asked), value, labelTtl, { deadlineMs: 5000 });
       else labelWrites.push(['SET', classifyKeyFor(asked), JSON.stringify(value), 'EX', String(labelTtl)]);
       classified++;
       labelled.push({ title: asked, level });
