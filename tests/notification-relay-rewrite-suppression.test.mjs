@@ -231,6 +231,7 @@ function installHarness({ users = ['user-1'], rules = null, dedup = false, verdi
     }
     if (path === '/pipeline' || path === '/multi-exec') {
       const body = JSON.parse(opts.body);
+      if (state.refusePipeline?.(body)) return { ok: false, status: 500, json: async () => ({}) };
       return { ok: true, status: 200, json: async () => body.map(c => ({ result: run(c) })) };
     }
     if (path.includes('/SET/')) {
@@ -271,6 +272,34 @@ function installHarness({ users = ['user-1'], rules = null, dedup = false, verdi
     restore() { Object.assign(console, orig); },
   };
 }
+
+// A judge that names earlier headlines by title, so a test does not depend on
+// shortlist order. Each vote is one title, or an array of titles for a compound
+// headline ([] is an explicit "new"); the last vote repeats.
+function namingVotes(...votes) {
+  let call = 0;
+  return body => {
+    const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
+    const numberOf = title => slots.find(s => s.title === title).n;
+    const vote = votes[Math.min(call++, votes.length - 1)];
+    return JSON.stringify({ same: Array.isArray(vote) ? vote.map(numberOf) : numberOf(vote) });
+  };
+}
+
+// One axis per topic: a headline points at every topic it matches, and one that
+// matches none points at an axis of its own.
+const topicVector = (...topics) => (text) => {
+  const v = new Array(512).fill(0);
+  const hits = topics.flatMap((re, i) => (re.test(text) ? [i] : []));
+  for (const i of hits) v[i] = 1 / Math.sqrt(hits.length);
+  if (!hits.length) v[topics.length] = 1;
+  return v;
+};
+
+const anchorId = (title, variant = 'full') => `${variant}:${newsPublisherCoverageKey(title).split(':').pop()}`;
+const recipientsOf = (h, title) => h.zsets.get(`news:alert-anchor-recipients:v1:${anchorId(title)}`) ?? new Map();
+const deliveriesOf = (h, title) => h.zsets.get(`news:alert-anchor-deliveries:v1:${anchorId(title)}`) ?? new Map();
+const anchorTitles = h => [...(h.zsets.get('news:alert-anchors:v1:full') ?? new Map()).keys()].map(m => JSON.parse(m).title).sort();
 
 describe('reworded news alerts (#10916)', () => {
   it('skips a reworded alert for a user who already had the story', async () => {
@@ -960,25 +989,16 @@ describe('semicolon-joined compound headlines', () => {
   const JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
   const ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
 
-  function topicVector(text) {
-    const v = new Array(512).fill(0);
-    const r = /riyadh/i.test(text);
-    // "downed" stands for the real model relating a clause that adds detail
-    // to the jet story: "Pentagon said to suspect Iran downed it with missile"
-    // scored 0.59 against JET with text-embedding-3-small (2026-12-05).
-    const j = /fighter jet|f-16|downed/i.test(text);
-    if (r && j) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
-    else if (r) v[0] = 1;
-    else if (j) v[1] = 1;
-    else v[2] = 1;
-    return v;
-  }
+  // "downed" stands for the real model relating a clause that adds detail to the
+  // jet story: "Pentagon said to suspect Iran downed it with missile" scored
+  // 0.59 against JET with text-embedding-3-small (2026-12-05).
+  const roundupVector = topicVector(/riyadh/i, /fighter jet|f-16|downed/i);
 
   it('skips only users who already received every matched anchor, without merging cross-story coverage', async () => {
     const h = installHarness({
       users: ['user-both', 'user-riyadh'],
       verdict: '{"same": 0}',
-      vector: topicVector,
+      vector: roundupVector,
       coverage: { [RIYADH]: ['al-jazeera'], [JET]: ['reuters'], [ROUNDUP]: ['gulf-news'] },
     });
     try {
@@ -1014,7 +1034,7 @@ describe('semicolon-joined compound headlines', () => {
     const h = installHarness({
       users: ['user-1'],
       verdict: ['{"same": [1]}', '{"same": [1]}'],
-      vector: topicVector,
+      vector: roundupVector,
       coverage: { [JET]: ['reuters'], [SINGLE_SEMI]: ['times-of-israel'] },
     });
     try {
@@ -1030,7 +1050,7 @@ describe('semicolon-joined compound headlines', () => {
 
   it('keeps the alert when compound votes return [] or tie-break to []', async () => {
     for (const verdict of [['{"same": []}', '{"same": []}'], ['{"same": [1, 2]}', '{"same": []}', '{"same": []}'], ['{"same": 1}', '{"same": 1}']]) {
-      const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: topicVector });
+      const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: roundupVector });
       try {
         await relay.processEvent(alert(RIYADH));
         await relay.processEvent(alert(JET));
@@ -1047,7 +1067,7 @@ describe('semicolon-joined compound headlines', () => {
     const h = installHarness({
       users: ['user-1'],
       verdict: '{"same": 0}',
-      vector: topicVector,
+      vector: roundupVector,
     });
     try {
       await relay.processEvent(alert(RIYADH));
@@ -1102,19 +1122,9 @@ describe('semicolon-joined compound headlines', () => {
     assert.deepEqual(decision.anchorIds, ['full:r0', 'full:jet']);
   });
 
-  // Each vote names anchors by title, whatever slot the shortlist gave them.
-  const namingVotes = (...votes) => {
-    let call = 0;
-    return body => {
-      const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-      const vote = votes[Math.min(call++, votes.length - 1)];
-      return JSON.stringify({ same: vote.map(title => slots.find(s => s.title === title).n) });
-    };
-  };
-
   it('skips only users who received the union of anchors when the two votes name different sets', async () => {
     const RIYADH2 = 'Houthi missiles strike Riyadh overnight, Saudi officials say';
-    const h = installHarness({ users: ['user-all', 'user-a'], verdict: '{"same": 0}', vector: topicVector });
+    const h = installHarness({ users: ['user-all', 'user-a'], verdict: '{"same": 0}', vector: roundupVector });
     try {
       await relay.processEvent(alert(RIYADH));
       h.state.users = ['user-all', 'user-b'];
@@ -1140,7 +1150,7 @@ describe('semicolon-joined compound headlines', () => {
   it('skips only users who had both when the votes name different single anchors that each cover every clause', async () => {
     const SINGLE_SEMI = 'US F-16 crashes near Strait of Hormuz; Pentagon said to suspect Iran downed it with missile - The Times of Israel';
     const JET2 = 'Pentagon says US F-16 downed near Hormuz';
-    const h = installHarness({ users: ['user-both', 'user-jet'], verdict: '{"same": 0}', vector: topicVector });
+    const h = installHarness({ users: ['user-both', 'user-jet'], verdict: '{"same": 0}', vector: roundupVector });
     try {
       await relay.processEvent(alert(JET));
       h.state.users = ['user-both', 'user-jet2'];
@@ -1163,7 +1173,7 @@ describe('semicolon-joined compound headlines', () => {
       [ROUNDUP, [[RIYADH], [RIYADH, JET]], 2],
       [THREE, [[JET], [JET]], 1],
     ]) {
-      const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: topicVector });
+      const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: roundupVector });
       try {
         await relay.processEvent(alert(RIYADH));
         await relay.processEvent(alert(JET));
@@ -1181,7 +1191,7 @@ describe('semicolon-joined compound headlines', () => {
 
   it('judges with the single-anchor prompt when a clause relates to no earlier alert', async () => {
     const QUAKE = 'Riyadh targeted for third straight night; Earthquake of magnitude 7.1 strikes off Japan coast';
-    const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: topicVector });
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: roundupVector });
     try {
       await relay.processEvent(alert(RIYADH));
       h.calls.sends.length = 0;
@@ -2163,20 +2173,10 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     const MOAB = 'U.S. drops "Mother of All Bombs" on Iran, official says';
     const COMPOUND = 'Trump warns strikes on Iran not finished as US confirms ‘mother of all bombs’ dropped on island in Strait of Hormuz';
     const LATER_MOAB = 'US confirms dropped giant ‘MOAB’ bomb on Iran’s Farsi island';
-    const moabVector = (text) => {
-      const v = new Array(512).fill(0);
-      const s = /strikes against iran|strikes on iran/i.test(text);
-      const m = /mother of all bombs|moab/i.test(text);
-      if (s && m) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
-      else if (s) v[0] = 1;
-      else if (m) v[1] = 1;
-      else v[2] = 1;
-      return v;
-    };
     const h = installHarness({
       users: ['user-both', 'user-strikes-only'],
       verdict: '{"same": 0}',
-      vector: moabVector,
+      vector: topicVector(/strikes against iran|strikes on iran/i, /mother of all bombs|moab/i),
       coverage: { [STRIKES]: ['reuters'], [MOAB]: ['axios'], [COMPOUND]: ['irish-independent'] },
     });
     try {
@@ -2189,12 +2189,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       // and user-fresh do not. Unanimous compound verdict names [STRIKES, MOAB].
       h.calls.sends.length = 0;
       h.state.users = ['user-both', 'user-strikes-only', 'user-fresh'];
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        const sSlot = slots.find(s => s.title === STRIKES).n;
-        const mSlot = slots.find(s => s.title === MOAB).n;
-        return JSON.stringify({ same: [sSlot, mSlot] });
-      };
+      h.state.verdict = namingVotes([STRIKES, MOAB]);
       await relay.processEvent(alert(COMPOUND, 'full'));
       assert.deepEqual(h.sentTo(), ['chat-user-strikes-only', 'chat-user-fresh']);
       assert.equal(h.record().anchored, false, 'unanimous compound repeat must not spawn a new anchor');
@@ -2210,7 +2205,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       assert.deepEqual([...h.zsets.get(`news:alert-anchor-recipients:v1:${moabId}`).keys()].sort(), ['user-both', 'user-fresh', 'user-strikes-only']);
       assert.deepEqual([...h.zsets.get(`news:alert-anchor-recipients:v1:${strikesId}`).keys()].sort(), ['user-both', 'user-fresh', 'user-strikes-only']);
       assert.deepEqual([...h.zsets.get(`news:alert-anchor-recipients:v1:${compoundId}`).keys()].sort(), ['user-both', 'user-fresh', 'user-strikes-only']);
-      // Direct delivery is counted once (on the primary constituent anchor only), never doubled across both.
+      // One delivery receipt per user, on the first constituent anchor where they hold none, never on both.
       const freshDeliveries = [strikesId, moabId].filter(id => h.zsets.get(`news:alert-anchor-deliveries:v1:${id}`)?.has('user-fresh')).length;
       assert.equal(freshDeliveries, 1, 'one delivered compound alert must increment deliveryRecipientsKey once');
 
@@ -2231,17 +2226,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     const JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
     const ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
     const LATER_JET = 'US fighter jet downed near Strait of Hormuz after Iranian strike';
-    const topicVector = (text) => {
-      const v = new Array(512).fill(0);
-      const r = /riyadh/i.test(text);
-      const j = /fighter jet/i.test(text);
-      if (r && j) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
-      else if (r) v[0] = 1;
-      else if (j) v[1] = 1;
-      else v[2] = 1;
-      return v;
-    };
-    const h = installHarness({ users: ['user-all', 'user-a'], verdict: '{"same": 0}', vector: topicVector });
+    const h = installHarness({ users: ['user-all', 'user-a'], verdict: '{"same": 0}', vector: topicVector(/riyadh/i, /fighter jet/i) });
     try {
       await relay.processEvent(alert(RIYADH, 'full'));
       h.state.users = ['user-all', 'user-b'];
@@ -2253,12 +2238,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       // user-all has all 3 and is skipped; user-a receives ROUNDUP and spawns an anchor for ROUNDUP.
       h.calls.sends.length = 0;
       h.state.users = ['user-all', 'user-a'];
-      let call = 0;
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        const vote = (++call === 1 ? [RIYADH, JET] : [RIYADH2, JET]).map(t => slots.find(s => s.title === t).n);
-        return JSON.stringify({ same: vote });
-      };
+      h.state.verdict = namingVotes([RIYADH, JET], [RIYADH2, JET]);
       await relay.processEvent(alert(ROUNDUP, 'full'));
       assert.deepEqual(h.sentTo(), ['chat-user-a']);
       assert.equal(h.record().anchored, true);
@@ -2268,11 +2248,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       // Even if a later single-event rewrite matches the spawned ROUNDUP anchor directly,
       // user-all is STILL skipped (not re-paged).
       h.calls.sends.length = 0;
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        const roundupSlot = slots.find(s => s.title === ROUNDUP).n;
-        return JSON.stringify({ same: roundupSlot });
-      };
+      h.state.verdict = namingVotes(ROUNDUP);
       await relay.processEvent(alert(LATER_JET, 'full'));
       assert.deepEqual(h.sentTo(), [], 'user-all must stay skipped when a later rewrite matches the spawned split-compound anchor');
       assert.equal(h.record().skippedUsers, 2);
@@ -2284,21 +2260,11 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     const MOAB = 'U.S. drops "Mother of All Bombs" on Iran, official says';
     const COMPOUND = 'Trump warns strikes on Iran not finished as US confirms ‘mother of all bombs’ dropped on island in Strait of Hormuz';
     const rule = (userId, variant) => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant });
-    const moabVector = (text) => {
-      const v = new Array(512).fill(0);
-      const s = /strikes against iran|strikes on iran/i.test(text);
-      const m = /mother of all bombs|moab/i.test(text);
-      if (s && m) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
-      else if (s) v[0] = 1;
-      else if (m) v[1] = 1;
-      else v[2] = 1;
-      return v;
-    };
     const h = installHarness({
       dedup: true,
       rules: [rule('user-multi', 'full'), rule('user-multi', 'finance'), rule('user-fin', 'finance')],
       verdict: '{"same": 0}',
-      vector: moabVector,
+      vector: topicVector(/strikes against iran|strikes on iran/i, /mother of all bombs|moab/i),
     });
     try {
       await relay.processEvent(alert(STRIKES, 'full'));
@@ -2310,10 +2276,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
 
       // 100%-suppressed compound repeat on full.
       h.calls.sends.length = 0;
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        return JSON.stringify({ same: [slots.find(s => s.title === STRIKES).n, slots.find(s => s.title === MOAB).n] });
-      };
+      h.state.verdict = namingVotes([STRIKES, MOAB]);
       await relay.processEvent(alert(COMPOUND, 'full'));
       assert.deepEqual(h.sentTo(), []);
       assert.equal(h.record().anchored, false);
@@ -2338,19 +2301,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     const C_MOAB = 'U.S. drops "Mother of All Bombs" on Iran, official says';
     const AC_ROUNDUP = 'Middle East War: Riyadh targeted for third straight night; US drops "Mother of All Bombs" on Iran';
     const B_JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
-    const multiVector = (text) => {
-      const v = new Array(512).fill(0);
-      const a = /riyadh/i.test(text);
-      const b = /fighter jet/i.test(text);
-      const c = /mother of all bombs/i.test(text);
-      const norm = Math.sqrt((a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0)) || 1;
-      if (a) v[0] = 1 / norm;
-      if (b) v[1] = 1 / norm;
-      if (c) v[2] = 1 / norm;
-      if (!a && !b && !c) v[3] = 1;
-      return v;
-    };
-    const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
+    const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: topicVector(/riyadh/i, /fighter jet/i, /mother of all bombs/i) });
     try {
       await relay.processEvent(alert(AB_ROUNDUP, 'full'));
       await relay.processEvent(alert(C_MOAB, 'full'));
@@ -2359,10 +2310,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       // user-new receives AC_ROUNDUP (learns A and C, NEVER B!).
       h.calls.sends.length = 0;
       h.state.users = ['user-ab-c', 'user-new'];
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        return JSON.stringify({ same: [slots.find(s => s.title === AB_ROUNDUP).n, slots.find(s => s.title === C_MOAB).n] });
-      };
+      h.state.verdict = namingVotes([AB_ROUNDUP, C_MOAB]);
       await relay.processEvent(alert(AC_ROUNDUP, 'full'));
       assert.deepEqual(h.sentTo(), ['chat-user-new']);
       assert.equal(h.record().anchored, true, 'must not fold into a multi-event roundup anchor');
@@ -2373,10 +2321,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
 
       // Later B-only headline matches AB_ROUNDUP: user-ab-c is skipped, user-new MUST receive B!
       h.calls.sends.length = 0;
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        return JSON.stringify({ same: slots.find(s => s.title === AB_ROUNDUP).n });
-      };
+      h.state.verdict = namingVotes(AB_ROUNDUP);
       await relay.processEvent(alert(B_JET, 'full'));
       assert.deepEqual(h.sentTo(), ['chat-user-new'], 'user-new never saw B and must still be alerted');
     } finally { h.restore(); }
@@ -2386,18 +2331,6 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     const C_QUAKE = 'Earthquake of magnitude 7.1 strikes central Turkey';
     const AC_ROUNDUP = 'Missiles strike Riyadh overnight; Earthquake strikes central Turkey overnight';
     const B_JET = 'US fighter jet believed shot down by Iran near the Strait of Hormuz';
-    const multiVector = (text) => {
-      const v = new Array(512).fill(0);
-      const a = /riyadh/i.test(text);
-      const b = /jet/i.test(text);
-      const c = /turkey|earthquake/i.test(text);
-      const norm = Math.sqrt((a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0)) || 1;
-      if (a) v[0] = 1 / norm;
-      if (b) v[1] = 1 / norm;
-      if (c) v[2] = 1 / norm;
-      if (!a && !b && !c) v[3] = 1;
-      return v;
-    };
     for (const MULTI_AB of [
       'Riyadh hit as US jet down',
       'Houthi drone strikes Riyadh airport and US fighter jet crashes near Iran',
@@ -2406,17 +2339,14 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       'Riyadh hit; US confirms losses as officials report jet down',
       'Riyadh hit, US confirms losses as officials report jet down',
     ]) {
-      const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
+      const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: topicVector(/riyadh/i, /jet/i, /turkey|earthquake/i) });
       try {
         await relay.processEvent(alert(MULTI_AB, 'full'));
         await relay.processEvent(alert(C_QUAKE, 'full'));
 
         h.calls.sends.length = 0;
         h.state.users = ['user-ab-c', 'user-new'];
-        h.state.verdict = (body) => {
-          const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-          return JSON.stringify({ same: [slots.find(s => s.title === MULTI_AB).n, slots.find(s => s.title === C_QUAKE).n] });
-        };
+        h.state.verdict = namingVotes([MULTI_AB, C_QUAKE]);
         await relay.processEvent(alert(AC_ROUNDUP, 'full'));
         assert.deepEqual(h.sentTo(), ['chat-user-new'], MULTI_AB);
         assert.equal(h.record().anchored, true, `multi-event anchor must not be folded into: ${MULTI_AB}`);
@@ -2424,10 +2354,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
         assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${multiAbId}`)?.has('user-new') ?? false, false, MULTI_AB);
 
         h.calls.sends.length = 0;
-        h.state.verdict = (body) => {
-          const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-          return JSON.stringify({ same: slots.find(s => s.title === MULTI_AB).n });
-        };
+        h.state.verdict = namingVotes(MULTI_AB);
         await relay.processEvent(alert(B_JET, 'full'));
         assert.deepEqual(h.sentTo(), ['chat-user-new'], `user-new never saw the jet story and must still receive B_JET (${MULTI_AB})`);
       } finally { h.restore(); }
@@ -2453,10 +2380,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       // AB matches [A, B] unanimously: user-a receives AB (delivery #2), user-fresh receives AB (delivery #1).
       h.calls.sends.length = 0;
       h.state.users = ['user-a', 'user-fresh'];
-      h.state.verdict = (body) => {
-        const slots = [...body.messages[1].content.matchAll(/^(\d+)\. (?:\([^)]*\) )?(.*)$/gm)].map(m => ({ n: Number(m[1]), title: m[2] }));
-        return JSON.stringify({ same: [slots.find(s => s.title === A).n, slots.find(s => s.title === B).n] });
-      };
+      h.state.verdict = namingVotes([A, B]);
       await relay.processEvent(alert(AB, 'full'));
       assert.deepEqual(h.sentTo(), ['chat-user-a', 'chat-user-fresh']);
 
@@ -2475,6 +2399,110 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       h.state.verdict = '{"same": 0}';
       await relay.processEvent(alert(C, 'full'));
       assert.deepEqual(h.sentTo(), ['chat-user-fresh'], 'user-a must be paced after 2 deliveries (A + AB) while user-fresh (1 delivery) still receives C');
+    } finally { h.restore(); }
+  });
+});
+
+// A compound headline both votes match to two earlier alerts is folded into
+// them: whoever it reached counts as having had each of those stories.
+describe('folding a repeat into the earlier alerts it matched', () => {
+  const HOUR = 3_600_000;
+  const STRIKES = 'U.S. and Israel launch major strikes against Iran';
+  const MOAB = 'U.S. drops "Mother of All Bombs" on Iran, official says';
+  const COMPOUND = 'Trump warns strikes on Iran not finished as US confirms \u2018mother of all bombs\u2019 dropped on island in Strait of Hormuz';
+  const LATER_MOAB = 'US confirms dropped giant \u2018MOAB\u2019 bomb on Iran\u2019s Farsi island';
+  const moabVector = topicVector(/strikes against iran|strikes on iran/i, /mother of all bombs|moab/i);
+  const rule = (userId, variant = 'full') => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant });
+
+  // user-old has STRIKES and MOAB on full.
+  async function withBothStories(h) {
+    h.state.verdict = '{"same": 0}';
+    await relay.processEvent(alert(STRIKES));
+    await relay.processEvent(alert(MOAB));
+    h.calls.sends.length = 0;
+  }
+
+  for (const [who, fresh] of [['alongside a new subscriber', ['user-fresh']], ['when nobody new is reached', []]]) {
+    it(`counts a subscriber who had the headline on another edition as having both stories, ${who}`, async () => {
+      const h = installHarness({ rules: [rule('user-x', 'finance')], verdict: '{"same": 0}', vector: moabVector });
+      try {
+        await relay.processEvent(alert(COMPOUND, 'finance'));
+        h.state.rules = [rule('user-old')];
+        await withBothStories(h);
+
+        h.state.rules = [rule('user-old'), rule('user-x'), rule('user-x', 'finance'), ...fresh.map(u => rule(u))];
+        h.state.verdict = namingVotes([STRIKES, MOAB]);
+        await relay.processEvent(alert(COMPOUND));
+        assert.deepEqual(h.sentTo(), fresh.map(u => `chat-${u}`));
+        for (const story of [STRIKES, MOAB]) {
+          assert.ok(recipientsOf(h, story).has('user-x'), story);
+          assert.equal(deliveriesOf(h, story).has('user-x'), false, 'a skipped alert is not a delivery');
+        }
+        assert.deepEqual(anchorTitles(h), [MOAB, STRIKES].sort());
+
+        h.calls.sends.length = 0;
+        h.state.verdict = namingVotes(MOAB);
+        await relay.processEvent(alert(LATER_MOAB));
+        assert.deepEqual(h.sentTo(), []);
+      } finally { h.restore(); }
+    });
+  }
+
+  it('still records who a compound alert reached when their earlier deliveries cannot be read', async () => {
+    const h = installHarness({ users: ['user-old'], vector: moabVector });
+    try {
+      await withBothStories(h);
+      h.state.users = ['user-old', 'user-fresh'];
+      h.state.verdict = namingVotes([STRIKES, MOAB]);
+      h.state.refusePipeline = cmds => cmds.some(([verb, key]) => verb === 'ZMSCORE' && key.startsWith('news:alert-anchor-deliveries:'));
+      await relay.processEvent(alert(COMPOUND));
+      assert.deepEqual(h.sentTo(), ['chat-user-fresh']);
+      for (const story of [STRIKES, MOAB]) assert.ok(recipientsOf(h, story).has('user-fresh'), story);
+      assert.equal([STRIKES, MOAB].filter(story => deliveriesOf(h, story).has('user-fresh')).length, 1, 'one alert is one delivery');
+    } finally { h.restore(); }
+  });
+
+  it('keeps both stories matchable for 48 hours after the compound alert, not after the first reports', async () => {
+    const h = installHarness({ users: ['user-old'], vector: moabVector });
+    // Moves every stored alert record back, as if that much time had passed.
+    const age = (hours) => {
+      for (const [key, z] of h.zsets) if (key.startsWith('news:alert-anchor')) for (const [m, at] of z) z.set(m, at - hours * HOUR);
+    };
+    try {
+      await withBothStories(h);
+      age(47);
+      h.state.users = ['user-late'];
+      h.state.verdict = namingVotes([STRIKES, MOAB]);
+      await relay.processEvent(alert(COMPOUND));
+      assert.deepEqual(h.sentTo(), ['chat-user-late']);
+
+      age(2);
+      h.calls.sends.length = 0;
+      h.state.verdict = namingVotes(MOAB);
+      await relay.processEvent(alert(LATER_MOAB));
+      assert.deepEqual(h.sentTo(), [], 'user-late had this story two hours ago');
+    } finally { h.restore(); }
+  });
+
+  // 2027-01-02: 65 subscribers got the Jalili killing twice in 17 minutes.
+  it('does not alert the Jalili killing again to those who first had it in a compound headline', async () => {
+    const JALILI = 'Top hardliner Jalili killed with family in strike on Tehran, Iranian media says - The Times of Israel';
+    const JALILI_AND_STRIKES = 'U.S. and Israel keep up strikes on Iran; top negotiator Saeed Jalili killed in Tehran';
+    const LATER_JALILI = 'Saeed Jalili, former Iranian nuclear negotiator, killed in strike - Reuters';
+    const h = installHarness({ users: ['user-old'], verdict: '{"same": 0}', vector: topicVector(/strikes against iran|strikes on iran/i, /jalili/i) });
+    try {
+      await relay.processEvent(alert(STRIKES));
+      await relay.processEvent(alert(JALILI));
+      h.calls.sends.length = 0;
+      h.state.users = ['user-old', 'user-new'];
+      h.state.verdict = namingVotes([STRIKES, JALILI]);
+      await relay.processEvent(alert(JALILI_AND_STRIKES));
+      assert.deepEqual(h.sentTo(), ['chat-user-new']);
+
+      h.calls.sends.length = 0;
+      h.state.verdict = namingVotes(JALILI);
+      await relay.processEvent(alert(LATER_JALILI));
+      assert.deepEqual(h.sentTo(), []);
     } finally { h.restore(); }
   });
 });
