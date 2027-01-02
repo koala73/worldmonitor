@@ -186,6 +186,8 @@ export class SearchModal {
   // The query last passed through handleSearch — lets keyboard nav detect when a
   // debounced keystroke search is still pending (results stale vs. current input).
   private lastSearchedQuery = '';
+  /** The last searched text as typed: flight codes are case-sensitive (FOR vs for). */
+  private lastSearchedInput = '';
   private viewportHandler: (() => void) | null = null;
   private sources: SearchableSource[] = [];
   private searchIndexRevision = 0;
@@ -501,6 +503,7 @@ export class SearchModal {
       this.dropFlightAnswer();
       this.selectedIndex = 0;
       this.lastSearchedQuery = '';
+      this.lastSearchedInput = '';
     }
     if (this.overlay) return;
     this.isMobile = isMobileDevice();
@@ -508,6 +511,7 @@ export class SearchModal {
     this.flightSearchFired = false;
     this.selectedIndex = 0;
     this.lastSearchedQuery = '';
+    this.lastSearchedInput = '';
     this.activeScope = this.scopes[0];
     this.quickLaunchExamples = [];
     this.createModal();
@@ -843,6 +847,7 @@ export class SearchModal {
     const query = rawInput.trim();
     // Record what we actually searched so flushPendingSearch can detect stale results.
     this.lastSearchedQuery = query;
+    this.lastSearchedInput = (this.input?.value ?? '').trim();
 
     if (!query) {
       this.onQueryChange?.('');
@@ -1508,8 +1513,8 @@ export class SearchModal {
   // Run a pending debounced search synchronously when the input has changed since
   // the last search, so keyboard nav/selection acts on current results.
   private flushPendingSearch(): void {
-    const current = (this.input?.value.toLowerCase() ?? '').trim();
-    if (current !== this.lastSearchedQuery) {
+    const current = (this.input?.value ?? '').trim();
+    if (current !== this.lastSearchedInput) {
       this.debouncedSearch.cancel();
       this.handleSearch();
     }
@@ -1731,10 +1736,9 @@ export class SearchModal {
     if (this.resultsList) this.resultsList.hidden = false;
     this.input?.setAttribute('aria-expanded', 'true');
     if (!restoreList) return;
-    const query = (this.input?.value.toLowerCase() || '').trim();
     // Text edited while the answer was up never ran its search: run it now.
     // Otherwise sources may have refreshed behind the answer: list what is current.
-    if (query !== this.lastSearchedQuery) this.handleSearch();
+    if ((this.input?.value ?? '').trim() !== this.lastSearchedInput) this.handleSearch();
     else this.refreshResultsInBackground();
     this.input?.focus();
   }

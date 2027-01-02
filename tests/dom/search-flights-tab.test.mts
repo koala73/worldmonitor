@@ -209,6 +209,17 @@ describe('flight lookups in Cmd+K', () => {
     expect(rowTitles()[0]).toBe('Search flights · LAX → FOR');
   });
 
+  it('treats a change of case as a new query when Enter beats the debounce', async () => {
+    open();
+    clickScope('flights');
+    type('LAX for');
+    input().value = 'LAX FOR';
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+    press('Enter');
+    await vi.waitFor(() => expect(mountFlightAnswer).toHaveBeenCalledTimes(1));
+    expect(mountFlightAnswer.mock.calls[0]![1]).toEqual({ kind: 'route', origin: 'LAX', destination: 'FOR' });
+  });
+
   it('shows the list for the current text when Back follows an edit', async () => {
     vi.useFakeTimers();
     try {
