@@ -79,6 +79,7 @@ interface EnergySpine {
     jodiOilMonth?: string | null;
     jodiGasMonth?: string | null;
     ieaStocksMonth?: string | null;
+    emberMonth?: string | null;
   };
   coverage?: {
     hasMix?: boolean;
@@ -123,6 +124,7 @@ interface EnergySpine {
     coalShare?: number | null;
     gasShare?: number | null;
     demandTwh?: number | null;
+    dataMonth?: string | null;
   } | null;
 }
 
@@ -309,6 +311,54 @@ function buildImportDependencyFields(
   };
 }
 
+function hasValidEmber(ember: EmberData | null | undefined): ember is EmberData {
+  return ember != null && typeof ember.fossilShare === 'number' && Number.isFinite(ember.fossilShare);
+}
+
+function buildEmberFields(
+  spineElectricity: EmberData | null | undefined,
+  spineEmberMonth: string | null | undefined,
+  emberData: EmberData | null | undefined,
+): Pick<
+  GetCountryEnergyProfileResponse,
+  | 'emberFossilShare'
+  | 'emberRenewShare'
+  | 'emberNuclearShare'
+  | 'emberCoalShare'
+  | 'emberGasShare'
+  | 'emberDemandTwh'
+  | 'emberDataMonth'
+  | 'emberAvailable'
+> {
+  const validSpine = hasValidEmber(spineElectricity) ? spineElectricity : null;
+  const validDirect = validSpine == null && hasValidEmber(emberData) ? emberData : null;
+  const resolved = validSpine ?? validDirect;
+  if (!resolved) {
+    return {
+      emberFossilShare: 0,
+      emberRenewShare: 0,
+      emberNuclearShare: 0,
+      emberCoalShare: 0,
+      emberGasShare: 0,
+      emberDemandTwh: 0,
+      emberDataMonth: '',
+      emberAvailable: false,
+    };
+  }
+  return {
+    emberFossilShare: n(resolved.fossilShare),
+    emberRenewShare: n(resolved.renewShare),
+    emberNuclearShare: n(resolved.nuclearShare),
+    emberCoalShare: n(resolved.coalShare),
+    emberGasShare: n(resolved.gasShare),
+    emberDemandTwh: n(resolved.demandTwh),
+    emberDataMonth: validSpine != null
+      ? s(validSpine.dataMonth).trim() || s(spineEmberMonth).trim()
+      : s(validDirect?.dataMonth).trim(),
+    emberAvailable: true,
+  };
+}
+
 export function buildResponseFromSpine(
   spine: EnergySpine,
   gasStorage: GasStorage | null,
@@ -324,10 +374,6 @@ export function buildResponseFromSpine(
   const mix = spine.mix ?? {};
 
   const electricityAvailable = electricity != null && electricity.priceMwhEur != null;
-
-  const resolvedEmber: EmberData | null = (spine.electricity != null && typeof spine.electricity.fossilShare === 'number')
-    ? spine.electricity
-    : emberData;
 
   return {
     regionalEnergyFeeds: [],
@@ -381,14 +427,7 @@ export function buildResponseFromSpine(
     ieaNetExporter: oil.netExporter === true,
     ieaBelowObligation: oil.belowObligation === true,
 
-    emberFossilShare: n(resolvedEmber?.fossilShare),
-    emberRenewShare: n(resolvedEmber?.renewShare),
-    emberNuclearShare: n(resolvedEmber?.nuclearShare),
-    emberCoalShare: n(resolvedEmber?.coalShare),
-    emberGasShare: n(resolvedEmber?.gasShare),
-    emberDemandTwh: n(resolvedEmber?.demandTwh),
-    emberDataMonth: s(resolvedEmber?.dataMonth),
-    emberAvailable: resolvedEmber != null && typeof resolvedEmber.fossilShare === 'number',
+    ...buildEmberFields(spine.electricity, src.emberMonth, emberData),
     ...buildSprFields(sprPolicy),
   };
 }
@@ -430,7 +469,7 @@ export async function getCountryEnergyProfile(
 
   if (spine != null && typeof spine === 'object' && spine.coverage != null) {
     let emberFallback: EmberData | null = null;
-    if (!spine.electricity || typeof spine.electricity.fossilShare !== 'number') {
+    if (!hasValidEmber(spine.electricity)) {
       const directEmber = await readSeed<EmberData>(`${EMBER_ELECTRICITY_KEY_PREFIX}${code}`);
       if (directEmber && typeof directEmber === 'object') {
         emberFallback = directEmber as EmberData;
@@ -502,14 +541,7 @@ export async function getCountryEnergyProfile(
     ieaNetExporter: ieaStocks?.netExporter === true,
     ieaBelowObligation: ieaStocks?.belowObligation === true,
 
-    emberFossilShare: n(emberData?.fossilShare),
-    emberRenewShare: n(emberData?.renewShare),
-    emberNuclearShare: n(emberData?.nuclearShare),
-    emberCoalShare: n(emberData?.coalShare),
-    emberGasShare: n(emberData?.gasShare),
-    emberDemandTwh: n(emberData?.demandTwh),
-    emberDataMonth: s(emberData?.dataMonth),
-    emberAvailable: emberData != null && typeof emberData.fossilShare === 'number',
+    ...buildEmberFields(null, null, emberData),
     ...buildSprFields(sprPolicy),
   };
 }
