@@ -730,6 +730,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   'ERR News': 'mainstream', 'LRT English': 'mainstream', 'LSM English': 'mainstream',
   // Turkey EN path (#5952)
   'Daily Sabah': 'mainstream',
+  'Anadolu Agency': 'wire',
   // Polish (PL) depth — catalog opt-in, locale-boosted
   'PAP': 'wire', 'Gazeta Wyborcza': 'mainstream', 'Polityka': 'mainstream',
   'Onet': 'mainstream', 'OKO.press': 'intel', 'TVP Info': 'mainstream',
@@ -1780,6 +1781,7 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   'DR Nyheder': { risk: 'medium', stateAffiliated: 'Denmark', note: 'Danish public broadcaster (DR)' },
   'Arctic Today': { risk: 'low', note: 'Independent High North / Arctic security and business news' },
   'Daily Sabah': { risk: 'medium', stateAffiliated: 'Turkey', note: 'Turkish pro-government daily, English edition' },
+  'Anadolu Agency': { risk: 'medium', stateAffiliated: 'Turkey', note: 'Turkish state-run news agency' },
   'Seznam Zprávy': { risk: 'low', note: 'Czech independent online news outlet' },
   'Reuters': { risk: 'low', note: 'Wire service, strict editorial standards' },
   'AP News': { risk: 'low', note: 'Wire service, nonprofit cooperative' },
