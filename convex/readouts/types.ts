@@ -14,6 +14,7 @@ export const ADAPTER_KINDS = [
   "gsc-snapshot",
   "convex-table",
   "axiom",
+  "openrouter",
 ] as const;
 export type AdapterKind = (typeof ADAPTER_KINDS)[number];
 
@@ -251,6 +252,8 @@ export interface SpecRunContext {
   fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
   runQuery?: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
   previousSnapshot?: unknown;
+  /** Snapshot stored for this period by an earlier run today, before a same-day recompute. */
+  currentSnapshot?: unknown;
   env?: Record<string, string | undefined>;
   umamiCoordinator?: UmamiRequestCoordinator;
 }
