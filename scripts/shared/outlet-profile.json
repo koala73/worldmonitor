@@ -476,6 +476,12 @@
     "ownershipClass": "private",
     "note": "Afghan exile newsroom operating from abroad (US-registered) with reporters inside Afghanistan."
   },
+  "Anadolu Agency": {
+    "country": "TR",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "AngelList News": {
     "country": "US",
     "audience": "international",
@@ -1497,6 +1503,12 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "CEEnergynews": {
+    "country": "HU",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Central Bank Rates": {
     "country": "INTL",
@@ -2909,6 +2921,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Forex.com": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Foroyaa": {
     "country": "GM",
     "audience": "domestic",
@@ -3879,6 +3897,12 @@
     "ownershipClass": "state",
     "note": "London-based Iranian exile broadcaster, Saudi-funded per repo state affiliation."
   },
+  "IraqiNews": {
+    "country": "IQ",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Irish Independent": {
     "country": "IE",
     "audience": "domestic",
@@ -4664,6 +4688,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Livemint": {
+    "country": "IN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "LiveUAMap": {
     "country": "UA",
     "audience": "international",
@@ -5079,6 +5109,12 @@
     "ownershipClass": "private",
     "note": "Monaco edition published by French regional group Nice-Matin (nicematin.com)."
   },
+  "Moneycontrol": {
+    "country": "IN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Mongabay": {
     "country": "US",
     "audience": "international",
@@ -5189,6 +5225,12 @@
   "Namibia Economist": {
     "country": "NA",
     "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Nasdaq": {
+    "country": "US",
+    "audience": "international",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -5597,6 +5639,12 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic search aggregating many publishers; no single owner."
+  },
+  "Oil & Gas Middle East": {
+    "country": "AE",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "OilPrice.com": {
     "country": "GB",
@@ -7763,6 +7811,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Economic Times": {
+    "country": "IN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The Economist": {
     "country": "GB",
     "audience": "international",
@@ -8358,6 +8412,12 @@
     "country": "AZ",
     "audience": "domestic",
     "language": "az",
+    "ownershipClass": "private"
+  },
+  "Türkiye Today": {
+    "country": "TR",
+    "audience": "international",
+    "language": "en",
     "ownershipClass": "private"
   },
   "Turkmen.news": {

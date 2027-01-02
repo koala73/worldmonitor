@@ -45,6 +45,8 @@ const relay = (() => {
     tier: vm.runInContext('relayGetSourceTier', context) as (source: string) => number,
     score: vm.runInContext('relayComputeImportanceScore', context) as (
       level: string, source: string, corroboration: number, publishedAt: number, ctx?: object) => number,
+    dropsForTier: (source: string) =>
+      vm.runInContext('shouldDropRelaySourceForTier(true, __src, RELAY_TIER4_SOURCES)', Object.assign(context, { __src: source })) as boolean,
   };
 })();
 
@@ -202,5 +204,42 @@ describe('named English catalog feeds declare explicit source tiers', () => {
     assert.equal(relay.score('critical', 'Arab News', 1, now, { title: TITLE, classSource: 'llm', entityCorroborationCount: 0 }), 83);
     assert.equal(relay.score('critical', 'Arab News', 2, now, { title: TITLE, classSource: 'llm', entityCorroborationCount: 0 }), 86);
     assert.equal(relay.score('critical', 'The Hindu', 2, now, { title: TITLE, classSource: 'llm', entityCorroborationCount: 0 }), 86);
+  });
+
+  it('tiers official central bank feeds at Tier 1 and keeps security/macro topic feeds out of the hard-drop Tier-4 set', () => {
+    const now = Date.now();
+    for (const feed of ['BoE Watch', 'BoJ Watch', 'ECB Watch', 'Global Central Banks']) {
+      assert.equal(relay.tier(feed), 1, `${feed} should be Tier 1`);
+      assert.equal(relay.dropsForTier(feed), false, `${feed} must not be hard-dropped`);
+      assert.equal(relay.score('critical', feed, 1, now, { title: TITLE, classSource: 'llm', entityCorroborationCount: 0 }), 88);
+    }
+    for (const topic of ['Mexico Security', 'Latin America', 'India News Network', 'Central Bank Rates', 'Treasury Watch', 'Commodity Trading', 'Mining & Resources']) {
+      assert.equal(relay.dropsForTier(topic), false, `${topic} must not be hard-dropped when originPublisher is unlisted`);
+      assert.equal(relay.tier(topic), 4, `${topic} still defaults to Tier 4 when unattributed`);
+      assert.equal(relay.score('critical', topic, 1, now, { title: TITLE, classSource: 'llm', entityCorroborationCount: 0 }), 73);
+    }
+    // Pure aggregator/blog Tier-4 feeds remain explicitly hard-dropped.
+    assert.equal(relay.dropsForTier('Hacker News'), true);
+    assert.equal(relay.dropsForTier('The Verge'), true);
+  });
+
+  it('resolves live vertical origin publishers and folds NDTV Profit, Anadolu Ajansı, and Moneycontrol.com into single families', () => {
+    assert.equal(servedFromTopicFeed('The Economic Times').served.originPublisher, 'The Economic Times');
+    assert.equal(servedFromTopicFeed('Economic Times').served.originPublisher, 'The Economic Times');
+    assert.equal(relay.tier('The Economic Times'), 2);
+    assert.equal(servedFromTopicFeed('Livemint').served.originPublisher, 'Livemint');
+    assert.equal(relay.tier('Livemint'), 2);
+    assert.equal(servedFromTopicFeed('NDTV Profit').served.originPublisher, 'NDTV');
+    assert.equal(countPublisherFamilies(['NDTV', 'NDTV Profit']), 1);
+    assert.equal(servedFromTopicFeed('Anadolu Ajansı').served.originPublisher, 'Anadolu Agency');
+    assert.equal(relay.tier('Anadolu Agency'), 3);
+    assert.equal(countPublisherFamilies(['Anadolu Agency', 'Anadolu Ajansı']), 1);
+    assert.equal(servedFromTopicFeed('Moneycontrol.com').served.originPublisher, 'Moneycontrol');
+    assert.equal(relay.tier('Moneycontrol'), 3);
+    assert.equal(countPublisherFamilies(['Moneycontrol', 'Moneycontrol.com']), 1);
+    for (const outlet of ['Oil & Gas Middle East', 'IraqiNews', 'Türkiye Today', 'CEEnergynews', 'Nasdaq', 'Forex.com']) {
+      assert.equal(servedFromTopicFeed(outlet).served.originPublisher, outlet, `${outlet} should resolve originPublisher`);
+      assert.equal(relay.tier(outlet), 3, `${outlet} should be Tier 3`);
+    }
   });
 });
