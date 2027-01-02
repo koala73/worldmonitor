@@ -366,8 +366,8 @@ function locateReport(report) {
   if (titleAreaResult?.tooBroad) {
     return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
   }
-  const titleExplicitFrance = /\ben France\b/u.test(sanitizedTitle) || nationwideAlert;
-  if (!titleForeign && !titleExplicitFrance) {
+  const titleExplicitFrance = /\ben France\b/u.test(sanitizedTitle);
+  if (!titleForeign && !titleExplicitFrance && !nationwideAlert) {
     const summaryAreaResult = frenchAreaLocation(sanitizedSummary, evidence);
     if (summaryAreaResult && !summaryAreaResult.tooBroad) {
       if (summaryAreaResult.areas.length === 1) {
@@ -381,7 +381,8 @@ function locateReport(report) {
       return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
     }
   }
-  // Preserve explicit French headline scope before checking summary-only foreign mentions.
+  // Preserve explicit French headline scope before checking foreign mentions, while letting
+  // explicit foreign headlines win over country-neutral nationwide wording.
   if (titleForeign && !titleExplicitFrance) {
     return { ...base, countryCode: titleForeign.countryCode, label: `Unspecified location in ${titleForeign.countryCode}` };
   }
@@ -393,7 +394,7 @@ function locateReport(report) {
     return { ...base, countryCode: summaryForeign.countryCode, label: `Unspecified location in ${summaryForeign.countryCode}` };
   }
   // Keep explicit national scope searchable without manufacturing a map pin.
-  if (/\ben France\b/u.test(evidence)) {
+  if (nationwideAlert || /\ben France\b/u.test(evidence)) {
     return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
   }
   return base;

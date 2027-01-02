@@ -1552,7 +1552,9 @@ test('French department and region fallback resolves regional alerts while quara
     ['nouvelle-aquitaine-region', 'Tempête Éric : le trafic ferroviaire perturbé en Nouvelle-Aquitaine', '', 'Nouvelle-Aquitaine', 'Nouvelle-Aquitaine', undefined],
     ['alsace-markstein', "Alsace. Rafales à 177km/h au Markstein, chutes d'arbres et coupures d'électricité : la tempête Éric a soufflé", '', 'Alsace', 'Grand Est', undefined],
     ['nord-department', 'Incendie dans un entrepôt dans le Nord : 20 habitants évacués', '', 'Nord', 'Hauts-de-France', 'Nord'],
+    ['nord-department-explicit-with-belgium', 'Tempête dans le département du Nord et en Belgique : des routes coupées', '', 'Nord', 'Hauts-de-France', 'Nord'],
     ['aube-department', 'Tempête Éric : 2 000 foyers sans électricité dans l’Aube', '', 'Aube', 'Grand Est', 'Aube'],
+    ['la-reunion-vigilance', 'La Réunion en vigilance orange', '', 'La Réunion', 'La Réunion', 'La Réunion'],
   ]) {
     const loc = await locate(id, title, summary);
     assert.equal(loc.precision, 'region', id);
@@ -1617,10 +1619,12 @@ test('French department and region fallback resolves regional alerts while quara
   assert.equal(nationalRoundup.precision, 'unknown');
   assert.equal(nationalRoundup.countryCode, 'FR');
 
-  // Lowercase common words, non-department idioms, and secondary foreign arrest/shipment mentions
-  // must neither resolve to French departments nor quarantine an unlocated French incident abroad.
+  // Lowercase common words, non-department idioms, water bodies, and secondary foreign arrest/shipment
+  // mentions must neither resolve to French departments nor quarantine an unlocated French incident abroad.
   for (const [id, title] of [
     ['tunnel-manche', 'Trafic ferroviaire interrompu dans le tunnel sous la Manche après un incident technique'],
+    ['bateau-manche', 'Un bateau prend feu dans la Manche : 20 passagers évacués'],
+    ['voiture-loire', 'Incendie : une voiture en feu plonge dans la Loire'],
     ['a-l-aube', 'Incendie dans un entrepôt à l’aube : 20 habitants évacués'],
     ['suspect-arrested-belgium', 'Incendie dans un immeuble : le suspect a été interpellé en Belgique'],
   ]) {
@@ -1636,8 +1640,11 @@ test('French department and region fallback resolves regional alerts while quara
     ['cachemire-indien', 'Avalanches dans le Cachemire indien : au moins 43 morts et 26 disparus', '', 'IN'],
     ['californie-storm', 'La Californie passe le jour de l’An sous une puissante tempête, alimentée par El Niño', '', 'US'],
     ['allemagne-storm', 'Allemagne. Tempête Éric : une blessée grave à Freiburg, un train évacué dans le Bade-Wurtemberg', '', 'DE'],
+    ['allemagne-regions-roundup', 'Tempête Éric en Allemagne : voici les régions les plus touchées', '', 'DE'],
     ['bade-wurtemberg-space', 'Tempête : routes coupées dans le Bade Wurtemberg', '', 'DE'],
     ['belgique-heading-nord', 'Belgique. Tempête : des routes coupées dans le Nord', '', 'BE'],
+    ['belgique-locative-nord', 'En Belgique, tempête dans le Nord : des routes coupées', '', 'BE'],
+    ['belgique-summary-2026', 'Inondations meurtrières : des routes coupées', 'En Belgique, les inondations ont fait leurs premières victimes en 2026.', 'BE'],
     ['swiss-jura', 'Jura. Tempête : 500 foyers privés d’électricité ce matin', 'Les coupures touchent le canton du Jura en Suisse.', 'CH'],
     ['jura-suisse', 'Tempête dans le Jura suisse : des routes coupées', '', 'CH'],
     ['ardennes-belges', 'Tempête dans les Ardennes belges : des routes coupées', '', 'BE'],
@@ -1648,4 +1655,67 @@ test('French department and region fallback resolves regional alerts while quara
     assert.equal(loc.precision, 'unknown', id);
     assert.equal(loc.countryCode, expectedCountry, id);
   }
+
+  // Distinct incidents that only share a French department (region precision) must stay separate,
+  // while two outlets describing the same distinctive department event still corroborate.
+  const { store: varSeparate } = await produceIncidents(reader([
+    {
+      ...report,
+      reportId: 'fr-var-shooting',
+      source: 'Var-Matin',
+      canonicalUrl: 'https://www.varmatin.com/var-shooting',
+      title: 'Un homme tué par balle dans le Var',
+      publishedAt: now - 30 * 60_000,
+    },
+    {
+      ...report,
+      reportId: 'fr-var-stabbing',
+      source: 'France 3 PACA',
+      canonicalUrl: 'https://france3-regions.francetvinfo.fr/var-stabbing',
+      title: 'Une femme poignardée dans le Var',
+      publishedAt: now - 20 * 60_000,
+    },
+  ]), now);
+  assert.equal(varSeparate.incidents.length, 2, 'distinct attacks in the Var must stay separate');
+
+  const { store: girondeSeparate } = await produceIncidents(reader([
+    {
+      ...report,
+      reportId: 'fr-gironde-warehouse-fire',
+      source: 'Sud Ouest',
+      canonicalUrl: 'https://www.sudouest.fr/gironde-warehouse',
+      title: 'Incendie dans un entrepôt en Gironde : 20 personnes évacuées',
+      publishedAt: now - 30 * 60_000,
+    },
+    {
+      ...report,
+      reportId: 'fr-gironde-school-fire',
+      source: 'France Bleu Gironde',
+      canonicalUrl: 'https://www.francebleu.fr/gironde-school',
+      title: 'Incendie dans une école en Gironde : 40 élèves évacués',
+      publishedAt: now - 20 * 60_000,
+    },
+  ]), now);
+  assert.equal(girondeSeparate.incidents.length, 2, 'distinct fires in Gironde must stay separate');
+
+  const { store: a64Corroborated } = await produceIncidents(reader([
+    {
+      ...report,
+      reportId: 'fr-pa-a64-1',
+      source: 'Sud Ouest',
+      canonicalUrl: 'https://www.sudouest.fr/pa-a64',
+      title: "Double carambolage sur l'A64 dans les Pyrénées-Atlantiques : l'autoroute coupée",
+      publishedAt: now - 30 * 60_000,
+    },
+    {
+      ...report,
+      reportId: 'fr-pa-a64-2',
+      source: 'France Bleu Béarn',
+      canonicalUrl: 'https://www.francebleu.fr/pa-a64',
+      title: "Carambolage sur l'A64 dans les Pyrénées-Atlantiques : quatre blessés graves, l'autoroute coupée",
+      publishedAt: now - 20 * 60_000,
+    },
+  ]), now);
+  assert.equal(a64Corroborated.incidents.length, 1, 'same A64 crash in Pyrénées-Atlantiques corroborates');
+  assert.equal(a64Corroborated.incidents[0].sources.length, 2);
 });

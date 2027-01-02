@@ -440,7 +440,7 @@ const FOREIGN_SECONDARY_FOLLOWUP_RE = new RegExp(
   'gu',
 );
 const FOREIGN_COMPARISON_SENTENCE_RE =
-  /\b(?:similaire|comparable|analogue|comme\s+(?:celui|celle|en|au|aux)|avait\s+(?:fait|frappe|touche|cause)|en\s+(?:19|20)\d{2})\b/;
+  /\b(?:similaire|comparable|analogue|comme\s+(?:celui|celle|en|au|aux)|rappelle(?:nt)?|raviv(?:e|ent|ait)|avait\s+(?:fait|frappe|touche|cause|provoque|tue))\b/;
 
 // Detect clear foreign event locations in French reports (country, foreign state/region,
 // or unambiguous foreign city) while ignoring biographical origin, refuge, suspect flight/arrest,
@@ -494,8 +494,21 @@ const AREA_RESPONDER_OR_NON_SITE_RE = new RegExp(
 );
 const AREA_ALERT_CONTEXT_RE = /\b(?:vigilance|alerte|tempete|pluie|vent|neige|inondation|crues?|verglas|orages?|avalanches?|vagues-submersion)\b/;
 const AREA_QUALIFYING_COMMUNE_RE = /(?:^|[\s,:.;!?])(?:a|au|aux)\s+((?:(?:le|la|les)\s+|l')?[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2})(?:,\s*|\s+)(?:en|dans\s+(?:le|la|les|l'))\s*$/;
-// Departments whose name also exists as a foreign sub-national area (Canton du Jura, Vienna, Ardennes belges).
-const CROSS_BORDER_AREA_KEYS = new Set(['jura', 'vienne', 'ardennes']);
+// Departments whose name also exists as a foreign sub-national area or directional region
+// (Canton du Jura, Vienna, Ardennes belges, northern region of a foreign country).
+const CROSS_BORDER_AREA_KEYS = new Set(['jura', 'vienne', 'ardennes', 'nord']);
+// Departments sharing their name with a major river or sea ("plonge dans la Loire", "bateau dans la Manche").
+const WATER_BODY_AREA_KEYS = new Set([
+  'manche', 'loire', 'seine', 'rhone', 'garonne', 'marne', 'oise', 'somme', 'saone', 'allier', 'cher',
+  'indre', 'vienne', 'charente', 'dordogne', 'lot', 'tarn', 'aude', 'herault', 'var', 'isere', 'drome',
+  'ain', 'doubs', 'meuse', 'moselle', 'sarthe', 'mayenne', 'orne', 'eure', 'yonne', 'nievre', 'aube',
+  'aisne', 'creuse', 'correze', 'aveyron', 'gers', 'ariege',
+]);
+const WATER_ENTRY_BEFORE_RE =
+  /\b(?:plonge(?:e|nt|r)?|tombe(?:e|s|nt|r)?|chute(?:nt|r)?|fin(?:it|issent)|coule(?:nt|r)?|sombre(?:nt|r)?|echoue(?:e|s|r)?|derive(?:nt|r)?|repeche(?:e|s|r)?|noye(?:e|s|r)?|flotte(?:nt|r)?|navigue(?:nt|r)?|s'enfonce(?:nt|r)?)\s+dans\s+(?:la|le|l')\s*$/;
+const MARITIME_MANCHE_CONTEXT_RE =
+  /\b(?:bateau|navire|ferry|cargo|chalutier|voilier|embarcation|paquebot|peniche|migrants?|en\s+mer|au\s+large|naufrage|sauvetage\s+en\s+mer|cross|passagers?|marins?|pecheurs?)\b/;
+const EXPLICIT_MANCHE_DEPT_RE = /\b(?:departement|prefet|prefete|prefecture)\s+de\s+la\s+manche\b|\ben\s+manche\b|\bnormandie\b/;
 const FOREIGN_ADJECTIVE_AFTER_RE =
   /^\s+(?:suisses?|belges?|allemand(?:e|es|s)?|italien(?:ne|nes|s)?|espagnol(?:e|es|s)?|luxembourgeois(?:e|es)?|britanniques?|anglais(?:e|es)?|americain(?:e|es|s)?|canadien(?:ne|nes|s)?|autrichien(?:ne|nes|s)?)\b/;
 
@@ -514,6 +527,7 @@ function isConflictingCommuneDepartment(normBefore, area) {
 export function frenchAreaLocation(text, fullEvidence = text) {
   if (!text) return null;
   const foreignInFullEvidence = Boolean(frenchForeignCountry(fullEvidence));
+  const normFullEvidence = normalize(fullEvidence);
   const cleaned = stripNearbyCities(text).replace(AREA_RESPONDER_OR_NON_SITE_RE, ' ');
   const normCleaned = normalize(cleaned);
   const hasAlertContext = AREA_ALERT_CONTEXT_RE.test(normCleaned);
@@ -532,7 +546,15 @@ export function frenchAreaLocation(text, fullEvidence = text) {
     const normAfter = normalize(rawAfter);
 
     if (FOREIGN_ADJECTIVE_AFTER_RE.test(normAfter)) continue;
-    if (foreignInFullEvidence && CROSS_BORDER_AREA_KEYS.has(area.key)) continue;
+    if (foreignInFullEvidence && CROSS_BORDER_AREA_KEYS.has(area.key)) {
+      const hasDomesticNordDisambiguation = area.key === 'nord' && (
+        /\b(?:departement|prefet|prefete|prefecture)\s+du\s*$/.test(normBefore) ||
+        /\b(?:en\s+france|hauts-de-france)\b/.test(normFullEvidence)
+      );
+      if (!hasDomesticNordDisambiguation) continue;
+    }
+    if (WATER_BODY_AREA_KEYS.has(area.key) && WATER_ENTRY_BEFORE_RE.test(normBefore)) continue;
+    if (area.key === 'manche' && MARITIME_MANCHE_CONTEXT_RE.test(normCleaned) && !EXPLICIT_MANCHE_DEPT_RE.test(normFullEvidence)) continue;
     if (/\b(?:canton|province|comte|etat|royaume|duche)\s+(?:du|de\s+la|des|de|d')\s*$/.test(normBefore)) continue;
     if (area.key === 'nord' && /^(?:\s+(?:de\s+(?:la|l'|le)|du|des|d')|-(?:est|ouest))\b/.test(normAfter)) continue;
     if (area.key === 'vienne' && /(?:^|[.:!?]\s+|\s)(?:a|au)\s+$/.test(normBefore)) continue;
@@ -547,7 +569,9 @@ export function frenchAreaLocation(text, fullEvidence = text) {
       || /(?:^|[\s,(:\-–—])(?:en|dans\s+(?:le|la|les|l'))\s*(?:(?:nord|sud|est|ouest|centre)(?:-(?:est|ouest))?\s+(?:de\s+la\s+|de\s+l'|du\s+|des\s+|de\s+|d'))?(?:(?:le|la|les)\s+|l')?$/.test(normBefore)
       || (hasAlertContext && /(?:^|[\s,(:\-–—])pour\s+(?:(?:le|la|les)\s+|l')$/.test(normBefore))
       || /\b(?:routes|departement|prefet|prefete|prefecture|stations?|massif)\s+(?:de\s+la\s+|de\s+l'|du\s+|des\s+|de\s+|d')$/.test(normBefore);
-    const isAlertSubject = /(?:^|[\s,:(\-–—])(?:(?:le|la|les)\s+|l')$/.test(normBefore)
+    const hasAlertSubjectArticle = /(?:^|[\s,:(\-–—])(?:(?:le|la|les)\s+|l')$/.test(normBefore)
+      || (/^(?:le|la|les)\s+/.test(rawKey) && /(?:^|[\s,:(\-–—])$/.test(normBefore));
+    const isAlertSubject = hasAlertSubjectArticle
       && /^(?:(?:,\s*|\s+et\s+)(?:(?:le|la|les)\s+|l')?[a-z'-]+(?:\s+(?!et\b|en\b|place|passe|touche|frappe|balaye|sous\b|prive|desormais\b|toujours\b|encore\b|de\s+nouveau\b)[a-z'-]+){0,2}){0,8}\s+(?:(?:desormais|toujours|encore|de\s+nouveau)\s+)?(?:placee?s?\s+en\s+vigilance|en\s+vigilance|passe(?:nt)?\s+en\s+vigilance|en\s+alerte|touchee?s?|frappee?s?|balayee?s?|sous\s+les\s+eaux|privee?s?\s+(?:d'electricite|de\s+courant))\b/.test(normAfter);
     const isEventObject = /\b(?:balaie(?:nt)?|frappe(?:nt)?|touche(?:nt)?|traverse(?:nt)?|balayee?s?\s+par)\s+(?:(?:le|la|les)\s+|l')$/.test(normBefore);
     const isCoordinated = prevEnd >= 0
