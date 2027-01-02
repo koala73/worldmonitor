@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_shared';
+import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier';
 import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
 
@@ -69,6 +70,26 @@ async function labelRows(list: DigestItem[], prefix = ''): Promise<Map<string, s
 const labelled = (list: DigestItem[]) => list.filter((item) => item.classSource === 'llm').length;
 
 describe('classification labels are read with MGET', () => {
+  for (const [title, level, category] of [
+    ['Iran strikes a ceasefire deal with Israel', 'critical', 'diplomatic'],
+    ['Russia Strikes Kyiv on Invasion Anniversary', 'critical', 'conflict'],
+    ['Anniversary of Russian invasion reopens old wounds in Ukraine', 'info', 'general'],
+  ] as const) {
+    it(`preserves the correct alert decision after enrichment: ${title}`, async () => {
+      const keyword = classifyByKeyword(title);
+      const item = items(1)[0]!;
+      Object.assign(item, {
+        title, level: keyword.level, category: keyword.category,
+        confidence: keyword.confidence, classSource: keyword.source,
+        isAlert: keyword.level === 'critical' || keyword.level === 'high',
+      });
+      fakeRedis(new Map([[await buildClassifyCacheKey(title), JSON.stringify({ level, category })]]));
+      await enrichWithAiCache([item]);
+      assert.equal(item.level, level);
+      assert.equal(item.isAlert, level === 'critical');
+    });
+  }
+
   it('reads 2,600 labels in one request of six commands', async () => {
     const list = items(2_600);
     fakeRedis(await labelRows(list));

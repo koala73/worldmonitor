@@ -1432,10 +1432,11 @@ async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseRe
  *
  * Exported since #7526 so the country-coverage RPC uses this transport instead
  * of standing up a second RSS fetcher. Its cache key already carries the whole
- * feed URL, so a per-country query is keyed per country for free. Note that
- * `item.level` / `item.category` are stamped by the DIGEST classifier
- * (`./_classifier`); a caller that must agree with the browser re-labels the
- * title with shared/threat-keyword-classifier instead of reading those fields.
+ * feed URL, so a per-country query is keyed per country for free. Both
+ * `./_classifier` and `shared/threat-keyword-classifier` now run the same
+ * keyword tables; callers that need the browser `ThreatClassification` source
+ * union (`'keyword' | 'ml' | 'llm'`) without `'keyword-historical-downgrade'`
+ * still import `shared/threat-keyword-classifier` directly.
  */
 export async function fetchAndParseRss(
   feed: ServerFeed,
