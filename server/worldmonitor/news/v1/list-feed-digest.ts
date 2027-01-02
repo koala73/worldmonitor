@@ -758,27 +758,26 @@ const SEVERITY_SCORES: Record<ThreatLevel, number> = {
 /**
  * Ordinal rank of each threat level, used by the LLM classify-cache
  * upgrade cap (U4). Cap = +2 tiers above the keyword classification, except
- * an LLM `critical` on a keyword=info headline (#13303).
+ * an LLM `critical` label (#13303).
  *
  * Rationale: keyword=info (no-match fallback at confidence 0.3) jumping
- * straight to high/critical is the static-institutional-page contamination
- * path; capping at info+2=medium blocks it. Cap behavior by keyword:
+ * straight to high is the static-institutional-page contamination path;
+ * capping at info+2=medium blocks it. Cap behavior by keyword:
  *   info(0)+2=medium    — blocks info→high (the contamination class);
- *                         an LLM critical on info is kept (#13303), because
- *                         push alerts are sent from that label and the two
+ *                         an LLM critical is kept (#13303), because push
+ *                         alerts start from the LLM label and the two
  *                         blind labellers of tests/fixtures/critical-page-
  *                         practice.json judged info+critical worth a
  *                         critical page 110 to 11. info→high stays capped
  *                         as before. Those page votes say nothing for or
  *                         against it: they ask whether a headline should
  *                         page as critical, not whether it deserves `high`
- *   low(1)+2=high       — preserves low→{medium,high}; caps low→critical at high
+ *   low(1)+2=high       — preserves low→{medium,high}; an LLM critical is
+ *                         also kept so the cap stays monotonic in keywordLevel
  *   medium(2)+2=critical — preserves medium→{high,critical} (e.g. "Markets crash" → critical)
  *   high(3)+2=critical  — passes through (existing 0.9-confidence guard at
  *                         enrichWithAiCache also skips cache for keyword=critical)
  *
- * The keyword=low → LLM=critical case (capped at high) is the bounded
- * loss; logged on every cap-fire so operators can audit if any are real.
  * See R4 in the plan.
  */
 const LEVEL_RANK: Record<ThreatLevel, number> = {
@@ -793,16 +792,17 @@ const RANK_TO_LEVEL: ThreatLevel[] = ['info', 'low', 'medium', 'high', 'critical
 /**
  * Cap an LLM-classified level to at most +2 tiers above the keyword level.
  * Returns the original `llmLevel` when within the cap, otherwise the
- * level at rank `keywordRank + 2`. An LLM `critical` on keyword=info is kept
- * (#13303): push alerts are sent from the LLM label, and the dashboard badge
- * should not contradict a critical alert the subscriber already received.
+ * level at rank `keywordRank + 2`. An LLM `critical` label is kept across all
+ * keyword levels (#13303), including `info` and `low`, so the cap stays
+ * monotonic in `keywordLevel` and the dashboard does not contradict a
+ * critical LLM verdict that push alerts start from.
  * Falls back to the keyword level when the LLM level is unrecognized (defensive).
  */
 function capLlmUpgrade(keywordLevel: ThreatLevel, llmLevel: string): ThreatLevel {
   const keywordRank = LEVEL_RANK[keywordLevel];
   const rawLlmRank = LEVEL_RANK[llmLevel as ThreatLevel];
   if (rawLlmRank == null) return keywordLevel;
-  if (keywordLevel === 'info' && llmLevel === 'critical') return 'critical';
+  if (llmLevel === 'critical') return 'critical';
   const cappedRank = Math.min(rawLlmRank, keywordRank + 2);
   return RANK_TO_LEVEL[cappedRank] ?? keywordLevel;
 }
@@ -2783,8 +2783,8 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en', variant?: str
       // so a poisoned cache entry (e.g., "About Section 508" → high) can't
       // promote an info-keyword item past medium (info+2=medium). Legitimate
       // medium→critical upgrades (medium+2=critical) remain reachable.
-      // An LLM critical on keyword=info is kept (#13303), as the alert was
-      // already pushed from that label. Cap is a Math.min so downgrades pass
+      // An LLM critical is kept across keyword levels (#13303), as push alerts
+      // start from the LLM label. Cap is a Math.min so downgrades pass
       // through freely. See LEVEL_RANK doc + R4 for the per-keyword cap table.
       const cappedLevel = capLlmUpgrade(item.level, hit.level);
       if (cappedLevel !== hit.level) {
