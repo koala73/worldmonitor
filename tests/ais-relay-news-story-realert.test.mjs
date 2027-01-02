@@ -403,18 +403,6 @@ test('the newest copy of a story is the one asked, so the recency gate keeps it'
   assert.deepEqual(llm.state.asked, [CNN_TITLE], output());
 });
 
-test('a rewritten live blog with an old pubDate and fresh firstSeen clears the recency gate', async (t) => {
-  const { upstash, cycle, output } = await startRelay(t, { env: { RELAY_GATES_READY: '1' } });
-  const now = Date.now();
-  await cycle([{
-    title: CNN_TITLE,
-    source: 'Reuters',
-    publishedAt: now - 4 * 60 * 60_000,
-    storyMeta: { firstSeen: now - 2 * 60_000 },
-  }]);
-  assert.deepEqual(titles(upstash.alerts()), [CNN_TITLE], output());
-});
-
 test('a headline served again every cycle alerts once', async (t) => {
   const { upstash, llm, cycle, output } = await startRelay(t);
   for (let i = 0; i < 3; i += 1) await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);

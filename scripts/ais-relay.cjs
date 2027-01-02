@@ -6388,18 +6388,13 @@ async function crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPu
     sightings.push({ title, source: meta.source, level, families });
     if (level !== 'critical') return;
     if (shouldDropRelaySourceForTier(RELAY_GATES_READY, meta.source, RELAY_TIER4_SOURCES)) return;
-    // #10978: rewritten live blogs keep their initial pubDate; recency runs
-    // from firstSeen when later, matching publishAlert and relayComputeImportanceScore.
-    const firstSeenMs = Number.isFinite(meta.firstSeen) ? meta.firstSeen : 0;
-    const recencyAt = meta.publishedAt ? Math.max(meta.publishedAt, firstSeenMs) : 0;
-    if (RELAY_GATES_READY && recencyAt && Date.now() - recencyAt > RELAY_RECENCY_MS) return;
+    if (RELAY_GATES_READY && meta.publishedAt && Date.now() - meta.publishedAt > RELAY_RECENCY_MS) return;
     const count = Math.max(meta.corroborationCount ?? 1, families?.length ?? 0);
-    const effectivePublishedAt = Math.max(meta.publishedAt ?? Date.now(), firstSeenMs);
-    const score = relayComputeImportanceScore(level, meta.source, count, effectivePublishedAt, {
+    const score = relayComputeImportanceScore(level, meta.source, count, meta.publishedAt ?? Date.now(), {
       title, classSource: 'llm', entityCorroborationCount: 0,
     });
     if (!reachesRealtimeRules(level, score)) {
-      candidates.push({ title, source: meta.source, families, score, publishedAt: effectivePublishedAt });
+      candidates.push({ title, source: meta.source, families, score, publishedAt: meta.publishedAt ?? 0 });
     }
   });
   const corroboration = await newsCorroborationPromise;
@@ -6615,10 +6610,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
       return;
     }
     if (RELAY_GATES_READY) {
-      const firstSeenMs = Number.isFinite(meta.firstSeen) ? meta.firstSeen : 0;
-      const recencyAt = meta.publishedAt ? Math.max(meta.publishedAt, firstSeenMs) : 0;
-      const ageMs = Date.now() - recencyAt;
-      if (recencyAt && ageMs > RELAY_RECENCY_MS) {
+      const ageMs = Date.now() - (meta.publishedAt ?? 0);
+      if (meta.publishedAt && ageMs > RELAY_RECENCY_MS) {
         if (!cached) alertGateDrops.recency++;
         return;
       }
