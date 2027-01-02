@@ -143,7 +143,7 @@
     "type": "intel",
     "risk": "medium",
     "note": "Live conflict-mapping aggregator; source quality varies by incident",
-    "repeatsOtherOutlets": false
+    "repeatsOtherOutlets": true
   },
   {
     "handle": "OSINTdefender",
@@ -218,7 +218,7 @@
     "type": "intel",
     "risk": "medium",
     "note": "Anonymous OSINT aggregator",
-    "repeatsOtherOutlets": false
+    "repeatsOtherOutlets": true
   },
   {
     "handle": "wfwitness",

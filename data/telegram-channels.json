@@ -323,7 +323,7 @@
           "risk": "medium",
           "note": "Live conflict-mapping aggregator; source quality varies by incident"
         },
-        "repeatsOtherOutlets": false
+        "repeatsOtherOutlets": true
       },
       {
         "handle": "OSINTdefender",
@@ -495,7 +495,7 @@
           "risk": "medium",
           "note": "Anonymous OSINT aggregator"
         },
-        "repeatsOtherOutlets": false,
+        "repeatsOtherOutlets": true,
         "outlet": {
           "country": "INTL",
           "audience": "international",
