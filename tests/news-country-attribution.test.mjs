@@ -260,6 +260,22 @@ describe('relay threat summary attribution', () => {
       relay.matchCountryNamesInText('US launches strikes on Iran missile sites'),
       ['IR'],
     );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US strikes on Iran news agency headquarters'),
+      ['IR'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Russian strike on Ukraine post office'),
+      ['UA'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Blast in Ukraine post office kills 2'),
+      ['UA'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Fire in Iran news agency headquarters'),
+      ['IR'],
+    );
   });
 
   it('credits cities and regions worldwide when no attack verb names a country', () => {
@@ -336,6 +352,8 @@ describe('primary news country for alert tiers (#10873)', () => {
     assert.equal(primary('Israel launches strikes on Lebanon and Iran vows revenge'), 'LB');
     assert.equal(primary('Israel strikes Iran-backed Hezbollah, US says'), 'LB');
     assert.equal(primary('US launches strikes on Iran missile sites'), 'IR');
+    assert.equal(primary('US strikes on Iran news agency headquarters'), 'IR');
+    assert.equal(primary('Russian strike on Ukraine post office'), 'UA');
   });
 
   it('keeps multi-country non-targeted, dual-target, and roundup headlines unattributed (global bar)', () => {

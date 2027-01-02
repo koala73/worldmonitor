@@ -5955,7 +5955,7 @@ const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|tow
 const COORDINATED_TARGET_SEP_RE = /^(?:(\s*,\s*)(?:(and)\s+)?|\s+(and|&)\s+)(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/i;
 const HYPHENATED_ATTACKER_MODIFIER_RE = /^-(?:backed|led|linked|aligned|sponsored|funded|made|built|supplied|trained|armed|launched|fired|directed)\b/i;
 const ATTACKER_NOUN_AFTER_IN_RE = /^\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)\b/i;
-const PUBLISHER_MASTHEAD_AFTER_PLACE_RE = /^\s+(?:times|post(?!-)|journal|herald|tribune|globe|chronicle|inquirer|examiner|gazette|telegraph|guardian|observer|independent|news)\b/i;
+const PUBLISHER_MASTHEAD_AFTER_PLACE_RE = /^\s+(?:times|post(?!-|\s+office\b)|journal|herald|tribune|globe|chronicle|inquirer|examiner|gazette|telegraph|guardian|observer|independent|news(?!\s+(?:agency|bureau|office|headquarters|hq|building|room|studio|station)\b))\b/i;
 const COORDINATED_TARGET_END_RE = /^(?:$|\s*[:;|)\]"?.!]|\s+[-–—]|[—–]|['’]s\s+(?:(?:military|nuclear|oil|energy)\s+)?(?:targets?|sites?|bases?|cities|ports?|airports?|facilities|infrastructure|positions|territory|airspace|border|capital|oil|energy|nuclear|houthis?|hezbollah|hamas|irgc|depots?|refineries)(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+[a-z]+ly(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|for|from|near|by|into|against|across|under|through|overnight|today|tonight|again|earlier|late|early|monday|tuesday|wednesday|thursday|friday|saturday|sunday|killing|injuring|wounding|leaving|sparking|triggering|causing|prompting|damaging|destroying|hitting|striking|targeting|targets?|sites?|bases?|cities|towns|villages|ports?|airports?|facilities|infrastructure|positions|forces|troops|soil|territory|airspace|border|capital|oil|energy|nuclear|military|missiles?|drones?|radars?|depots?|refineries|shipping|vessels?|tankers?|camps?|compounds?|kill|leave|wound|injure|damage|destroy|spark|trigger|prompt|rock|shake|draw|force|escalate|widen|deepen|raise|disrupt|halt|hit|strike|claim|cost)\b)/i;
 function matchTargetAtStart(text) {
   // Check NEWS_PLACES (longest 1..NEWS_PLACE_MAX_WORDS phrase) first so multi-word
@@ -5974,14 +5974,12 @@ function matchTargetAtStart(text) {
         end += words[k].length;
       }
       if (end === text.length || /\W/.test(text[end])) {
-        if (PUBLISHER_MASTHEAD_AFTER_PLACE_RE.test(text.slice(end))) continue;
         return { name: text.slice(0, end), iso2 };
       }
     }
   }
   for (const entry of THREAT_COUNTRY_NAME_ENTRIES) {
     if (text.startsWith(entry.name) && (text.length === entry.name.length || /\W/.test(text[entry.name.length]))) {
-      if (PUBLISHER_MASTHEAD_AFTER_PLACE_RE.test(text.slice(entry.name.length))) continue;
       return entry;
     }
   }
@@ -6006,8 +6004,10 @@ function matchCountryNamesInText(text) {
       entry = matchTargetAtStart(rest);
       if (!entry) continue;
     }
-    // "in Saudi airstrike on Yemen" names the attacker as a modifier after "in", not the target.
-    if (preposition === 'in' && ATTACKER_NOUN_AFTER_IN_RE.test(rest.slice(entry.name.length))) {
+    // "in Saudi airstrike on Yemen" names the attacker, and "in New York Times report"
+    // names a publication masthead rather than an affected location.
+    const afterEntry = rest.slice(entry.name.length);
+    if (preposition === 'in' && (ATTACKER_NOUN_AFTER_IN_RE.test(afterEntry) || PUBLISHER_MASTHEAD_AFTER_PLACE_RE.test(afterEntry))) {
       continue;
     }
     if (!found.includes(entry.iso2)) found.push(entry.iso2);
