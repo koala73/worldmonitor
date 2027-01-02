@@ -14783,7 +14783,7 @@ button.popup-link {
 .flight-answer-fare-carrier { flex: 1; min-width: 0; }
 .flight-answer-stops { margin-left: 8px; color: var(--text-dim); font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
 .flight-answer-stops--nonstop,
-.flight-answer-price { color: var(--semantic-positive); }
+.flight-answer-price { color: var(--semantic-positive-text, var(--semantic-positive)); }
 .flight-answer-price { font-weight: var(--fw-strong); }
 .flight-answer-meta { color: var(--text-dim); font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
 .flight-answer-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
@@ -14800,18 +14800,18 @@ button.popup-link {
 .flight-answer-chip:hover,
 .flight-answer-chip:focus-visible,
 .flight-answer-chip.active { color: var(--search-accent); border-color: var(--search-accent); outline: none; }
-.flight-answer-sev--normal { color: var(--semantic-normal); }
+.flight-answer-sev--normal { color: var(--semantic-normal-text, var(--semantic-normal)); }
 .flight-answer-sev--minor,
-.flight-answer-warning { color: var(--semantic-elevated); }
+.flight-answer-warning { color: var(--semantic-elevated-text, var(--semantic-elevated)); }
 .flight-answer-sev--major,
-.flight-answer-error { color: var(--semantic-critical); }
+.flight-answer-error { color: var(--semantic-critical-text, var(--semantic-critical)); }
 .flight-answer-sev--unknown { color: var(--text-muted); }
-.flight-answer-delay { color: var(--semantic-high); }
+.flight-answer-delay { color: var(--semantic-high-text, var(--semantic-high)); }
 .flight-answer-warning { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
 .flight-answer-loading,
 .flight-answer-empty { padding: 8px 0; color: var(--text-dim); }
 .flight-answer-empty a { color: var(--search-accent); }
-.flight-answer-demo { margin-bottom: 6px; padding: 6px 10px; color: var(--semantic-elevated); background: color-mix(in srgb, var(--semantic-elevated) 15%, transparent); border: 1px solid var(--semantic-elevated); border-radius: var(--radius-sm); font-weight: var(--fw-strong); }
+.flight-answer-demo { margin-bottom: 6px; padding: 6px 10px; color: var(--semantic-elevated-text, var(--semantic-elevated)); background: color-mix(in srgb, var(--semantic-elevated) 15%, transparent); border: 1px solid var(--semantic-elevated); border-radius: var(--radius-sm); font-weight: var(--fw-strong); }
 .flight-answer-gate .panel-locked-desc { max-width: 46ch; }
 .search-empty-icon { margin-bottom: 12px; color: var(--search-accent); font-size: calc(28px * var(--wm-panel-effective-scale, 1)); opacity: 0.65; }
 .search-empty-hint { margin-top: 8px; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); opacity: 0.7; }

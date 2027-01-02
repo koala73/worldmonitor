@@ -421,7 +421,7 @@ export class SearchModal {
     const matches = this.search(rawInput, this.activeScope);
     this.commandResults = matches.commandMatches;
     this.results = matches.entityMatches.map((match) => match.result);
-    this.flightLookups = this.readFlightLookups(rawInput);
+    this.flightLookups = this.readFlightLookups(this.input?.value ?? '');
     this.selectedIndex = selectedIdentity ? this.rowIndexOf(selectedIdentity) : 0;
     this.renderResults();
   }
@@ -872,7 +872,7 @@ export class SearchModal {
     // "flight <callsign>" asks for a live position. A flight number ("flight
     // EK3") or a route ("flight London to Dubai") is also a lookup; an ADS-B
     // callsign ("flight UAE528") is not, and keeps the live search to itself.
-    const lookups = this.readFlightLookups(rawInput);
+    const lookups = this.readFlightLookups(this.input?.value ?? '');
     this.flightLookups = matches.flightCallsign
       ? lookups.filter((lookup) => lookup.kind !== 'airport')
       : lookups;
@@ -886,6 +886,7 @@ export class SearchModal {
   }
 
   /** The Flights tab reads every flying-shaped query; elsewhere only the All tab offers a lookup. */
+  /** Takes the input as typed: case tells "FOR" (Fortaleza) from "for". */
   private readFlightLookups(rawInput: string): FlightLookup[] {
     if (!this.scopes.includes('flights')) return [];
     if (this.activeScope === 'flights') return parseFlightLookups(rawInput, 'flights');
@@ -1730,8 +1731,11 @@ export class SearchModal {
     if (this.resultsList) this.resultsList.hidden = false;
     this.input?.setAttribute('aria-expanded', 'true');
     if (!restoreList) return;
-    // Sources may have refreshed behind the answer: list what is current.
-    this.refreshResultsInBackground();
+    const query = (this.input?.value.toLowerCase() || '').trim();
+    // Text edited while the answer was up never ran its search: run it now.
+    // Otherwise sources may have refreshed behind the answer: list what is current.
+    if (query !== this.lastSearchedQuery) this.handleSearch();
+    else this.refreshResultsInBackground();
     this.input?.focus();
   }
 

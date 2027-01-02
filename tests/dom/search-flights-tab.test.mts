@@ -202,6 +202,32 @@ describe('flight lookups in Cmd+K', () => {
     expect(rowTitles()[0]).toBe('Search flights · LHR → DXB');
   });
 
+  it('reads an uppercase airport code as typed, not lowercased', () => {
+    open();
+    clickScope('flights');
+    type('LAX FOR');
+    expect(rowTitles()[0]).toBe('Search flights · LAX → FOR');
+  });
+
+  it('shows the list for the current text when Back follows an edit', async () => {
+    vi.useFakeTimers();
+    try {
+      open();
+      type('EY63');
+      input().value = 'EY6';
+      input().dispatchEvent(new Event('input', { bubbles: true }));
+      rows()[0]!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answer()).not.toBeNull();
+      press('Escape');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(answer()).toBeNull();
+      expect(rowTitles()[0]).toBe('Flight status · EY6');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the answer open when a keystroke search was still pending', async () => {
     vi.useFakeTimers();
     try {
