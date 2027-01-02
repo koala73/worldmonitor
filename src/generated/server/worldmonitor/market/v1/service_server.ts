@@ -837,6 +837,29 @@ export interface HyperliquidAssetFlow {
   alerts: string[];
 }
 
+export interface GetGmxOpenInterestRequest {
+}
+
+export interface GetGmxOpenInterestResponse {
+  ts: number;
+  fetchedAt: string;
+  network: string;
+  markets: GmxOpenInterestMarket[];
+  unavailable: boolean;
+}
+
+export interface GmxOpenInterestMarket {
+  symbol: string;
+  display: string;
+  address: string;
+  longInterest: string;
+  shortInterest: string;
+  longShare?: number;
+  updatedAt: number;
+  stale: boolean;
+  unavailable: boolean;
+}
+
 export type HeadlineAlignmentRule = "HEADLINE_ALIGNMENT_RULE_UNSPECIFIED" | "HEADLINE_ALIGNMENT_RULE_REGULAR_SESSION_SAME_TRADING_DAY" | "HEADLINE_ALIGNMENT_RULE_PREMARKET_SAME_TRADING_DAY" | "HEADLINE_ALIGNMENT_RULE_AFTER_HOURS_NEXT_TRADING_DAY" | "HEADLINE_ALIGNMENT_RULE_NON_SESSION_NEXT_TRADING_DAY" | "HEADLINE_ALIGNMENT_RULE_OVERNIGHT_SAME_TRADING_DAY";
 
 export type MarketQuoteUnavailableReason = "MARKET_QUOTE_UNAVAILABLE_REASON_UNSPECIFIED" | "MARKET_QUOTE_UNAVAILABLE_REASON_NOT_FOUND" | "MARKET_QUOTE_UNAVAILABLE_REASON_PROVIDER_ERROR" | "MARKET_QUOTE_UNAVAILABLE_REASON_PROVIDER_RATE_LIMITED" | "MARKET_QUOTE_UNAVAILABLE_REASON_PROVIDER_NOT_CONFIGURED" | "MARKET_QUOTE_UNAVAILABLE_REASON_REQUEST_LIMIT_EXCEEDED" | "MARKET_QUOTE_UNAVAILABLE_REASON_UPSTREAM_BUDGET_EXHAUSTED" | "MARKET_QUOTE_UNAVAILABLE_REASON_SEED_UNAVAILABLE";
@@ -918,6 +941,7 @@ export interface MarketServiceHandler {
   getMarketBreadthHistory(ctx: ServerContext, req: GetMarketBreadthHistoryRequest): Promise<GetMarketBreadthHistoryResponse>;
   getGoldIntelligence(ctx: ServerContext, req: GetGoldIntelligenceRequest): Promise<GetGoldIntelligenceResponse>;
   getHyperliquidFlow(ctx: ServerContext, req: GetHyperliquidFlowRequest): Promise<GetHyperliquidFlowResponse>;
+  getGmxOpenInterest(ctx: ServerContext, req: GetGmxOpenInterestRequest): Promise<GetGmxOpenInterestResponse>;
 }
 
 export function createMarketServiceRoutes(
@@ -2025,6 +2049,43 @@ export function createMarketServiceRoutes(
 
           const result = await handler.getHyperliquidFlow(ctx, body);
           return new Response(JSON.stringify(result as GetHyperliquidFlowResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/market/v1/get-gmx-open-interest",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = {} as GetGmxOpenInterestRequest;
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.getGmxOpenInterest(ctx, body);
+          return new Response(JSON.stringify(result as GetGmxOpenInterestResponse), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });

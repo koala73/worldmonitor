@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package worldmonitor.market.v1;
+
+import "sebuf/http/annotations.proto";
+
+message GetGmxOpenInterestRequest {}
+
+message GmxOpenInterestMarket {
+  string symbol = 1;              // "BTC" or "ETH"
+  string display = 2;
+  string address = 3;             // GMX market address on Arbitrum
+  // Raw token-unit side totals as decimal integer strings; "" = unavailable.
+  string long_interest = 4;
+  string short_interest = 5;
+  // Long share of total open interest as a 0-1 fraction. Absent when total is
+  // zero, the market is unavailable, or the snapshot is stale.
+  optional double long_share = 6;
+  int64 updated_at = 7 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER]; // upstream market update, epoch ms
+  bool stale = 8;                 // snapshot or market older than the freshness limit
+  bool unavailable = 9;           // market missing or unreadable upstream
+}
+
+message GetGmxOpenInterestResponse {
+  int64 ts = 1 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  string fetched_at = 2;
+  string network = 3;             // "arbitrum"
+  repeated GmxOpenInterestMarket markets = 4;
+  // True when the seed-backed snapshot is unavailable; empty markets are
+  // graceful degradation, not confirmed zero data.
+  bool unavailable = 5;
+}

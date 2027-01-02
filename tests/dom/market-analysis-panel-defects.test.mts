@@ -20,6 +20,7 @@ vi.mock('@/services/generated-rpc-clients', async (importOriginal) => ({
   MarketServiceClient: class {
     async listEtfFlows() { return { etfs: [] }; }
     async getHyperliquidFlow() { return { unavailable: true, assets: [] }; }
+    async getGmxOpenInterest() { return { unavailable: true, markets: [] }; }
   },
 }));
 
@@ -150,5 +151,29 @@ describe('PositioningPanel', () => {
     expect(funding?.className).toBe('change-positive');
     expect(oi?.textContent).toBe('+0.0%');
     expect(oi?.className).toBe('change-positive');
+  });
+
+  it('renders GMX long and short share for each market and suppresses unavailable or stale ones', async () => {
+    hydrated.set('hyperliquidFlow', {
+      assets: [{ symbol: 'BTC', display: 'BTC', group: 'crypto', funding: 0.0001, composite: 10, sparkOi: [] }],
+    });
+    hydrated.set('gmxOpenInterest', {
+      network: 'arbitrum',
+      markets: [
+        { symbol: 'BTC', display: 'BTC', longInterest: '1', shortInterest: '1', longShare: 0.5198, updatedAt: 1, stale: false, unavailable: false },
+        { symbol: 'ETH', display: 'ETH', longInterest: '1', shortInterest: '1', longShare: 0.3869, updatedAt: 1, stale: true, unavailable: false },
+      ],
+    });
+    const panel = new PositioningPanel();
+    document.body.appendChild(panel.getElement());
+    await panel.fetchData();
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+
+    const rows = [...panel.getElement().querySelectorAll('.pos-gmx__row')];
+    expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'BTC Long 51.98% / Short 48.02%',
+      'ETH stale --',
+    ]);
+    expect(rows[1]?.querySelector('.pos-gmx__split')?.textContent).toBe('--');
   });
 });

@@ -1,4 +1,5 @@
-import type { HyperliquidAssetFlow } from '@/generated/client/worldmonitor/market/v1/service_client';
+import type { GmxOpenInterestMarket, HyperliquidAssetFlow } from '@/generated/client/worldmonitor/market/v1/service_client';
+import { GMX_MARKETS } from '../../shared/gmx-open-interest.js';
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
@@ -20,11 +21,19 @@ interface AssetView {
   stale: boolean;
 }
 
+interface GmxView {
+  symbol: string;
+  /** long / (long + short) as 0-1; null when zero total, unavailable or stale. */
+  longShare: number | null;
+  stale: boolean;
+}
+
 interface FlowSnapshot {
   warmup: boolean;
   commodityAssets: AssetView[];
   cryptoAssets: AssetView[];
   fxAssets: AssetView[];
+  gmxMarkets: GmxView[];
   unavailable: boolean;
 }
 
@@ -74,7 +83,50 @@ function mapResponse(assets: Array<HyperliquidAssetFlow | Record<string, unknown
     else if (group === 'crypto') cryptoAssets.push(view);
     else commodityAssets.push(view);
   }
-  return { warmup: false, commodityAssets, cryptoAssets, fxAssets, unavailable: false };
+  return { warmup: false, commodityAssets, cryptoAssets, fxAssets, gmxMarkets: [], unavailable: false };
+}
+
+function mapGmxMarkets(raw: unknown): GmxView[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const markets = (raw as { markets?: unknown }).markets;
+  if (!Array.isArray(markets) || markets.length === 0) return [];
+  const out: GmxView[] = [];
+  for (const meta of GMX_MARKETS) {
+    const market = markets.find(
+      (entry): entry is GmxOpenInterestMarket =>
+        !!entry && typeof entry === 'object' && (entry as GmxOpenInterestMarket).symbol === meta.symbol,
+    );
+    if (!market) continue;
+    const share = typeof market.longShare === 'number' && Number.isFinite(market.longShare)
+      ? market.longShare
+      : null;
+    out.push({
+      symbol: meta.symbol,
+      longShare: market.stale || market.unavailable ? null : share,
+      stale: Boolean(market.stale),
+    });
+  }
+  return out;
+}
+
+function renderGmxSection(markets: GmxView[]): string {
+  if (markets.length === 0) return '';
+  const rows = markets.map((market) => {
+    const longPct = market.longShare == null ? null : displayedPercent(market.longShare, 2);
+    const shortPct = longPct == null || market.longShare == null ? null : displayedPercent(1 - market.longShare, 2);
+    const split = longPct == null || shortPct == null
+      ? '--'
+      : t('components.liquidityShifts.longShort', { long: `${longPct.toFixed(2)}%`, short: `${shortPct.toFixed(2)}%` });
+    const staleBadge = market.stale ? ' <span class="pos-badge pos-badge--stale">stale</span>' : '';
+    return `<div class="pos-gmx__row" title="${escapeHtml(`${market.symbol} · GMX · Arbitrum`)}">
+      <span class="pos-gmx__symbol">${escapeHtml(market.symbol)}${staleBadge}</span>
+      <span class="pos-gmx__split">${escapeHtml(split)}</span>
+    </div>`;
+  }).join('');
+  return `<div class="pos-section pos-gmx">
+    <div class="pos-section__header">GMX · ARBITRUM</div>
+    ${rows}
+  </div>`;
 }
 
 /** The gauge's tone: severity by direction of funding, neutral when quiet. */
@@ -209,28 +261,48 @@ export class PositioningPanel extends Panel {
     if (this._loading) return false;
     this._loading = true;
     try {
-      const hydrated = (await ensureHydrated('hyperliquidFlow', this.signal)) as Record<string, unknown> | undefined;
+      const [hydrated, hydratedGmx] = await Promise.all([
+        ensureHydrated('hyperliquidFlow', this.signal),
+        ensureHydrated('gmxOpenInterest', this.signal),
+      ]);
       if (!this.element?.isConnected) return false;
-      if (hydrated && !hydrated.unavailable && Array.isArray(hydrated.assets) && hydrated.assets.length > 0) {
+      const gmxFromSeed = mapGmxMarkets(hydratedGmx);
+      let gmxMarkets = gmxFromSeed.length > 0 ? gmxFromSeed : null;
+      const hydratedFlow = hydrated as Record<string, unknown> | undefined;
+      if (hydratedFlow && !hydratedFlow.unavailable && Array.isArray(hydratedFlow.assets) && hydratedFlow.assets.length > 0) {
         this._flow = {
-          ...mapResponse(hydrated.assets as Array<Record<string, unknown>>, true),
-          warmup: Boolean(hydrated.warmup),
+          ...mapResponse(hydratedFlow.assets as Array<Record<string, unknown>>, true),
+          warmup: Boolean(hydratedFlow.warmup),
+          gmxMarkets: gmxMarkets ?? [],
         };
         this._render();
         return true;
       }
 
       const client = getMarketClient();
+      if (gmxMarkets === null) {
+        // GMX is a separate venue and seed key; a failure there must not drop the
+        // Hyperliquid rows, so it is read on its own.
+        try {
+          const gmxResp = await client.getGmxOpenInterest({});
+          if (!this.element?.isConnected) return false;
+          gmxMarkets = gmxResp.unavailable ? [] : mapGmxMarkets(gmxResp);
+        } catch (err) {
+          console.error('[PositioningPanel] GMX RPC failed:', err instanceof Error ? err.message : err);
+          gmxMarkets = [];
+        }
+      }
       const resp = await client.getHyperliquidFlow({});
       if (!this.element?.isConnected) return false;
       if (resp.unavailable || !resp.assets || resp.assets.length === 0) {
         if (!this._flow) {
-          this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], unavailable: true };
+          this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], gmxMarkets: gmxMarkets ?? [], unavailable: true };
         }
       } else {
         this._flow = {
           ...mapResponse(resp.assets as HyperliquidAssetFlow[], false),
           warmup: Boolean(resp.warmup),
+          gmxMarkets: gmxMarkets ?? [],
         };
       }
       this._render();
@@ -239,7 +311,7 @@ export class PositioningPanel extends Panel {
       console.error('[PositioningPanel] RPC failed:', err instanceof Error ? err.message : err);
       if (!this.element?.isConnected) return false;
       if (!this._flow) {
-        this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], unavailable: true };
+        this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], gmxMarkets: [], unavailable: true };
       }
       this._render();
       return false;
@@ -269,6 +341,7 @@ export class PositioningPanel extends Panel {
     sections.push(renderSection(t('components.positioning247.commodities'), this._flow.commodityAssets));
     sections.push(renderSection(t('components.positioning247.crypto'), this._flow.cryptoAssets));
     sections.push(renderSection(t('components.positioning247.fx'), this._flow.fxAssets));
+    sections.push(renderGmxSection(this._flow.gmxMarkets));
 
     sections.push(`<div class="pos-footer">${escapeHtml(t('components.positioning247.footer'))}</div>`);
 

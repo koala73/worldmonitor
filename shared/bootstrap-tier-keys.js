@@ -108,6 +108,7 @@ export const BOOTSTRAP_CACHE_KEYS = Object.freeze({
   eurostatIndProd: 'economic:eurostat:industrial-production:v1',
   fearGreedIndex: 'market:fear-greed:v1',
   hyperliquidFlow: 'market:hyperliquid:flow:v1',
+  gmxOpenInterest: 'market:gmx-open-interest:v1',
   crudeInventories: 'economic:crude-inventories:v1',
   natGasStorage: 'economic:nat-gas-storage:v1',
   ecbFxRates: 'economic:ecb-fx-rates:v1',
@@ -177,6 +178,8 @@ const ON_DEMAND_KEY_NAMES = new Set([
   'cyberThreats',
   // Read only when the Cyber Incidents layer is on; it is off by default everywhere.
   'cyberIncidents',
+  // Panel-only GMX open-interest rows; the 24/7 Positioning panel fetches it per key.
+  'gmxOpenInterest',
   'chinaPolicyEvents', 'chinaDecisionSignals',
   'bisDsr', 'bisPropertyResidential', 'bisPropertyCommercial',
   // One row of this feeds the Central Banks tab's policy-rate list, which BIS

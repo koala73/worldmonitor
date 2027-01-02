@@ -352,6 +352,12 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
 });
 
 const PROVIDER_OVERRIDES = {
+  'www.bitpont.com': {
+    provider: 'Bitpont',
+    license: 'Bitpont public API free-access terms: shared market cache up to 15 seconds, 30 request units per minute per client IP; verify redistribution terms before relying on it commercially.',
+    attribution: 'Credit Bitpont (bitpont.com) and link to the GMX Arbitrum markets read; derived shares are WorldMonitor calculations.',
+    status: 'terms-review',
+  },
   'data.fieldmaps.io': {
     attribution: 'Credit "OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps" and link to https://fieldmaps.io/.',
   },
@@ -1566,7 +1572,8 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // 2026-12-21 (#12850): read the US restricted-party lists from the agencies
   // (Federal Register, GovInfo, eCFR, FCC, DHS) instead of the us-restricted-parties
   // release assets, whose GitHub account is offline.
-  sha256: '0f1fe87d0ebaac343d0e16c9f6a759af0510e92c93e2363484c8e0285b8d30ca',
+  // 2027-01-01 (#12720): name Bitpont as the GMX Arbitrum open-interest publisher; terms-review.
+  sha256: 'f33e0af651e2f99b11144eecaf0f7de131e80fa6d2d5f71c4f6f0b205ff57e6e',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
@@ -1612,7 +1619,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // SOURCE_ROOTS, so citing a host that is not already a registered source
   // invents a provider row for it. The B.C. catalogue URLs above are safe
   // because that host is itself an observed source; parallel.ai is not.
-  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review; plus Issue #12568 MIC Retail Price Survey publisher review; plus Issue #12533 French and EU public safety feed publisher review; plus Issue #12746 WTO bulk download grouping; plus Issue #12666 EU Official Journal listings.',
+  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review; plus Issue #12568 MIC Retail Price Survey publisher review; plus Issue #12533 French and EU public safety feed publisher review; plus Issue #12746 WTO bulk download grouping; plus Issue #12666 EU Official Journal listings; plus Issue #12720 Bitpont GMX market open interest review.',
 });
 
 export function providerIdentityDigest(providerOverrides = PROVIDER_OVERRIDES) {
