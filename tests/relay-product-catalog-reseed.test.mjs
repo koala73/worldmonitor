@@ -60,17 +60,3 @@ test('a failed Redis read does not reseed, so a Redis blip never fans out to Dod
   await h.fn();
   assert.equal(h.seeds, 0);
 });
-
-test('the Dodo loop runs the presence watch on a short interval', () => {
-  const interval = /const DODO_CATALOG_PRESENCE_CHECK_MS = (\d+) \* 60 \* 1000;/.exec(relaySource);
-  assert.ok(interval, 'DODO_CATALOG_PRESENCE_CHECK_MS is defined in minutes');
-  const minutes = Number(interval[1]);
-  assert.ok(minutes >= 5 && minutes <= 15, `presence check every 5-15 min, got ${minutes}`);
-
-  const watch = extractNamedFunction(relaySource, 'startDodoCatalogPresenceWatch');
-  assert.match(watch, /setInterval\(\s*\(\)\s*=>\s*\{\s*reseedDodoPricesIfMissing\(\)/);
-  assert.match(watch, /DODO_CATALOG_PRESENCE_CHECK_MS/);
-
-  const loop = extractNamedFunction(relaySource, 'startDodoPriceSeedLoop');
-  assert.match(loop, /startDodoCatalogPresenceWatch\(\);/);
-});

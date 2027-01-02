@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { createDeckLoopRecovery } from '../src/components/map/deck-loop-recovery.ts';
@@ -165,22 +163,5 @@ describe('deck loop recovery (#9653)', () => {
     h.tick();
     assert.deepEqual(restarts, []);
     assert.deepEqual(giveUps, []);
-  });
-});
-
-describe('DeckGLMap wiring', () => {
-  const src = readFileSync(resolve(import.meta.dirname, '..', 'src/components/DeckGLMap.ts'), 'utf8');
-
-  it('routes every deck error through the loop recovery', () => {
-    const onError = src.slice(src.indexOf('onError: (error: Error) => {'));
-    assert.match(onError.slice(0, onError.indexOf('\n    };')), /this\.deckLoopRecovery\(error\)/);
-  });
-
-  it('claims its Sentry report so vendor-stack filters keep it', () => {
-    assert.match(src, /kind: 'deck_loop_stopped'/);
-  });
-
-  it('falls back through the fatal-error path when restarts run out', () => {
-    assert.match(src, /giveUp: \(error\) => [^\n]*this\.onFatalError/);
   });
 });

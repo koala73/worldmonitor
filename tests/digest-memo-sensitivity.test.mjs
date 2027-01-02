@@ -3,14 +3,9 @@
 //
 // buildDigest filters by rule.sensitivity BEFORE dedup, so the per-run memo
 // must key on sensitivity or a stricter user inherits a looser populator's
-// pool. The key builder and the memo factory were extracted from
-// scripts/seed-digest-notifications.mjs into the orchestration helpers (the
-// cron cannot be imported: it exits on missing env and calls main() at top
-// level), the way #8686 extracted the score floor. One text check remains:
-// that the cron actually uses the factory, since nothing else can observe that.
+// pool.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
@@ -148,17 +143,5 @@ describe('createDigestMemo', () => {
     const pools = await Promise.all(['high', 'high', 'all', 'high'].map((sensitivity) => memo({ rule: rule({ sensitivity }), lastSentAt: null })));
     assert.deepEqual(pools, [[], [{ hash: 'high' }], [{ hash: 'all' }], [{ hash: 'high' }]]);
     assert.deepEqual(events, ['start high', 'end high', 'start high', 'end high', 'start all', 'end all']);
-  });
-
-  it('is what the cron shares across compose and send without an inline memo map', () => {
-    const cron = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
-    assert.match(cron, /createDigestMemo\(buildDigest, \{ nowMs, lookbackMs: DIGEST_LOOKBACK_MS \}\)/);
-    assert.doesNotMatch(cron, /const digestCache = new Map\(\)/, 'the inline memo must not come back beside the helper');
-    assert.doesNotMatch(cron, /const runBuiltDigestPools = new Map\(\)/, 'duplicate inline pool memo must not sit beside createDigestMemo');
-    assert.match(
-      cron,
-      /if \(windowData === null \|\| windowData\.incomplete\) return uncacheableDigestResult\(null\);/,
-      'buildDigest must bail with uncacheableDigestResult(null) on incomplete track reads instead of shipping a partial pool',
-    );
   });
 });

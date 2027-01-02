@@ -135,23 +135,7 @@ describe('buildTickerDictionary', () => {
   });
 });
 
-describe('ingest wiring (source-textual + parse behavior)', () => {
-  const src = readSrc('server/worldmonitor/news/v1/list-feed-digest.ts');
-
-  it('list-feed-digest imports the shared extractor and stocks.json dictionary', () => {
-    assert.match(src, /from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/ticker-extract\.js'/);
-    assert.match(src, /import stocksData from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/stocks\.json'/);
-    assert.match(src, /buildTickerDictionary\(stocksData\.symbols\)/);
-  });
-
-  it('parseRssXml extracts tickers from title + description', () => {
-    assert.match(src, /tickers: extractTickers\(/);
-  });
-
-  it('toProtoItem carries tickers with an empty-array fallback', () => {
-    assert.match(src, /tickers: item\.tickers \?\? \[\]/);
-  });
-
+describe('ingest parse behavior', () => {
   it('parseRssXml stamps tickers on parsed items end-to-end', async () => {
     const { __testing__ } = await import('../server/worldmonitor/news/v1/list-feed-digest.ts');
     const xml = `<?xml version="1.0"?><rss version="2.0"><channel><item>

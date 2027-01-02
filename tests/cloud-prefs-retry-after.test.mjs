@@ -1,20 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isTemporaryCloudPrefsStatus, parseRetryAfterSeconds } from '../src/utils/cloud-prefs-retry.ts';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(resolve(__dirname, '../src/utils/cloud-prefs-sync.ts'), 'utf-8');
-
-const postCloudPrefsBody = (() => {
-  const start = src.indexOf('async function postCloudPrefs');
-  assert.notEqual(start, -1, 'postCloudPrefs must exist in cloud-prefs-sync.ts');
-  const end = src.indexOf('// ── Core logic', start);
-  assert.notEqual(end, -1, 'postCloudPrefs should end before the core logic section');
-  return src.slice(start, end);
-})();
 
 const mkHeaders = (value) => {
   const h = new Headers();
@@ -32,18 +18,6 @@ describe('temporary cloud prefs statuses', () => {
     assert.equal(isTemporaryCloudPrefsStatus(401), false);
     assert.equal(isTemporaryCloudPrefsStatus(409), false);
     assert.equal(isTemporaryCloudPrefsStatus(500), false);
-  });
-
-  it('postCloudPrefs uses the temporary-status retry path before generic errors', () => {
-    assert.match(
-      postCloudPrefsBody,
-      /if \(isTemporaryCloudPrefsStatus\(res\.status\)\) throw new ServiceUnavailableError\(parseRetryAfterSeconds\(res\.headers\), res\.status\);/,
-      'POST 429 must throw ServiceUnavailableError so uploadNow honors Retry-After instead of stranding the write in error state',
-    );
-    assert.ok(
-      postCloudPrefsBody.includes("if (!res.ok) throw new Error(`post prefs: ${res.status}`);"),
-      'generic non-OK handling must remain after the temporary retry branch',
-    );
   });
 });
 

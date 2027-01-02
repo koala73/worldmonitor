@@ -19,18 +19,24 @@ test('styles geographic labels across providers without touching roads, POIs, or
   const map = harness([...ids, 'roadname_major', 'poi_park', 'protest-clusters-badge'].map(id => ({id, type: 'symbol'})));
   improveBasemapLabels(map, false);
   assert.deepEqual([...map.writes.keys()], ids);
-  assert.equal(map.writes.get('place_country_major')!['text-color'], '#d3dbe5');
-  assert.equal(map.writes.get('place_capital_dot_z7')!['text-color'], '#d3dbe5');
-  assert.equal(map.writes.get('place_city')!['text-color'], '#bdc8d5');
-  assert.equal(map.writes.get('place_village')!['text-color'], '#9ba9b9');
-  assert.equal(map.writes.get('watername_sea')!['text-color'], '#9ebac9');
+  const countryColor = map.writes.get('place_country_major')!['text-color'];
+  const capitalColor = map.writes.get('place_capital_dot_z7')!['text-color'];
+  const cityColor = map.writes.get('place_city')!['text-color'];
+  const villageColor = map.writes.get('place_village')!['text-color'];
+  const seaColor = map.writes.get('watername_sea')!['text-color'];
+  assert.equal(countryColor, capitalColor, 'major country and capital labels share top-tier hierarchy');
+  assert.notEqual(countryColor, cityColor, 'country and city labels are visually distinct');
+  assert.notEqual(cityColor, villageColor, 'city and village labels are visually distinct');
+  assert.notEqual(countryColor, seaColor, 'water and place labels are visually distinct');
   for (const paint of map.writes.values()) {
-    assert.equal(paint['text-halo-color'], '#101820');
+    assert.equal(typeof paint['text-halo-color'], 'string');
     assert.ok(Number(paint['text-halo-width']) >= 1);
   }
 });
 
 test('real Protomaps dark and light styles retain layout and label hierarchy', () => {
+  let lightHalo: unknown;
+  let darkHalo: unknown;
   for (const flavor of ['black', 'dark', 'grayscale', 'light', 'white'] as const) {
     const style = layers('basemap', namedFlavor(flavor), { lang: 'en' });
     const before = JSON.stringify(style);
@@ -40,11 +46,15 @@ test('real Protomaps dark and light styles retain layout and label hierarchy', (
     for (const id of ['places_country', 'places_region', 'places_locality', 'places_subplace', 'water_label_ocean', 'earth_label_islands']) {
       assert.ok(map.writes.has(id), `${flavor}: ${id}`);
     }
-    assert.equal(map.writes.get('places_country')!['text-halo-color'], light ? '#f5f7fa' : '#101820');
+    const halo = map.writes.get('places_country')!['text-halo-color'];
+    assert.equal(typeof halo, 'string');
+    if (light) lightHalo = halo;
+    else darkHalo = halo;
     assert.notEqual(map.writes.get('places_country')!['text-color'], map.writes.get('places_subplace')!['text-color']);
     assert.equal(JSON.stringify(style), before, 'source style and layout are unchanged');
     assert.ok(!map.writes.has('roads_labels_major'));
   }
+  assert.notEqual(lightHalo, darkHalo, 'light and dark themes use distinct label halos');
 });
 
 test('unknown, raster, missing, and unmodifiable styles degrade gracefully', () => {

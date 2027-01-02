@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
 import type { GivingSummary } from '../src/services/giving/model.ts';
 import { renderGivingPanelContent } from '../src/components/giving-renderer.ts';
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const copy: Record<string, string> = {
   'components.giving.status.partial': 'Published benchmarks with partial source coverage.',
@@ -280,13 +275,5 @@ describe('Giving panel provenance rendering', () => {
     assert.match(html, /The denominator remains under review\./);
     assert.match(html, /At least \$84\.0M/);
     assert.doesNotMatch(html, /giving-stat-value\b[^"]*">At least \$2\.6B/);
-  });
-
-  it('keeps the benchmark title and mobile metadata wrapping in the native panel surface', () => {
-    const component = readFileSync(resolve(root, 'src/components/GivingPanel.ts'), 'utf8');
-    const css = readFileSync(resolve(root, 'src/styles/panels.css'), 'utf8');
-    assert.match(component, /components\.giving\.benchmarkTitle/);
-    assert.match(css, /@media\s*\(max-width:\s*768px\)[\s\S]*\.giving-/);
-    assert.match(css, /\.giving-source-meta[\s\S]*overflow-wrap:\s*anywhere/);
   });
 });

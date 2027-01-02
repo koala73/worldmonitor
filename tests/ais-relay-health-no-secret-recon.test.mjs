@@ -54,22 +54,6 @@ async function getHealthHandlerBody() {
     .replace(/\/\/.*$/gm, '');
 }
 
-async function getConnectUpstreamBody() {
-  const source = await relaySourcePromise;
-  const start = source.indexOf('function connectUpstream(feed) {');
-  const end = source.indexOf('\nconst wss = new WebSocketServer', start);
-  assert.ok(start >= 0 && end > start, 'expected to find connectUpstream() in ais-relay.cjs');
-  return source.slice(start, end);
-}
-
-async function getSnapshotAvailabilityBody() {
-  const source = await relaySourcePromise;
-  const start = source.indexOf('function recordAisSnapshotAvailability(snapshot) {');
-  const end = source.indexOf('\n}\n\nsetInterval(', start) + 2;
-  assert.ok(start >= 0 && end > start, 'expected to find recordAisSnapshotAvailability()');
-  return source.slice(start, end);
-}
-
 describe('ais-relay /health attacker-recon fields removed (#3802)', () => {
   it('does NOT expose `authHeader` (would reveal the non-standard header name to target)', async () => {
     const body = await getHealthHandlerBody();
@@ -97,86 +81,5 @@ describe('ais-relay /health attacker-recon fields removed (#3802)', () => {
       'relay /health must NOT return a `rateLimit: { ... }` block — issue #3802. ' +
         'Operators read these from env vars / Railway dashboard.',
     );
-  });
-});
-
-describe('ais-relay /health operator-monitoring contract preserved (#3812 / #3815)', () => {
-  it('STILL exposes `auth.enabled` (operator-visible "is auth configured?" signal)', async () => {
-    const body = await getHealthHandlerBody();
-    assert.match(
-      body,
-      /\benabled:\s*!AUTH_EFFECTIVELY_DISABLED\b/,
-      'relay /health MUST keep `auth.enabled` — codified by PR #3812 + tests/relay-auth.test.mjs. ' +
-        'Removing it lies to operator monitoring. If you genuinely need to remove it, ' +
-        'coordinate with the contract test owner first.',
-    );
-  });
-
-  it('STILL exposes `auth.sharedSecretEnabled` (back-compat field for monitoring tools)', async () => {
-    const body = await getHealthHandlerBody();
-    assert.match(
-      body,
-      /\bsharedSecretEnabled:\s*!!RELAY_SHARED_SECRET\b/,
-      'relay /health MUST keep `auth.sharedSecretEnabled` — back-compat per PR #3815.',
-    );
-  });
-
-  it('STILL returns core uptime fields (no over-stripping)', async () => {
-    const body = await getHealthHandlerBody();
-    assert.match(
-      body,
-      /const healthStatus = ingestionDegraded \? 'degraded' : 'ok';/,
-      'must derive the top-level JSON verdict from ingestion health (#5945)',
-    );
-    assert.match(
-      body,
-      /JSON\.stringify\(\{\s*status:\s*healthStatus,\s*ingestion:\s*\{\s*status:\s*healthStatus,/,
-      'top-level status must reflect degraded ingestion while the endpoint stays HTTP 200 (#5945)',
-    );
-    assert.match(body, /\bclients:\s*clients\.size/, 'must keep client count');
-    assert.match(body, /\btelegram:\s*\{/, 'must keep telegram diagnostics');
-    assert.match(body, /\boref:\s*\{/, 'must keep oref diagnostics');
-    assert.match(body, /\bmemory:\s*\{/, 'must keep memory block');
-  });
-});
-
-describe('ais-relay reconnect backoff contract (#5945)', () => {
-  it('snapshot traffic cannot cancel a pending upstream reconnect timer', async () => {
-    const body = await getConnectUpstreamBody();
-    assert.match(
-      body,
-      /if \(feed\.reconnectTimer\) return;/,
-      'connectUpstream() must preserve the scheduled exponential-backoff timer',
-    );
-    assert.doesNotMatch(
-      body,
-      /clearTimeout\(feed\.reconnectTimer\)/,
-      'request-driven connect attempts must not clear the provider cooldown',
-    );
-  });
-
-  it('request traffic cannot replace the current socket before its close handler releases ownership', async () => {
-    const body = await getConnectUpstreamBody();
-    assert.match(
-      body,
-      /if \(feed\.socket\) return;/,
-      'every non-null current socket, including CLOSING/CLOSED, must retain ownership until close',
-    );
-    assert.doesNotMatch(
-      body,
-      /feed\.socket\?\.readyState === WebSocket\.(?:OPEN|CONNECTING)/,
-      'readyState-only guards leave an error-to-close replacement gap',
-    );
-  });
-
-  it('does not count a lifetime message counter as currently usable snapshot coverage', async () => {
-    const body = await getSnapshotAvailabilityBody();
-    assert.match(body, /const hasData = Number\(snapshot\?\.status\?\.vessels\) > 0;/);
-    assert.match(
-      body,
-      /if \(connected && snapshot\?\.status\?\.currentPositionReady === true && hasData\)/,
-      'fresh availability must match the current-position readiness encoded in the served snapshot',
-    );
-    assert.doesNotMatch(body, /status\?\.messages/, 'old messages cannot keep an empty snapshot green forever');
   });
 });

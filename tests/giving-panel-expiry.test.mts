@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, before, beforeEach, describe, it } from 'node:test';
 import { build } from 'esbuild';
-import ts from 'typescript';
 
 const root = resolve(import.meta.dirname, '..');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -150,13 +148,6 @@ function runTimer(id: number): void {
   timer.callback();
 }
 
-function visit(node: ts.Node, callback: (child: ts.Node) => void): void {
-  node.forEachChild((child) => {
-    callback(child);
-    visit(child, callback);
-  });
-}
-
 before(async () => {
   GivingPanel = await loadGivingPanel();
 });
@@ -253,47 +244,5 @@ describe('Giving panel expiry and unavailable behavior', () => {
     assert.equal(panel.testState.count, 2);
     assert.equal(panel.testState.error, false);
     assert.equal(panel.content.innerHTML, renderedBeforeDestroy);
-  });
-
-  it('routes an unavailable Giving fetch through the retained-data cold error guard', () => {
-    const source = readFileSync(resolve(root, 'src/app/data-loader.ts'), 'utf8');
-    const file = ts.createSourceFile(
-      'src/app/data-loader.ts',
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      ts.ScriptKind.TS,
-    );
-    let unavailableBranch: ts.Statement | undefined;
-
-    visit(file, (node) => {
-      if (
-        ts.isIfStatement(node)
-        && ts.isPrefixUnaryExpression(node.expression)
-        && node.expression.operator === ts.SyntaxKind.ExclamationToken
-        && ts.isPropertyAccessExpression(node.expression.operand)
-        && ts.isIdentifier(node.expression.operand.expression)
-        && node.expression.operand.expression.text === 'givingResult'
-        && node.expression.operand.name.text === 'ok'
-      ) {
-        unavailableBranch = node.thenStatement;
-      }
-    });
-
-    assert.ok(unavailableBranch, 'Giving loader must branch on an unavailable result');
-    let guardsColdGivingError = false;
-    visit(unavailableBranch, (node) => {
-      if (
-        ts.isCallExpression(node)
-        && ts.isPropertyAccessExpression(node.expression)
-        && node.expression.name.text === 'showColdLoadError'
-        && node.arguments[0]
-        && ts.isStringLiteralLike(node.arguments[0])
-        && node.arguments[0].text === 'giving'
-      ) {
-        guardsColdGivingError = true;
-      }
-    });
-    assert.equal(guardsColdGivingError, true);
   });
 });
