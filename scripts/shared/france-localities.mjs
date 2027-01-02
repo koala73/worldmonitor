@@ -1,6 +1,7 @@
 // Only the offline producer loads commune data. No API request or client bundle needs it.
 import centroids from '../data/country-centroids.json' with { type: 'json' };
 import departments from './france-communes.json' with { type: 'json' };
+import { haversineKm } from './geo-distance.js';
 
 const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae');
 // These French names also denote prominent foreign places. Require evidence
@@ -15,12 +16,161 @@ const genericContractedNames = new Set([
   'le bourg', 'le chatelet', 'le mont', 'le palais', 'le parc', 'le pompidou', 'le roc', 'les halles', 'les ternes',
 ]);
 const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
-const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
-const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
+// Metropolitan France + DOM + COM territories (never treated as foreign countries).
+const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT', 'BL', 'MF', 'NC', 'PF', 'PM', 'TF', 'WF']);
+const foreignCountrySkip = new Set(['MC', 'LC', 'SH', 'SM']);
+const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code) && !foreignCountrySkip.has(code))
   .map(code => normalize(regionNames.of(code)).replace(/[^a-z'-]+/g, ' ').trim());
 // Local desks also qualify namesakes with a parenthetical country or region.
 const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane', 'valais', 'new jersey'];
 const foreignContext = new RegExp('(?:\\b(?:en|au|aux|du|des|de|de la|dans le|dans la) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
+
+const ACCENT_UPPER = { a: 'AÀÂÄ', c: 'CÇ', e: 'EÉÈÊË', i: 'IÎÏ', o: 'OÔÖ', u: 'UÙÛÜ', y: 'YŸ' };
+const ACCENT_BOTH = { a: 'aàâäAÀÂÄ', c: 'cçCÇ', e: 'eéèêëEÉÈÊË', i: 'iîïIÎÏ', o: 'oôöOÔÖ', u: 'uùûüUÙÛÜ', y: 'yÿYŸ' };
+function toFrenchCaseAwarePattern(label, requireLeadingUpper = true) {
+  const folded = normalize(label);
+  let out = '';
+  let seenLetter = false;
+  for (let i = 0; i < folded.length; i++) {
+    const ch = folded[i];
+    if (ch === '-') {
+      out += '[-–\\s]';
+    } else if (ch === ' ') {
+      out += '\\s+';
+    } else if (ch === "'") {
+      out += "['’]";
+    } else if (/[a-z]/.test(ch)) {
+      if (!seenLetter && requireLeadingUpper) {
+        out += ACCENT_UPPER[ch] ? `[${ACCENT_UPPER[ch]}]` : ch.toUpperCase();
+      } else {
+        out += ACCENT_BOTH[ch] ? `[${ACCENT_BOTH[ch]}]` : `[${ch}${ch.toUpperCase()}]`;
+      }
+      seenLetter = true;
+    } else {
+      out += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+  }
+  return out;
+}
+
+function computeAreaStats(communes) {
+  let latSum = 0;
+  let lonSum = 0;
+  for (const [, , lat, lon] of communes) {
+    latSum += lat;
+    lonSum += lon;
+  }
+  const latitude = Number((latSum / communes.length).toFixed(4));
+  const longitude = Number((lonSum / communes.length).toFixed(4));
+  let maxDist = 0;
+  for (const [, , lat, lon] of communes) {
+    const d = haversineKm(latitude, longitude, lat, lon);
+    if (d > maxDist) maxDist = d;
+  }
+  return { coordinates: { latitude, longitude }, maxDist };
+}
+
+const areaByKey = new Map();
+const communesByRegion = new Map();
+const alsaceCommunes = [];
+for (const { name, region, communes } of departments) {
+  if (name === 'Bas-Rhin' || name === 'Haut-Rhin') alsaceCommunes.push(...communes);
+  if (region !== name) {
+    const list = communesByRegion.get(region) ?? [];
+    list.push(...communes);
+    communesByRegion.set(region, list);
+  }
+  if (name === 'Paris') continue;
+  const { coordinates, maxDist } = computeAreaStats(communes);
+  const key = normalize(name);
+  areaByKey.set(key, {
+    key,
+    label: name,
+    region,
+    department: name,
+    kind: 'department',
+    coordinates,
+    uncertaintyRadiusKm: Math.max(20, Math.round(maxDist)),
+  });
+}
+for (const [region, communes] of communesByRegion) {
+  const { coordinates, maxDist } = computeAreaStats(communes);
+  const key = normalize(region);
+  if (!areaByKey.has(key)) {
+    areaByKey.set(key, {
+      key,
+      label: region,
+      region,
+      department: undefined,
+      kind: 'region',
+      coordinates,
+      uncertaintyRadiusKm: Math.max(30, Math.round(maxDist)),
+    });
+  }
+}
+if (alsaceCommunes.length > 0) {
+  const { coordinates, maxDist } = computeAreaStats(alsaceCommunes);
+  areaByKey.set('alsace', {
+    key: 'alsace',
+    label: 'Alsace',
+    region: 'Grand Est',
+    department: undefined,
+    kind: 'region',
+    coordinates,
+    uncertaintyRadiusKm: Math.max(30, Math.round(maxDist)),
+  });
+}
+const areaEntriesSorted = [...areaByKey.values()].sort((a, b) => b.key.length - a.key.length);
+const AREA_NAME_RE = new RegExp(
+  `(?<![\\p{L}-])(${areaEntriesSorted.map(e => (e.key === 'la reunion'
+    ? `(?:[Ll]a\\s+)?${toFrenchCaseAwarePattern('Reunion', true)}`
+    : toFrenchCaseAwarePattern(e.label, true))).join('|')})(?![\\p{L}-])`,
+  'gu',
+);
+
+const FOREIGN_EXTRA_ALIASES = [
+  ['bande de gaza', 'PS'], ['cisjordanie', 'PS'], ['palestine', 'PS'], ['gaza', 'PS'],
+  ['cachemire indien', 'IN'], ['cachemire', 'IN'],
+  ['californie', 'US'], ['texas', 'US'], ['floride', 'US'], ['louisiane', 'US'],
+  ['new jersey', 'US'], ['new york', 'US'], ['vermont', 'US'], ['los angeles', 'US'], ['chicago', 'US'], ['miami', 'US'],
+  ['etats-unis', 'US'], ['etats unis', 'US'],
+  ['quebec', 'CA'], ['ontario', 'CA'], ['montreal', 'CA'],
+  ['crans-montana', 'CH'], ['crans montana', 'CH'], ['valais', 'CH'], ['montreux', 'CH'], ['lausanne', 'CH'], ['zurich', 'CH'], ['geneve', 'CH'], ['berne', 'CH'],
+  ['bade-wurtemberg', 'DE'], ['baviere', 'DE'], ['freiburg', 'DE'], ['fribourg-en-brisgau', 'DE'], ['berlin', 'DE'], ['munich', 'DE'], ['francfort', 'DE'], ['hambourg', 'DE'],
+  ['belarus', 'BY'], ['bielorussie', 'BY'],
+  ['kiev', 'UA'], ['kyiv', 'UA'], ['donbass', 'UA'], ['crimee', 'UA'], ['kharkiv', 'UA'], ['odessa', 'UA'],
+  ['londres', 'GB'], ['angleterre', 'GB'], ['ecosse', 'GB'], ['pays de galles', 'GB'],
+  ['rome', 'IT'], ['milan', 'IT'], ['naples', 'IT'], ['sicile', 'IT'], ['lombardie', 'IT'], ['venise', 'IT'],
+  ['madrid', 'ES'], ['barcelone', 'ES'], ['catalogne', 'ES'], ['andalousie', 'ES'],
+  ['le caire', 'EG'], ['caire', 'EG'],
+  ['la havane', 'CU'],
+  ['mendoza', 'AR'], ['buenos aires', 'AR'],
+  ['moscou', 'RU'], ['siberie', 'RU'],
+  ['istanbul', 'TR'], ['ankara', 'TR'],
+  ['beyrouth', 'LB'],
+  ['tel-aviv', 'IL'], ['jerusalem', 'IL'],
+  ['teheran', 'IR'],
+  ['damas', 'SY'],
+  ['pekin', 'CN'], ['shanghai', 'CN'], ['hong kong', 'CN'],
+  ['taiwan', 'TW'],
+  ['tokyo', 'JP'],
+  ['rio de janeiro', 'BR'], ['sao paulo', 'BR'],
+  ['sydney', 'AU'], ['melbourne', 'AU'],
+];
+const foreignCodeByKey = new Map();
+for (const code of Object.keys(centroids)) {
+  if (domestic.has(code) || foreignCountrySkip.has(code)) continue;
+  const key = normalize(regionNames.of(code)).replace(/[^a-z'-]+/g, ' ').trim();
+  if (key && !foreignCodeByKey.has(key)) foreignCodeByKey.set(key, code);
+}
+for (const [alias, code] of FOREIGN_EXTRA_ALIASES) {
+  foreignCodeByKey.set(alias, code);
+}
+const foreignKeysSorted = [...foreignCodeByKey.keys()].sort((a, b) => b.length - a.length);
+const FOREIGN_NAME_RE = new RegExp(
+  `(?<![\\p{L}-])(${foreignKeysSorted.map(key => toFrenchCaseAwarePattern(key, true)).join('|')})(?![\\p{L}-])`,
+  'gu',
+);
 const departmentNames = new Set(departments.map(d => d.name.toLowerCase()));
 const administrativeNames = new Set(departments.flatMap(d => [normalize(d.name), normalize(d.region)]));
 const areaNamesByLength = [...administrativeNames].sort((a, b) => b.length - a.length);
@@ -123,7 +273,7 @@ const TOLL_OR_EXIT_REFERENCE = new RegExp(
 const TRANSFER_MODIFIER = String.raw`(?:en urgence|d['’]urgence|dans la nuit|par hélicoptère|en hélicoptère|par ambulance|par le SMUR|par les secours|par avion|au petit matin|tôt ce matin|ce matin|ce soir|cet après-midi|cette nuit|hier|en fin de journée)`;
 const HOSPITAL_PHRASE = String.raw`(?:l['’]hôpital|la clinique|(?:le )?CHU|(?:le )?centre hospitalier)(?: \p{Lu}[\p{L}’'-]+){0,3} (?:de |d['’]|à |au |aux )`;
 const MEDICAL_TRANSFER = new RegExp(
-  `(?<!\\p{L})(?:(?:[Éé]vacué|[Hh]éliporté)e?s?(?: ${TRANSFER_MODIFIER}){0,2} (?:vers (?:${HOSPITAL_PHRASE})?|(?:à|au|aux) ${HOSPITAL_PHRASE})|(?:[Tt]ransporté|[Tt]ransféré|[Hh]ospitalisé|[Oo]péré|[Ss]oigné|[Aa]dmis)e?s?(?: ${TRANSFER_MODIFIER}){0,2} (?:(?:à|au|aux|vers) ${HOSPITAL_PHRASE}|(?:à|au|aux|vers) ))${ROUTE_ENDPOINT}`,
+  `(?<!\\p{L})(?:(?:[Éé]vacué|[Hh]éliporté)e?s?(?: ${TRANSFER_MODIFIER}){0,2} (?:vers (?:${HOSPITAL_PHRASE})?|(?:à|au|aux) ${HOSPITAL_PHRASE})|(?:[Tt]ransporté|[Tt]ransféré|[Hh]ospitalisé|[Oo]péré|[Ss]oigné|[Aa]dmis)e?s?(?: ${TRANSFER_MODIFIER}){0,2} (?:(?:à|au|aux|vers) ${HOSPITAL_PHRASE}|(?:à|au|aux|vers|en) ))${ROUTE_ENDPOINT}`,
   'gu',
 );
 const COURT_MODIFIER = String.raw`(?:en comparution immédiate|ce (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)|(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche))`;
@@ -256,4 +406,146 @@ export function frenchLocality(text, fullEvidence = text) {
     uncertaintyRadiusKm: place.uncertaintyRadiusKm, provenance: 'gazetteer_disambiguated',
     approximate: true, eligibleForPreciseMapQuery: true,
   };
+}
+
+const PLACE_NP = String.raw`(?:(?:le|la|les)\s+|l['’])?\p{Lu}[\p{L}’'-]*(?:\s+(?:(?:de(?:\s+la)?|du|des|la|le|les|et|sur|sous)\s+|d['’])?\p{Lu}[\p{L}’'-]*)*`;
+const BIOGRAPHICAL_OR_REFUGE_FOREIGN_RE = new RegExp(
+  `\\b(?:originaires?|n[ée]e?s?|r[ée]sidant|domicili[ée]e?s?|demeurant|habitant|vivant|qui\\s+(?:r[ée]side(?:nt)?|habite(?:nt)?|vit|vivent)|de\\s+nationalit[ée])\\s+(?:(?:en|au|aux|de\\s+(?:la\\s+|l['’])?|du|des|dans\\s+(?:le|la|les|l['’]))\\s+|d['’])?${PLACE_NP}|\\b(?:sa\\s+famille|ses\\s+enfants|sa\\s+femme|sa\\s+fille|son\\s+fils|ses\\s+proches)\\s+(?:est\\s+|sont\\s+)?[àa]\\s+l['’]abri\\s+(?:en|au|aux|[àa]|dans)\\s+${PLACE_NP}`,
+  'gu',
+);
+const FOREIGN_BACKGROUND_REFERENCE_RE = new RegExp(
+  `\\b(?:apr[èe]s|suite\\s+[àa]|depuis|comme)\\s+(?:l['’]|le\\s+|la\\s+)?(?:incendie|feu|drame|explosion|accident|avalanche|trag[ée]die|catastrophe)\\s+(?:du\\s+Nouvel\\s+[Aa]n\\s+[àa]\\s+|de\\s+(?:la\\s+|l['’])?|[àa]\\s+|en\\s+|au\\s+|aux\\s+)${PLACE_NP}`,
+  'gu',
+);
+
+// Detect clear foreign event locations in French reports (country, foreign state/region,
+// or unambiguous foreign city) while ignoring biographical origin, refuge, or comparisons.
+export function frenchForeignCountry(text) {
+  if (!text) return undefined;
+  const cleaned = text
+    .replace(BIOGRAPHICAL_OR_REFUGE_FOREIGN_RE, ' ')
+    .replace(FOREIGN_BACKGROUND_REFERENCE_RE, ' ');
+  for (const m of cleaned.matchAll(FOREIGN_NAME_RE)) {
+    const key = normalize(m[1]).replace(/\s+/g, ' ').trim();
+    const code = foreignCodeByKey.get(key);
+    if (!code) continue;
+    const rawBefore = cleaned.slice(0, m.index);
+    const normBefore = normalize(rawBefore);
+    const rawAfter = cleaned.slice(m.index + m[0].length);
+    const normAfter = normalize(rawAfter);
+    // Leading foreign desk heading ("Inde. ...", "Allemagne. ...", "Espagne . ...").
+    const isHeading = /^\s*(?:(?:direct|video|alerte|guerre|meteo)\s*[.:–—-]\s*)?(?:(?:le|la|les)\s+|l')?$/.test(normBefore)
+      && /^\s*[.:]/.test(normAfter);
+    // Explicit parenthetical qualifier ("(Canada)", "(Autriche)", "(Californie)").
+    const isParenthetical = /\(\s*$/.test(normBefore) && /^\s*\)/.test(normAfter);
+    // Explicit locative preposition ("en Turquie", "au Canada", "à Cuba", "dans le Cachemire",
+    // "dans le nord-ouest du Pakistan", "bande de Gaza", "canton du Valais", "province de Mendoza",
+    // "incendie de Crans-Montana", "port de La Havane").
+    const isLocative = /(?:^|[\s,(:\-–—])(?:en|au|aux|a|dans\s+(?:le|la|les|l'))\s+(?:(?:nord|sud|est|ouest|centre)(?:-(?:est|ouest))?\s+(?:de\s+la\s+|de\s+l'|du\s+|des\s+|de\s+|d'))?(?:(?:le|la|les)\s+|l')?$/.test(normBefore)
+      || /(?:^|[\s,(:\-–—])(?:(?:nord|sud|est|ouest|centre)(?:-(?:est|ouest))?|canton|province|bande|port|incendie|drame|explosion|accident|avalanche|flammes)\s+(?:de\s+la\s+|de\s+l'|du\s+|des\s+|de\s+|d')$/.test(normBefore)
+      || key === 'bande de gaza';
+    // Event subject ("La Californie passe...", "Kiev déplore...", "Les États-Unis et Israël frappent l'Iran").
+    const isSubject = /(?:^|[:.!?;]\s+)(?:(?:le|la|les)\s+|l')?$/.test(normBefore)
+      && /^(?:\s+et\s+(?:(?:le|la|les)\s+|l')?[\p{L}'-]+)?\s+(?:passe(?:nt)?|frappe(?:nt)?|touchee?s?|frappee?s?|balayee?s?|menacee?s?|deplore(?:nt)?|riposte(?:nt)?|subit|subissent|affronte(?:nt)?|en\s+alerte)\b/u.test(normAfter);
+    if (isHeading || isParenthetical || isLocative || isSubject) {
+      return { countryCode: code, label: m[1] };
+    }
+  }
+  return undefined;
+}
+
+const AREA_RESPONDER_OR_NON_SITE_RE = new RegExp(
+  `\\b(?:renforts|pompiers|sapeurs-pompiers|secours|policiers|gendarmes|militaires|[ée]quipes)\\s+(?:venus|venue?s?|envoy[ée]e?s?|d[ée]p[êe]ch[ée]e?s?|en\\s+provenance)\\s+(?:de\\s+(?:la\\s+|l['’])?|du\\s+|des\\s+|d['’])${PLACE_NP}|` +
+  `\\b(?:signal[ée]e?s?|alert[ée]e?s?)\\s+par\\s+les\\s+(?:secours|pompiers|gendarmes|policiers)\\s+(?:en|dans\\s+(?:le|la|les|l['’]))\\s*${PLACE_NP}|` +
+  `\\b(?:originaires?|n[ée]e?s?|r[ée]sidant|domicili[ée]e?s?|demeurant|habitant|vivant|qui\\s+(?:r[ée]side(?:nt)?|habite(?:nt)?|vit|vivent))\\s+(?:(?:en|dans\\s+(?:le|la|les|l['’])|de\\s+(?:la\\s+|l['’])?|du\\s+|des\\s+)\\s*|d['’])${PLACE_NP}|` +
+  `\\b(?:sous|travers[ée]e?\\s+de|c[ôo]tes?\\s+de|d[ée]troit\\s+de)\\s+la\\s+Manche\\b|\\bPorte\\s+d['’]Alsace\\b`,
+  'gu',
+);
+const AREA_ALERT_CONTEXT_RE = /\b(?:vigilance|alerte|tempete|pluie|vent|neige|inondation|crues?|verglas|orages?|avalanches?|vagues-submersion)\b/;
+const AREA_QUALIFYING_COMMUNE_RE = /(?:^|[\s,:.;!?])(?:a|au|aux)\s+((?:(?:le|la|les)\s+|l')?[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2})(?:,\s*|\s+)(?:en|dans\s+(?:le|la|les|l'))\s*$/;
+// Departments whose name also exists as a foreign sub-national area (Canton du Jura, Vienna).
+const CROSS_BORDER_AREA_KEYS = new Set(['jura', 'vienne']);
+
+function isConflictingCommuneDepartment(normBefore, area) {
+  const m = normBefore.match(AREA_QUALIFYING_COMMUNE_RE);
+  if (!m) return false;
+  const communeKey = m[1].trim();
+  const choices = index.get(communeKey);
+  if (!choices) return false;
+  return !choices.some(c => normalize(c.department) === area.key || normalize(c.region) === area.key);
+}
+
+// Resolve explicit French department or administrative region mentions to `region`-precision
+// areas (returning 1-3 unique areas, or undefined when foreign/ambiguous/too broad).
+export function frenchAreaLocation(text, fullEvidence = text) {
+  if (!text) return undefined;
+  if (frenchForeignCountry(text)) return undefined;
+  const foreignInFullEvidence = fullEvidence !== text && Boolean(frenchForeignCountry(fullEvidence));
+  const cleaned = stripNearbyCities(text).replace(AREA_RESPONDER_OR_NON_SITE_RE, ' ');
+  const normCleaned = normalize(cleaned);
+  const hasAlertContext = AREA_ALERT_CONTEXT_RE.test(normCleaned);
+  const found = [];
+  const seenKeys = new Set();
+  let prevEnd = -1;
+
+  for (const m of cleaned.matchAll(AREA_NAME_RE)) {
+    const rawKey = normalize(m[1]).replace(/\s+/g, ' ').trim();
+    const key = rawKey === 'reunion' ? 'la reunion' : rawKey;
+    const area = areaByKey.get(key);
+    if (!area) continue;
+    if (foreignInFullEvidence && CROSS_BORDER_AREA_KEYS.has(area.key)) continue;
+    const rawBefore = cleaned.slice(0, m.index);
+    const normBefore = normalize(rawBefore);
+    const rawAfter = cleaned.slice(m.index + m[0].length);
+    const normAfter = normalize(rawAfter);
+
+    if (/\b(?:canton|province|comte|etat|royaume|duche)\s+(?:du|de\s+la|des|de|d')\s*$/.test(normBefore)) continue;
+    if (area.key === 'nord' && /^(?:\s+(?:de\s+(?:la|l'|le)|du|des|d')|-(?:est|ouest))\b/.test(normAfter)) continue;
+    if (area.key === 'vienne' && /(?:^|[.:!?]\s+|\s)(?:a|au)\s+$/.test(normBefore)) continue;
+    if (isConflictingCommuneDepartment(normBefore, area)) continue;
+
+    const isLeadingHeading = area.key !== 'vienne'
+      && /^\s*(?:(?:direct|meteo|video|en\s+images|alerte|intemperies|transports|faits\s+divers)\s*[.:–—-]\s*)?(?:(?:le|la|les)\s+|l')?$/.test(normBefore)
+      && /^\s*[.:]/.test(normAfter);
+    const isIslandLocative = (area.key === 'la reunion' || area.key === 'mayotte')
+      && /(?:^|[\s,(:\-–—])a\s+(?:la\s+)?$/.test(normBefore);
+    const isLocative = isIslandLocative
+      || /(?:^|[\s,(:\-–—])(?:en|dans\s+(?:le|la|les|l'))\s*(?:(?:nord|sud|est|ouest|centre)(?:-(?:est|ouest))?\s+(?:de\s+la\s+|de\s+l'|du\s+|des\s+|de\s+|d'))?(?:(?:le|la|les)\s+|l')?$/.test(normBefore)
+      || (hasAlertContext && /(?:^|[\s,(:\-–—])pour\s+(?:(?:le|la|les)\s+|l')$/.test(normBefore))
+      || /\b(?:routes|departement|prefet|prefete|prefecture|stations?|massif)\s+(?:de\s+la\s+|de\s+l'|du\s+|des\s+|de\s+|d')$/.test(normBefore);
+    const isAlertSubject = /(?:^|[\s,:(\-–—])(?:(?:le|la|les)\s+|l')$/.test(normBefore)
+      && /^(?:(?:,\s*|\s+et\s+)(?:(?:le|la|les)\s+|l')?[\p{L}'-]+){0,2}\s+(?:(?:desormais|toujours|encore|de\s+nouveau)\s+)?(?:placee?s?\s+en\s+vigilance|en\s+vigilance|passe(?:nt)?\s+en\s+vigilance|en\s+alerte|touchee?s?|frappee?s?|balayee?s?|sous\s+les\s+eaux|privee?s?\s+(?:d'electricite|de\s+courant))\b/u.test(normAfter);
+    const isEventObject = /\b(?:balaie(?:nt)?|frappe(?:nt)?|touche(?:nt)?|traverse(?:nt)?|balayee?s?\s+par)\s+(?:(?:le|la|les)\s+|l')$/.test(normBefore);
+    const isCoordinated = prevEnd >= 0
+      && /^\s*(?:et|,)\s*(?:(?:en|dans)\s+)?(?:(?:le|la|les)\s+|l')?$/i.test(normalize(cleaned.slice(prevEnd, m.index)));
+
+    if (!isLeadingHeading && !isLocative && !isAlertSubject && !isEventObject && !isCoordinated) continue;
+    prevEnd = m.index + m[0].length;
+    if (seenKeys.has(area.key)) continue;
+    seenKeys.add(area.key);
+    found.push(area);
+  }
+
+  if (found.length === 0) return undefined;
+  // Drop a parent region if a child department in that region was explicitly matched.
+  const deptRegions = new Set(found.filter(a => a.kind === 'department').map(a => normalize(a.region)));
+  const filtered = deptRegions.size > 0
+    ? found.filter(a => a.kind === 'department' || !deptRegions.has(normalize(a.region)))
+    : found;
+  if (filtered.length === 0 || filtered.length > 3) return undefined;
+  return filtered.map(area => ({
+    precision: 'region',
+    label: area.label,
+    countryCode: 'FR',
+    coordinates: area.coordinates,
+    adminCodes: {
+      countryCode: 'FR',
+      admin1: area.region,
+      ...(area.department ? { admin2: area.department } : {}),
+    },
+    uncertaintyRadiusKm: area.uncertaintyRadiusKm,
+    provenance: 'gazetteer_disambiguated',
+    approximate: true,
+    eligibleForPreciseMapQuery: false,
+  }));
 }

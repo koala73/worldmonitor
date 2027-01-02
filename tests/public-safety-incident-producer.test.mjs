@@ -1515,3 +1515,106 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
     assert.equal(loc.precision, 'unknown', id + ' -> ' + loc.label);
   }
 });
+
+test('French department and region fallback resolves regional alerts while quarantining foreign reports', async () => {
+  const locate = async (id, title, permittedSnippet = '') => {
+    const { store } = await produceIncidents(reader([{
+      ...report,
+      reportId: 'fr-area:' + id,
+      canonicalUrl: report.canonicalUrl + '-' + id,
+      title,
+      permittedSnippet,
+      rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+    }]), now);
+    assert.equal(store.incidents.length, 1, title);
+    return store.incidents[0].location;
+  };
+
+  // Single French department or administrative region resolves to region precision (eligibleForPreciseMapQuery: false).
+  for (const [id, title, summary, expectedLabel, expectedAdmin1, expectedAdmin2] of [
+    ['alpes-maritimes-vigilance', 'Les Alpes-Maritimes en vigilance orange avalanches et jaune neige-verglas', '', 'Alpes-Maritimes', "Provence-Alpes-Côte d'Azur", 'Alpes-Maritimes'],
+    ['alpes-maritimes-lowercase-second', 'Tempête Eric : les Alpes-maritimes placés en vigilance neige-verglas', '', 'Alpes-Maritimes', "Provence-Alpes-Côte d'Azur", 'Alpes-Maritimes'],
+    ['var-vigilance', 'Tempête Éric : le Var placé en vigilance jaune vagues-submersion', '', 'Var', "Provence-Alpes-Côte d'Azur", 'Var'],
+    ['bas-rhin-heading', 'Bas-Rhin. Tempête Éric : plus de 150 sorties des pompiers et des vents à plus de 100km/h', '', 'Bas-Rhin', 'Grand Est', 'Bas-Rhin'],
+    ['haut-rhin-a36', "Haut-Rhin. A36 : un piéton tué par un camion à hauteur de l'aire de la Porte d'Alsace, l'autoroute coupée", '', 'Haut-Rhin', 'Grand Est', 'Haut-Rhin'],
+    ['sarthe-outage', 'Tempête Éric. 39 000 foyers privés d’électricité en Sarthe', '', 'Sarthe', 'Pays de la Loire', 'Sarthe'],
+    ['oise-explosion', 'Au moins 20 blessés, dont six grièvement, après l’explosion d’un feu de joie pour le Nouvel An dans l’Oise', '', 'Oise', 'Hauts-de-France', 'Oise'],
+    ['dordogne-evac', 'DIRECT - Tempête Éric en Dordogne : des habitants évacués en pleine nuit', '', 'Dordogne', 'Nouvelle-Aquitaine', 'Dordogne'],
+    ['gironde-evac-not-transfer', 'Tempête Éric : 300 habitants évacués en Gironde', '', 'Gironde', 'Nouvelle-Aquitaine', 'Gironde'],
+    ['gironde-summary-foreign-comparison', 'DIRECT - Inondations en Gironde : 300 évacués', 'Un épisode similaire avait frappé l’Espagne en 2024.', 'Gironde', 'Nouvelle-Aquitaine', 'Gironde'],
+    ['pyrenees-atlantiques-a64', "30 blessés dont quatre graves dans un double carambolage sur l'A64 dans les Pyrénées-Atlantiques", '', 'Pyrénées-Atlantiques', 'Nouvelle-Aquitaine', 'Pyrénées-Atlantiques'],
+    ['maine-et-loire-east', 'Tempête Éric. Annulations et retards de trains : le point dans l’est du Maine-et-Loire', '', 'Maine-et-Loire', 'Pays de la Loire', 'Maine-et-Loire'],
+    ['ain-origin-belgique', 'Un homme originaire de Belgique poignardé dans l’Ain', '', 'Ain', 'Auvergne-Rhône-Alpes', 'Ain'],
+    ['nouvelle-aquitaine-region', 'Tempête Éric : le trafic ferroviaire perturbé en Nouvelle-Aquitaine', '', 'Nouvelle-Aquitaine', 'Nouvelle-Aquitaine', undefined],
+    ['alsace-markstein', "Alsace. Rafales à 177km/h au Markstein, chutes d'arbres et coupures d'électricité : la tempête Éric a soufflé", '', 'Alsace', 'Grand Est', undefined],
+    ['nord-department', 'Incendie dans un entrepôt dans le Nord : 20 habitants évacués', '', 'Nord', 'Hauts-de-France', 'Nord'],
+    ['aube-department', 'Tempête Éric : 2 000 foyers sans électricité dans l’Aube', '', 'Aube', 'Grand Est', 'Aube'],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'region', id);
+    assert.equal(loc.countryCode, 'FR', id);
+    assert.equal(loc.label, expectedLabel, id);
+    assert.equal(loc.eligibleForPreciseMapQuery, false, id);
+    assert.equal(loc.adminCodes.admin1, expectedAdmin1, id);
+    assert.equal(loc.adminCodes.admin2, expectedAdmin2, id);
+    assert.ok(loc.coordinates && loc.uncertaintyRadiusKm >= 20, id);
+  }
+
+  // Multi-department alerts resolve to multi_area with FR countryCode.
+  for (const [id, title, expectedAreas] of [
+    ['landes-gironde-vigilance', 'Tempête Éric : les Landes et la Gironde en vigilance rouge, 65 départements en orange', ['Gironde', 'Landes']],
+    ['gironde-landes-fin', 'DIRECT. Tempête Éric : fin de la vigilance rouge en Gironde et dans les Landes, 13 départements toujours en vigilance orange', ['Gironde', 'Landes']],
+    ['savoie-haute-savoie', 'La Savoie et la Haute-Savoie placées en vigilance orange neige-verglas, vent et avalanches', ['Haute-Savoie', 'Savoie']],
+    ['loire-haute-loire', 'Météo. La tempête Éric balaie la Loire et la Haute-Loire : des rafales à 117 km/h', ['Haute-Loire', 'Loire']],
+  ]) {
+    const loc = await locate(id, title);
+    assert.equal(loc.precision, 'multi_area', id);
+    assert.deepEqual(loc.countryCodes, ['FR'], id);
+    assert.equal(loc.eligibleForPreciseMapQuery, false, id);
+    assert.deepEqual(loc.areas.map(a => a.name).sort(), expectedAreas, id);
+  }
+
+  // Cross-border medical transfer ("Hospitalisé en Belgique") must not veto a French commune ("Longwy").
+  const longwy = await locate(
+    'longwy-hospitalised-belgium',
+    'Un sapeur-pompier de 29 ans meurt dans l’incendie d’un immeuble à Longwy, son binôme gravement blessé',
+    'Le sergent est mort dans un violent incendie à Longwy, en Meurthe-et-Moselle. Hospitalisé en Belgique, son collègue est hors de danger.',
+  );
+  assert.equal(longwy.precision, 'locality');
+  assert.equal(longwy.countryCode, 'FR');
+  assert.equal(longwy.label, 'Longwy');
+  assert.equal(longwy.adminCodes.inseeCode, '54323');
+
+  // Nationwide multi-region roundups stay unspecified FR rather than collapsing to one summary example.
+  const nationalRoundup = await locate(
+    'national-regions-roundup',
+    'Tempête Éric : 350 000 foyers restent toujours privés d’électricité ce samedi matin, voici les régions les plus touchées',
+    'La France comptait encore 350 000 foyers privés d’électricité, surtout en Bourgogne-Franche-Comté.',
+  );
+  assert.equal(nationalRoundup.precision, 'unknown');
+  assert.equal(nationalRoundup.countryCode, 'FR');
+
+  // Lowercase common words and non-department idioms must not resolve to French departments.
+  for (const [id, title] of [
+    ['tunnel-manche', 'Trafic ferroviaire interrompu dans le tunnel sous la Manche après un incident technique'],
+    ['a-l-aube', 'Incendie dans un entrepôt à l’aube : 20 habitants évacués'],
+  ]) {
+    const loc = await locate(id, title);
+    assert.equal(loc.precision, 'unknown', id);
+  }
+
+  // Foreign world-news reports from FR regional feeds get tagged with their foreign ISO2 code (quarantined from FR).
+  for (const [id, title, summary, expectedCountry] of [
+    ['turquie-bus', 'Un autocar de touristes chute dans un ravin en Turquie, 23 morts et 25 blessés', '', 'TR'],
+    ['inde-cachemire', 'Inde. « Une immense tragédie » : une avalanche meurtrière ravage le Cachemire, des dizaines de morts', '', 'IN'],
+    ['cachemire-indien', 'Avalanches dans le Cachemire indien : au moins 43 morts et 26 disparus', '', 'IN'],
+    ['californie-storm', 'La Californie passe le jour de l’An sous une puissante tempête, alimentée par El Niño', '', 'US'],
+    ['allemagne-storm', 'Allemagne. Tempête Éric : une blessée grave à Freiburg, un train évacué dans le Bade-Wurtemberg', '', 'DE'],
+    ['swiss-jura', 'Jura. Tempête : 500 foyers privés d’électricité ce matin', 'Les coupures touchent le canton du Jura en Suisse.', 'CH'],
+    ['cuba-onu', 'Opposant arrêté, réunion d’urgence à l’ONU : la situation à Cuba menacée de nouvelles frappes américaines', 'Au lendemain du bombardement du port de La Havane, réunion à 16 heures, heure de Paris.', 'CU'],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'unknown', id);
+    assert.equal(loc.countryCode, expectedCountry, id);
+  }
+});

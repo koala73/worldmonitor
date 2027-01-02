@@ -10,7 +10,7 @@ import { LOCAL_BY_SOURCE } from './shared/us-local-feeds.js';
 import { isUsMedia, isUsSource, NWS, USGS, usIncidentSources } from './shared/us-public-safety-sources.js';
 import { usLocality, nwsLocation } from './shared/us-incident-evidence.mjs';
 import { incidentConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
-import { citedSites, frenchLocality, mentionsCommune, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
+import { citedSites, frenchAreaLocation, frenchForeignCountry, frenchLocality, mentionsCommune, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
 const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
@@ -342,15 +342,37 @@ function locateReport(report) {
   const base = geolocateReport({ ...report, title, summary });
   // Do not collapse a nationwide/multi-region alert headline (e.g. "63 départements")
   // into a single region example mentioned only in the summary.
-  if (base.precision === 'region' && titleBase.precision === 'unknown' && !titleCommune
-    && /\b(?:\d{2,}\s+départements|toute la France|balayer la France|traverse la France|plusieurs régions(?!\s+(?:(?:sont|restent|seront|demeurent)\s+)?(?:épargnée?s?|préservée?s?|à l['’]écart|hors\b)))/iu.test(title)) {
+  const nationwideAlert = /\b(?:(?:\d{2,}|dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|quatre-vingts?)\s+départements|toute la France|balayer la France|traverse la France|les régions les plus touchées|plusieurs régions(?!\s+(?:(?:sont|restent|seront|demeurent)\s+)?(?:épargnée?s?|préservée?s?|à l['’]écart|hors\b)))/iu.test(title);
+  if (base.precision === 'region' && titleBase.precision === 'unknown' && !titleCommune && nationwideAlert) {
     return { ...titleBase, countryCode: 'FR', label: 'Unspecified location in FR', redactedPersonalAddress: redacted };
   }
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
   const commune = frenchLocality(evidence);
   if (commune) return { ...commune, redactedPersonalAddress: base.redactedPersonalAddress };
+  // Fall back to French department or region (region / multi_area precision) when no
+  // commune resolved and the report is not foreign.
+  const sanitizedTitle = redactPersonalAddress(title).sanitized;
+  const titleForeign = frenchForeignCountry(sanitizedTitle);
+  const titleAreas = !titleForeign ? frenchAreaLocation(sanitizedTitle, evidence) : undefined;
+  const areas = titleAreas ?? (!titleForeign && !nationwideAlert ? frenchAreaLocation(sanitizedSummary, evidence) : undefined);
+  if (areas) {
+    if (areas.length === 1) {
+      return { ...areas[0], redactedPersonalAddress: base.redactedPersonalAddress };
+    }
+    const multi = areas.map(({ label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }) =>
+      ({ name: label, countryCode, precision, coordinates, uncertaintyRadiusKm, adminCodes }));
+    return buildMultiAreaLocation(multi, base.redactedPersonalAddress);
+  }
+  // Tag clear foreign-country reports with their ISO2 code so FR / EU queries and
+  // France LLM consensus exclude them without manufacturing a map pin.
+  const foreign = titleForeign ?? frenchForeignCountry(evidence);
+  if (foreign) {
+    return { ...base, countryCode: foreign.countryCode, label: `Unspecified location in ${foreign.countryCode}` };
+  }
   // Keep explicit national scope searchable without manufacturing a map pin.
-  if (/\ben France\b/u.test(evidence)) return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  if (/\ben France\b/u.test(evidence) || nationwideAlert) {
+    return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
+  }
   return base;
 }
 
