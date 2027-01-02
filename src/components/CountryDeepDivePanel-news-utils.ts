@@ -8,17 +8,31 @@ import { decodeHtmlEntities } from '../utils/html-entities';
  */
 export const LINK_SHARING_FEEDS: ReadonlySet<string> = new Set(['Hacker News', 'Lobsters', 'Show HN', 'YC Launches']);
 
+/** Two letters in a row of a script other than Latin. A lone Greek one ("COVID β") does not count. */
+const OTHER_SCRIPT_WORD = /(?:[^\P{L}\p{scx=Latin}\p{scx=Common}]\p{M}*){2}/u;
+/** Every letter with its marks, and every digit. */
+const TITLE_CHARACTER = /[a-z]|\p{N}|[^\P{L}\p{scx=Latin}\p{scx=Common}]\p{M}*/gu;
+/**
+ * Vowel signs, hamzas and stretching, which Arabic and Hebrew headlines can
+ * leave out, and entities that a feed escaped twice (`&lt;` after decoding).
+ */
+const OPTIONAL_PARTS = /[\u0591-\u05c7\u0640\u064b-\u065f\u0670]|&(?:[a-z]+|#\d+|#x[\da-f]+);/g;
+
+/**
+ * The panel picks headlines by the country's Latin name, so in a Korean or
+ * Russian one that name can be the only a-z word. There the whole title follows
+ * the a-z words, without spaces and punctuation. It can only tell headlines
+ * apart, never make two keys equal.
+ */
 export function normalizeHeadlineKey(title: string): string {
-  return decodeHtmlEntities(title)
+  const text = decodeHtmlEntities(title)
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .split(' ')
-    .filter((w) => w.length > 2)
-    .slice(0, 8)
-    .join(' ');
+    .replace(/[\u0300-\u036f]/g, '');
+  const latinWords = (text.match(/[a-z0-9]{3,}/g) ?? []).slice(0, 8).join(' ');
+  if (!latinWords || !OTHER_SCRIPT_WORD.test(text)) return latinWords;
+  const wholeTitle = text.replace(OPTIONAL_PARTS, '').match(TITLE_CHARACTER) ?? [];
+  return `${latinWords} ${wholeTitle.join('')}`;
 }
 
 function fallbackHeadlineKey(title: string): string {
