@@ -64,8 +64,8 @@ function channelProblems(channel, sharedOutlets, validCountries) {
 }
 
 /**
- * The trust entry of every enabled channel, and the outlet profile of each one
- * that carries it. Throws with every problem found.
+ * The trust entry of every enabled channel, and every outlet profile. A disabled
+ * channel keeps its profile: Google News still carries that publisher's headlines. Throws with every problem found.
  */
 export function buildTelegramChannelFiles(config, sharedOutlets, validCountries) {
   const problems = [];
@@ -80,10 +80,9 @@ export function buildTelegramChannelFiles(config, sharedOutlets, validCountries)
     }
   }
   if (problems.length) throw new Error(`${SOURCE} has problems:\n  ${problems.join('\n  ')}`);
-  const enabled = channels.filter((channel) => channel.enabled);
   return {
-    trust: enabled.map(({ handle, label, trust, repeatsOtherOutlets }) => ({ handle, name: label, ...trust, repeatsOtherOutlets })),
-    outlets: Object.fromEntries(enabled.filter((channel) => channel.outlet).map(({ label, outlet }) => [label, outlet])),
+    trust: channels.filter((channel) => channel.enabled).map(({ handle, label, trust, repeatsOtherOutlets }) => ({ handle, name: label, ...trust, repeatsOtherOutlets })),
+    outlets: Object.fromEntries(channels.filter((channel) => channel.outlet).map(({ label, outlet }) => [label, outlet])),
   };
 }
 

@@ -31,8 +31,8 @@ describe('Telegram channel trust generator', () => {
     });
   });
 
-  it('leaves out a disabled channel', () => {
-    assert.deepEqual(build([channel({ enabled: false })]), { trust: [], outlets: {} });
+  it('leaves a disabled channel out of the trust file but keeps its outlet profile', () => {
+    assert.deepEqual(build([channel({ enabled: false })]), { trust: [], outlets: { 'Sample Feed': channel().outlet } });
   });
 
   it('requires an answer to whether the channel repeats other outlets', () => {

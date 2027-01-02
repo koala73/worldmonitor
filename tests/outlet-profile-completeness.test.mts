@@ -16,6 +16,9 @@ import { getOutletProfile } from '../server/_shared/outlet-profile.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const telegramProfiles = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/telegram-outlet-profile.json'), 'utf8'));
+const channels = Object.values(JSON.parse(readFileSync(join(repoRoot, 'data/telegram-channels.json'), 'utf8')).channels).flat() as { label: string; enabled: boolean }[];
+// A disabled channel keeps its profile but leaves the catalog.
+const disabledChannels = new Set(channels.filter((channel) => !channel.enabled).map((channel) => channel.label));
 const profiles = {
   ...JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/outlet-profile.json'), 'utf8')),
   ...telegramProfiles,
@@ -41,7 +44,7 @@ describe('outlet profile registry', () => {
 
   it('profiles every catalog outlet and nothing else', () => {
     const problems = validateOutletProfiles({
-      profiles,
+      profiles: Object.fromEntries(Object.entries(profiles).filter(([name]) => catalog.has(name) || !disabledChannels.has(name))),
       catalog,
       validCountries,
       familyFor: publisherFamilyFor,
