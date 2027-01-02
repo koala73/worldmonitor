@@ -86,4 +86,4 @@ RSS <description>/<content:encoded>/<summary>/<content>
               └─► MCP world-brief: bodies[] paired with headlines[]
 ```
 
-Fallback rule everywhere: empty description → consumer behavior is byte-identical to headline-only. No regression path. The notification-relay audit (`tests/notification-relay-payload-audit.test.mjs`) enforces that RSS-origin producers set `payload.description` and domain-origin producers do not.
+Fallback rule everywhere: empty description → consumer behavior is byte-identical to headline-only. No regression path. RSS-origin producers set `payload.description` and domain-origin producers do not.

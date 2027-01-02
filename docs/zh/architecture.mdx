@@ -85,4 +85,4 @@ RSS <description>/<content:encoded>/<summary>/<content>
               └─► MCP world-brief: bodies[] paired with headlines[]
 ```
 
-到处都是回退规则：空描述 → 消费者行为与仅标题字节级一致。无回归路径。通知中继审计（`tests/notification-relay-payload-audit.test.mjs`）强制 RSS 来源生产者设置 `payload.description`，而域名来源生产者不设置。
+到处都是回退规则：空描述 → 消费者行为与仅标题字节级一致。无回归路径。RSS 来源生产者设置 `payload.description`，而域名来源生产者不设置。

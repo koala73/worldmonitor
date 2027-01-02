@@ -6,6 +6,7 @@
 // pool.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
@@ -143,5 +144,14 @@ describe('createDigestMemo', () => {
     const pools = await Promise.all(['high', 'high', 'all', 'high'].map((sensitivity) => memo({ rule: rule({ sensitivity }), lastSentAt: null })));
     assert.deepEqual(pools, [[], [{ hash: 'high' }], [{ hash: 'all' }], [{ hash: 'high' }]]);
     assert.deepEqual(events, ['start high', 'end high', 'start high', 'end high', 'start all', 'end all']);
+  });
+
+  it('bails out with uncacheableDigestResult(null) when the accumulator window is incomplete', () => {
+    const cron = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
+    assert.match(
+      cron,
+      /if \(windowData === null \|\| windowData\.incomplete\) return uncacheableDigestResult\(null\);/,
+      'buildDigest must bail with uncacheableDigestResult(null) on incomplete track reads instead of shipping a partial pool',
+    );
   });
 });

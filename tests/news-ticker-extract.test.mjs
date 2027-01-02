@@ -148,5 +148,12 @@ describe('ingest parse behavior', () => {
     assert.ok(parsed && parsed.items.length === 1);
     // Microsoft (distinctive name) + $TSLA cashtag in title, Nvidia name in description.
     assert.deepEqual(parsed.items[0].tickers, ['MSFT', 'TSLA', 'NVDA']);
+
+    const protoItem = __testing__.toProtoItem(parsed.items[0]);
+    assert.deepEqual(protoItem.tickers, ['MSFT', 'TSLA', 'NVDA']);
+
+    const legacyItem = { ...parsed.items[0] };
+    delete legacyItem.tickers;
+    assert.deepEqual(__testing__.toProtoItem(legacyItem).tickers, []);
   });
 });

@@ -13,7 +13,7 @@ describe('buildDuplicateSubscriptionBody', () => {
     );
   });
 
-  it('produces distinct guidance for a Pro Business upgrade than for a generic duplicate', () => {
+  it('produces guided cancel-and-rebuy upgrade instructions for a Pro Business upgrade', () => {
     const generic = buildDuplicateSubscriptionBody({
       planDisplayName: 'Pro Annual',
       isProBusinessUpgrade: false,
@@ -24,9 +24,13 @@ describe('buildDuplicateSubscriptionBody', () => {
     });
     assert.ok(upgrade.includes('Pro Annual'));
     assert.notEqual(upgrade, generic);
+    assert.match(upgrade, /cancel/i);
+    assert.match(upgrade, /billing portal/i);
+    assert.match(upgrade, /Pro Business/i);
+    assert.match(upgrade, /paid|billing cycle/i);
   });
 
-  it('gives paused-subscription guidance precedence over isProBusinessUpgrade', () => {
+  it('gives paused-subscription payment-recovery guidance precedence over isProBusinessUpgrade', () => {
     const genericActive = buildDuplicateSubscriptionBody({
       planDisplayName: 'Pro Annual',
     });
@@ -44,6 +48,9 @@ describe('buildDuplicateSubscriptionBody', () => {
       paused: false,
       isProBusinessUpgrade: true,
     });
+    assert.ok(pausedWithUpgrade.trim().length > 0);
+    assert.ok(pausedWithUpgrade.includes('Pro Annual'));
+    assert.match(pausedWithUpgrade, /payment|billing/i);
     assert.equal(pausedWithUpgrade, pausedOnly);
     assert.notEqual(pausedWithUpgrade, genericActive);
     assert.notEqual(pausedWithUpgrade, activeUpgrade);

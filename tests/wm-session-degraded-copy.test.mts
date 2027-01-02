@@ -9,12 +9,18 @@ import {
 const ALL_REASONS = ['mint_failed', 'retry_401', 'cookie_not_persisted'] as const;
 
 describe('describeWmSessionDegradation', () => {
-  it('returns distinct non-empty messages for each degradation reason', () => {
-    const messages = ALL_REASONS.map(describeWmSessionDegradation);
-    for (const message of messages) {
+  it('returns distinct non-empty messages and directs users to cookie settings only for cookie_not_persisted', () => {
+    const messages = ALL_REASONS.map((reason) => {
+      const message = describeWmSessionDegradation(reason);
       assert.equal(typeof message, 'string');
       assert.ok(message.trim().length > 0);
-    }
+      assert.equal(
+        /cookie/i.test(message),
+        reason === 'cookie_not_persisted',
+        `cookie advice must appear only for cookie_not_persisted, got "${message}" for ${reason}`,
+      );
+      return message;
+    });
     assert.equal(new Set(messages).size, messages.length);
   });
 

@@ -205,4 +205,16 @@ describe('/api/notification-channels enabledIntent (#10976)', () => {
     assert.deepEqual(await res.json(), { error: 'COUNTRIES_MUST_BE_ARRAY' });
     assert.deepEqual(relayBodies, []);
   });
+
+  it('set-digest-settings and set-quiet-hours forward submitted countries to the relay', async () => {
+    for (const payload of [
+      { action: 'set-digest-settings', variant: 'full', digestMode: 'daily', countries: ['FR', 'DE'] },
+      { action: 'set-quiet-hours', variant: 'full', quietHoursEnabled: false, countries: ['JP', 'KR'] },
+    ]) {
+      const { mod, relayBodies } = await installDeps({ status: 200, body: { ok: true } });
+      const res = await mod.default(makeRequest(payload), ctx);
+      assert.equal(res.status, 200);
+      assert.deepEqual(relayBodies[0]!.countries, payload.countries);
+    }
+  });
 });
