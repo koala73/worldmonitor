@@ -73,6 +73,16 @@ import {
 import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 import { classifyByKeyword, hasHistoricalMarker, type ThreatLevel } from './_classifier';
 import {
+  buildDecisionAudit,
+  decisionAuditCommands,
+  decisionFieldsWritten,
+  markDecisionFieldsSent,
+  unsentDecisionFields,
+  type AuditObservation,
+  type DecisionAudit,
+  type LabelDecision,
+} from './_decision-audit';
+import {
   buildDigestCoverage,
   cachedAttemptFrom,
   classifyFeedAttempt,
@@ -834,6 +844,9 @@ export interface ParsedItem {
   category: string;
   confidence: number;
   classSource: 'keyword' | 'keyword-historical-downgrade' | 'llm';
+  // Internal to the decision audit (_decision-audit.ts). Never sent to clients.
+  decision?: LabelDecision;
+  promotedFrom?: ThreatLevel;
   importanceScore: number;
   credibilityScore: number;
   corroborationCount: number;
@@ -2526,11 +2539,14 @@ function decodeXmlEntities(s: string): string {
  * unless BOTH fields are actually strings, so callers never need a
  * downstream `typeof` guard before assigning onto `item.category`.
  */
-function parseClassifyCacheHit(raw: unknown): { level: string; category: string } | null {
+function parseClassifyCacheHit(raw: unknown): { level: string; category: string; timestamp?: number } | null {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { level, category } = raw as Record<string, unknown>;
+  const { level, category, timestamp } = raw as Record<string, unknown>;
   if (typeof level !== 'string' || typeof category !== 'string') return null;
-  return { level, category };
+  // When the relay wrote the label. Only the decision audit reads it.
+  return typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp > 0
+    ? { level, category, timestamp }
+    : { level, category };
 }
 
 async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void> {
@@ -2595,6 +2611,12 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
     for (const item of relatedItems) {
       // Labelled from the shared key above; its scoped label is not read.
       if (item.classSource === 'llm') continue;
+      const seen = {
+        keywordLevel: item.level,
+        keywordConfidence: item.confidence,
+        llmLevel: hit.level,
+        labelAt: hit.timestamp ?? null,
+      };
       // L3 defense-in-depth runs FIRST, BEFORE capLlmUpgrade. If the
       // title carries a historical-retrospective marker, force info
       // regardless of what the LLM cache claimed — retrospective content
@@ -2619,6 +2641,7 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
           `[classify] LLM hit forced to info by historical marker: ` +
             `keyword=${item.level} llm=${hit.level} title="${item.title.slice(0, 60)}"`,
         );
+        item.decision = { ...seen, override: hit.level === 'info' ? null : 'hist' };
         item.level = 'info';
         item.category = hit.category;
         item.confidence = 0.9;
@@ -2650,7 +2673,10 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
       // Belt-and-suspenders for substring-keyword-miss contamination.
       //
       // P1 fix on PR #3429 round 4 (Greptile review on commit 96d3c12d7).
-      if (0.9 <= item.confidence) continue;
+      if (0.9 <= item.confidence) {
+        item.decision = { ...seen, override: hit.level === item.level ? null : 'lock' };
+        continue;
+      }
 
       //
       // Cap the LLM upgrade at +2 tiers above the keyword classification
@@ -2666,6 +2692,7 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
             `llm=${hit.level} applied=${cappedLevel} title="${item.title.slice(0, 60)}"`,
         );
       }
+      item.decision = { ...seen, override: cappedLevel === hit.level ? null : 'cap' };
       item.level = cappedLevel;
       item.category = hit.category;
       item.confidence = 0.9;
@@ -3579,7 +3606,12 @@ async function listWholeFeedDigest(
                 'unavailable',
               );
               if (publication === 'unavailable') deferDigestAttempt(digestCacheKey, 30);
-              if (publication === 'accepted') await publishAcceptedLabelCounts(result, responseDeadlineAt);
+              if (publication === 'accepted') {
+                await Promise.all([
+                  publishAcceptedLabelCounts(result, responseDeadlineAt),
+                  publishAcceptedDecisionAudit(result, responseDeadlineAt),
+                ]);
+              }
             } else {
               deferDigestAttempt(digestCacheKey, 30);
               console.warn(
@@ -5089,6 +5121,7 @@ async function buildDigest(
         entitySignal?.tier12SourceCount ?? 0,
       );
       if (promotedLevel !== item.level) {
+        item.promotedFrom = item.level;
         item.level = promotedLevel;
         item.isAlert = true;
         diplomacySeverityPromotionCount++;
@@ -5125,6 +5158,7 @@ async function buildDigest(
     // Sort by importanceScore desc, then pubDate desc; then truncate per category.
     const slicedByCategory = new Map<string, ParsedItem[]>();
     const servableItems: ParsedItem[] = [];
+    const auditObservations: AuditObservation[] = [];
     for (const [category, items] of results) {
       items.sort((a, b) =>
         b.importanceScore - a.importanceScore || b.publishedAt - a.publishedAt,
@@ -5137,6 +5171,7 @@ async function buildDigest(
       servableItems.push(...servable);
       ledgerDrops.perCategoryCap += Math.max(0, servable.length - MAX_ITEMS_PER_CATEGORY);
       slicedByCategory.set(category, capCategory(servable));
+      if (variant === 'full' && lang === 'en') observeDecisions(servable, auditObservations);
     }
 
     const allSliced = [...slicedByCategory.values()].flat();
@@ -5300,6 +5335,7 @@ async function buildDigest(
       coverage,
     };
     if (labelCounts) rememberLabelCounts(response, labelCounts);
+    if (auditObservations.length > 0) pendingDecisionAudits.set(response, buildDecisionAudit(auditObservations, Date.now()));
     return response;
   } finally {
     clearTimeout(deadlineTimeout);
@@ -5335,6 +5371,60 @@ async function writeCoverageLedger(key: string, ledger: unknown, deadlineAt: num
   if (!settled) console.warn('[digest] coverage-ledger write abandoned at the response deadline');
 }
 
+// The decision audit of a build, written only when the gate accepts that build
+// so that "served" means a reader could have seen it.
+const pendingDecisionAudits = new WeakMap<ListFeedDigestResponse, DecisionAudit>();
+
+/**
+ * One observation per headline of a ranked category. For a headline whose LLM
+ * level a rule changed, also whether it would make the category cap at the
+ * LLM's level.
+ */
+function observeDecisions(ranked: ParsedItem[], into: AuditObservation[]): void {
+  // The score the first headline outside the cap has, which a served one must beat.
+  const firstOut = ranked[MAX_ITEMS_PER_CATEGORY]?.importanceScore ?? -Infinity;
+  const lastIn = ranked[MAX_ITEMS_PER_CATEGORY - 1]?.importanceScore ?? -Infinity;
+  ranked.forEach((item, rank) => {
+    const served = rank < MAX_ITEMS_PER_CATEGORY;
+    let servedAtLlmLevel: boolean | null = null;
+    const llmRank = LEVEL_RANK[item.decision?.llmLevel as ThreatLevel];
+    if (item.decision?.override && llmRank != null) {
+      // The diplomacy promotion would still apply to the LLM's level.
+      const level = item.promotedFrom && LEVEL_RANK[item.level] > llmRank ? item.level : RANK_TO_LEVEL[llmRank]!;
+      const score = computeImportanceScore(
+        level,
+        item.source,
+        Math.max(item.corroborationCount, item.entityCorroborationCount),
+        item.publishedAt,
+        { title: item.title, classSource: 'llm', entityCorroborationCount: item.entityCorroborationCount },
+      );
+      servedAtLlmLevel = served ? score >= firstOut : score > lastIn;
+    }
+    into.push({ item, served, servedAtLlmLevel });
+  });
+}
+
+async function publishAcceptedDecisionAudit(response: ListFeedDigestResponse, deadlineAt: number): Promise<void> {
+  const audit = pendingDecisionAudits.get(response);
+  if (!audit) return;
+  pendingDecisionAudits.delete(response);
+  const timeoutMs = redisTimeoutForDeadline(deadlineAt);
+  if (timeoutMs === undefined) return;
+  try {
+    const fields = unsentDecisionFields(audit);
+    const replies = await runRedisPipeline(decisionAuditCommands(audit, fields), false, timeoutMs);
+    // Without Redis's confirmation the next build sends the fields again.
+    if (decisionFieldsWritten(replies, fields)) markDecisionFieldsSent(audit, fields);
+  } catch (err) {
+    // The audit is a record of the build. It must never fail the build.
+    console.warn('[digest] decision audit write failed:', err);
+    captureSilentError(err, {
+      tags: { operation: 'decision-audit-write' },
+      fingerprint: ['decision-audit-write', err instanceof Error ? err.name : 'non-error'],
+    });
+  }
+}
+
 async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, deadlineAt: number): Promise<void> {
   const counts = pendingLabelCounts.get(response);
   if (!counts) return;
@@ -5348,6 +5438,10 @@ async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, dead
 /** Internal exports for unit tests only — do not import in production code. */
 export const __testing__ = {
   capCategory,
+  observeDecisions,
+  rememberDecisionAudit: (response: ListFeedDigestResponse, audit: DecisionAudit): void => {
+    pendingDecisionAudits.set(response, audit);
+  },
   withRefreshSlot,
   withDigestBuild,
   FEED_REFRESH_CONCURRENCY,

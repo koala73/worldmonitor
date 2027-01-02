@@ -184,6 +184,10 @@ The daily readout digest includes an `x-posts` section. It reads the status reco
 
 The daily readout digest includes a `live-video-sources` section. `live-video-source-audit.yml` checks every webcam and Live News stream at 05:17 UTC and stores the result in Redis (`shadow:live-video-audit:v1`, or `shadow:live-video-audit-failure:v1` when the run could not judge the streams; both expire after 30 days). The section lists each slot that needs a new stream, where it shows and why. It is red when a video shown by default has nothing to play in its place, and amber for other broken slots. It is also amber when the last check failed or has not reported for 30 hours, and then still lists the last known broken slots with their date. After three days without a result, or if Redis cannot be read, it is BROKEN. It sends no separate alert email.
 
+### Headline decisions readout
+
+The daily readout digest includes a `headline-decisions` section. Each accepted build of the full English news digest records, in `news:decision-audit:v1:full:<UTC day>`, every headline whose LLM level a text rule changed: the keyword cap, the keyword 0.9 lock, or the retrospective rule. The section reports the previous day's count and headlines for each rule, how many headlines sent as a critical alert were shown below high, and a running total for the owner's review after 14 recorded days. It is red when the digest stops recording, or counts builds without recording a headline. It changes no level and no alert. [Headline decision audit](../research/headline-decision-audit/README.md) lists the fields and what the record leaves out.
+
 ### Failure modes (deploy-with-Axiom-down is safe)
 
 | Scenario                              | Behavior                                             |
