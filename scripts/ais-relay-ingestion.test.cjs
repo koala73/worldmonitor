@@ -1549,7 +1549,7 @@ test('a withheld Google Flights page is a failure, and a single search retries i
     RELAY_TEST_GOOGLE_STATUS_SEQUENCE: Array(9).fill('200').join(','),
     RELAY_TEST_GOOGLE_BODY_SEQUENCE: JSON.stringify(Array(9).fill(GOOGLE_WITHHELD_PAGE)),
     // A plain-HTTP proxy keeps its connection type: forcing TLS would fail it.
-    PROXY_URL: 'http://user:pass@127.0.0.1:9',
+    PROXY_URL: 'http://127.0.0.1:9',
     RELAY_TEST_GOOGLE_PROXY_LOG: proxyLog,
     // A consent redirect first, then the full page: one redirect is retried.
     RELAY_TEST_GOOGLE_PROXY_SEQUENCE: JSON.stringify([
@@ -1571,6 +1571,27 @@ test('a withheld Google Flights page is a failure, and a single search retries i
     assert.equal(proxyCalls().length, 2, 'the date search sends no page through the proxy');
   } finally {
     await stop(proxied.child);
+  }
+
+  // Credentials on a plain-HTTP proxy would cross the network in the clear,
+  // in the CONNECT request: refuse before anything is sent.
+  const cleartextLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gf-proxy-')), 'calls.jsonl');
+  const cleartext = spawnRelay({
+    RELAY_GOOGLE_FLIGHTS_RATE_LIMIT_MAX: '1000',
+    RELAY_TEST_GOOGLE_STATUS_SEQUENCE: '200',
+    RELAY_TEST_GOOGLE_BODY_SEQUENCE: JSON.stringify([GOOGLE_WITHHELD_PAGE]),
+    PROXY_URL: 'http://user:pass@127.0.0.1:9',
+    RELAY_TEST_GOOGLE_PROXY_SEQUENCE: JSON.stringify([{ status: 200, body: googleShoppingPage([[googleFlightRow()]]) }]),
+    RELAY_TEST_GOOGLE_PROXY_LOG: cleartextLog,
+  });
+  try {
+    const { port } = await cleartext.ready;
+    const refused = await get(port, '/google-flights/search?origin=LHR&destination=DXB&departure_date=2026-11-17');
+    assert.equal(refused.status, 502);
+    assert.match(JSON.parse(refused.body).error, /plain-HTTP proxy with credentials/);
+    assert.equal(fs.existsSync(cleartextLog), false, 'no request goes to a proxy that would receive the credentials in the clear');
+  } finally {
+    await stop(cleartext.child);
   }
 });
 

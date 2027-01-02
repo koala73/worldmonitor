@@ -16193,6 +16193,12 @@ async function fetchGfFlightsViaProxy(params, signal) {
   // parseProxyUrl already sets tls per format (https:// and Decodo's
   // host:port:user:pass are TLS); forcing it would break an http:// proxy.
   const proxy = parseProxyUrl(PROXY_URL);
+  // Proxy-Authorization travels in the CONNECT request, before the tunnel's
+  // TLS, so a plain-HTTP proxy would carry the credentials in the clear.
+  if (proxy?.auth && !proxy.tls) {
+    recordRelayOutcome('googleFlights', 'terminalFailure');
+    throw new Error('Google Flights withheld the results; PROXY_URL is a plain-HTTP proxy with credentials, which the relay will not use');
+  }
   let status = 0;
   for (let attempt = 0; attempt < GF_PROXY_ATTEMPTS; attempt++) {
     signal.throwIfAborted();
