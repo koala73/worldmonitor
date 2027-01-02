@@ -439,6 +439,11 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       assert.equal(resumedShelling.category, 'conflict');
       assert.equal(resumedShelling.source, 'keyword');
 
+      const resumedItsShelling = classifyByKeyword('Russia resumes its shelling of Kyiv on invasion anniversary');
+      assert.equal(resumedItsShelling.level, 'critical');
+      assert.equal(resumedItsShelling.category, 'conflict');
+      assert.equal(resumedItsShelling.source, 'keyword');
+
       const gaza = classifyByKeyword('Israel strikes Gaza, 3 years after truce');
       assert.equal(gaza.level, 'high');
       assert.equal(gaza.category, 'conflict');
@@ -457,6 +462,10 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       const pastDate = classifyByKeyword('Missile strike kills commander — April 26, 1986');
       assert.equal(pastDate.level, 'info');
       assert.equal(pastDate.source, 'keyword-historical-downgrade');
+
+      const retroSlot = classifyByKeyword('Iraq invasion retrospective: how the US begins the offensive');
+      assert.equal(retroSlot.level, 'info');
+      assert.equal(retroSlot.source, 'keyword-historical-downgrade');
     });
 
     it('past-tense and retrospective noun phrases stay suppressed', () => {

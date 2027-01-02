@@ -305,6 +305,11 @@ const GERMAN_ARTICLE_COUP_RE = /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+co
 // German and French seizure words, alongside the English COUP_SEIZURE_CONTEXT_RE.
 const COUP_SEIZURE_CONTEXT_DE_FR_RE = /(?:soldat|militär|militaer|militaire|armee|armée|junta|junte|regierung|präsident|praesident|président|putsch|stürz|sturz|staatsstreich|machtergreifung|offizier|generäl|generael|obrist|oberst|renvers|destitu|rebelle|insurg|putschist|\b(?:prend|prends|prennent|prendre|prenant|pris|prise|prises)\s+(?:le\s+|du\s+|de\s+)?pouvoir|(?:die|der)\s+macht\b)/;
 const FRENCH_COUP_IDIOM_RE = new RegExp(`\\bcoup\\s+(?:${FRENCH_COUP_IDIOMS.join('|')})(?!\\p{L})`, 'gu');
+// Unambiguous occupational / labor-action strike phrases (never military targets).
+const OCCUPATIONAL_STRIKES_SOURCE =
+  '\\b(?:labor|labour|union|workers?|transit|subway|metro|bus|airline|pilots?|flight\\s+attendants?|dockworkers?|postal|mail|teachers?|nurses?|doctors?|writers?|actors?|hollywood|miners?|farmers?|civil\\s+service|public\\s+sector|general|hunger)\\s+strikes\\b';
+const OCCUPATIONAL_STRIKES_RE = new RegExp(OCCUPATIONAL_STRIKES_SOURCE);
+
 const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:home|house)[- ]invasions?\b/g,
   /\b(?:migranten|massen|flüchtlings|fluechtlings|ausländer|auslaender|asyl|einwanderer|touristen)invasion(?:en)?\b/gu,
@@ -312,18 +317,21 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
   /\b(?:population|data|flavor|flavour|taste|color|colour|cambrian|cost|price|debt|growth|startup|content)\s+explosions\b/g,
   /\bstrikes\s+(?:(?:an?|the|new|major|landmark|historic|trade|nuclear|peace|ceasefire|arms|energy|diesel|oil|gas|defense|defence|security|tariff|minerals?|preliminary|tentative)\s+){0,3}(?:deals?|agreements?|partnerships?)\b(?!\s+(?:(?:an?|the|another|heavy|major|severe|fresh|new|serious|devastating|crushing|decisive|fatal|lethal)\s+){0,2}(?:blows?|damage|setbacks?|losses?)\b)/g,
-  // Unambiguous occupational / labor-action strike phrases (never military targets).
-  /\b(?:labor|labour|union|workers?|rail|railway|transit|subway|metro|bus|airline|pilots?|flight\s+attendants?|dockworkers?|postal|mail|teachers?|nurses?|doctors?|writers?|actors?|hollywood|miners?|farmers?|civil\s+service|public\s+sector|general|hunger)\s+strikes\b/g,
+  new RegExp(OCCUPATIONAL_STRIKES_SOURCE, 'g'),
 ];
 
-// Ambiguous facility nouns ("port strikes", "hospital strikes", "factory strikes")
-// frequently describe military targets ("Russia steps up port strikes in Ukraine",
-// "Israeli hospital strikes kill medical staff in Gaza") and are only blanked
-// when explicit labor-action cues (union, walkout, picket, wages, pay,
-// bargaining, etc.) are present — not bare mentions of workers or staff.
-const AMBIGUOUS_FACILITY_STRIKES_RE = /\b(?:port|dock|hospital|factory|auto)\s+strikes\b/g;
-const LABOR_DISPUTE_CONTEXT_RE =
-  /\b(?:unions?|walkouts?|pickets?|wages?|pay|contracts?|bargaining|labor|labour|syndicates?)\b/;
+// Ambiguous infrastructure/facility nouns ("port strikes", "rail strikes",
+// "hospital strikes", "factory strikes") frequently describe military targets
+// ("Russia steps up port strikes in Ukraine", "Russian rail strikes kill 12 in
+// Ukraine") and are only blanked when explicit labor/travel-disruption cues
+// apply to the same clause (or remain outside stripped occupational phrases)
+// and no combat context is present in that clause.
+const AMBIGUOUS_FACILITY_STRIKES_RE = /\b(?:port|dock|rail|railway|hospital|factory|auto)\s+strikes\b/g;
+const LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE =
+  /\b(?:unions?|walkouts?|pickets?|wages?|pay|contracts?|bargaining|labor|labour|syndicates?|travel|commuters?|passengers?)\b/;
+const MILITARY_COMBAT_CONTEXT_RE =
+  /\b(?:kills?|dead|wounds?|injures?|bombs?|bombardment|missiles?|rockets?|drones?|artillery|shelling|airstrikes?|warplanes?|jets?|troops?|forces?|military|army|navy|idf|pentagon|nato|hamas|hezbollah|houthis?)\b/;
+const STRIKE_CLAUSE_SPLIT_RE = /(\b(?:as|while)\b|[;:])/;
 
 // Natural hazards and cyber incidents using the verb "strikes" (e.g. "Typhoon
 // strikes Taiwan", "Cyclone strikes China", "Ransomware strikes hospitals in
@@ -339,13 +347,31 @@ const NON_CONFLICT_HAZARD_STRIKES_RE =
  */
 export function withoutNonThreatIdioms(titleLower: string): string {
   let text = withoutMetaphoricalCoup(titleLower).replace(NON_CONFLICT_HAZARD_STRIKES_RE, '$1');
-  // Evaluate labor-action context BEFORE removing occupational idioms so
-  // removing "union strikes" does not erase the cue for "port strikes".
-  const hasLaborContext = LABOR_DISPUTE_CONTEXT_RE.test(text);
-  for (const re of NON_THREAT_IDIOM_RES) text = text.replace(re, ' ');
-  if (hasLaborContext) {
-    text = text.replace(AMBIGUOUS_FACILITY_STRIKES_RE, ' ');
+  let afterIdioms = text;
+  for (const re of NON_THREAT_IDIOM_RES) afterIdioms = afterIdioms.replace(re, ' ');
+
+  if (AMBIGUOUS_FACILITY_STRIKES_RE.test(afterIdioms)) {
+    AMBIGUOUS_FACILITY_STRIKES_RE.lastIndex = 0;
+    const hasGlobalResidualLaborContext = LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE.test(afterIdioms);
+    const parts = text.split(STRIKE_CLAUSE_SPLIT_RE);
+    for (let i = 0; i < parts.length; i += 2) {
+      const rawClause = parts[i] ?? '';
+      let cleanedClause = rawClause;
+      for (const re of NON_THREAT_IDIOM_RES) cleanedClause = cleanedClause.replace(re, ' ');
+      const clauseHasLocalLaborCue =
+        LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE.test(rawClause) || OCCUPATIONAL_STRIKES_RE.test(rawClause);
+      const clauseHasCombatCue = MILITARY_COMBAT_CONTEXT_RE.test(cleanedClause);
+      if (!clauseHasCombatCue && (clauseHasLocalLaborCue || hasGlobalResidualLaborContext)) {
+        cleanedClause = cleanedClause.replace(AMBIGUOUS_FACILITY_STRIKES_RE, ' ');
+      }
+      parts[i] = cleanedClause;
+    }
+    text = parts.join('');
+  } else {
+    AMBIGUOUS_FACILITY_STRIKES_RE.lastIndex = 0;
+    text = afterIdioms;
   }
+
   if (!COUP_SEIZURE_CONTEXT_RE.test(text) && !COUP_SEIZURE_CONTEXT_DE_FR_RE.test(text)) {
     text = text.replace(FRENCH_COUP_IDIOM_RE, ' ').replace(GERMAN_ARTICLE_COUP_RE, ' ');
   }
@@ -432,6 +458,9 @@ function shouldEscalateToCritical(lower: string, matchCat: EventCategory): boole
  */
 const HISTORICAL_ANCHORED_PREFIX_RE =
   /^(?:science history|throwback|flashback|in memoriam|remembering|commemorat(?:ing|ion)|(?:the\s+)?(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|tenth|twentieth)\s+anniversary\s+of)\b\s*:?/i;
+// Explicit retrospective article framing with a colon (e.g. "Iraq invasion
+// retrospective: how the US begins the offensive").
+const HISTORICAL_RETROSPECTIVE_SLOT_RE = /\bretrospective\s*:/i;
 // No `i` flag — Title-Case enforcement on the brand prefix is load-bearing.
 const HISTORICAL_BRAND_PREFIX_RE =
   /^(?:[A-Z][\w'&-]*\s+){1,4}(?:[Tt]hrowback|[Ff]lashback)(?:\s+[A-Za-z]+)?\s*:/;
@@ -445,12 +474,12 @@ const ISO_DATE_RE = /\b((?:19|20)\d{2})-\d{1,2}-\d{1,2}\b/;
 
 // Determiner + gerund ("the shelling of Kyiv remembered...", "anniversary of
 // the killing...") is a noun phrase rather than a finite verb; live resumption
-// ("Russia resumes the shelling of Kyiv on invasion anniversary") is recognized
-// explicitly by LIVE_RESUMPTION_RE before gerund nouns are stripped.
+// ("Russia resumes the/its shelling of Kyiv on invasion anniversary") is
+// recognized explicitly by LIVE_RESUMPTION_RE before gerund nouns are stripped.
 const GERUND_NOUN_RE =
   /\b(?:the|an?|this|that|these|those|his|her|its|their)\s+(?:killing|wounding|injuring|firing|launching|hitting|seizing|closing|shelling|bombarding|pounding|destroying|storming|invading)\b/gi;
 const LIVE_RESUMPTION_RE =
-  /\b(?:resumes?|renews?|restarts?|begins?|starts?|continues?|intensif(?:y|ies)|escalates?|widens?|expands?|steps?\s+up)\s+(?:the\s+)?(?:shelling|bombing|bombardment|pounding|killing|firing|strikes?|attacks?|airstrikes?|offensive)\b/i;
+  /\b(?:resumes?|renews?|restarts?|begins?|starts?|continues?|intensif(?:y|ies)|escalates?|widens?|expands?|steps?\s+up)\s+(?:(?:the|its|their|his|her)\s+)?(?:shelling|bombing|bombardment|pounding|killing|firing|strikes?|attacks?|airstrikes?|offensive)\b/i;
 // Present-tense / active-participle breaking verbs only (mirrors
 // shared/non-event-alert.js LIVE_EVENT_CONTEXT_RE, omitting nouns like "coup"
 // or "attacks" that appear in pure retrospectives such as "Remembering 9/11
@@ -477,14 +506,16 @@ function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
  * classification as a defense-in-depth guard.
  *
  * Explicit editorial-slot prefixes ("Science history:", "Flashback:", "On this
- * day in 1986", "Remembering...") and past full dates (>= 2 years old) always
- * suppress. Loose contextual phrases ("anniversary", "3 years after") yield to
- * present-tense breaking verbs, live resumption, and active target attacks
- * ("Russian missile strikes Kyiv on invasion anniversary") so live attacks
- * wrapped in anniversary framing are never hidden from digests or timelines.
+ * day in 1986", "Remembering...", "... retrospective:") and past full dates
+ * (>= 2 years old) always suppress. Loose contextual phrases ("anniversary",
+ * "3 years after") yield to present-tense breaking verbs, live resumption, and
+ * active target attacks ("Russian missile strikes Kyiv on invasion anniversary")
+ * so live attacks wrapped in anniversary framing are never hidden from digests
+ * or timelines.
  */
 export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): boolean {
   if (HISTORICAL_ANCHORED_PREFIX_RE.test(title)) return true;
+  if (HISTORICAL_RETROSPECTIVE_SLOT_RE.test(title)) return true;
   if (HISTORICAL_BRAND_PREFIX_RE.test(title)) return true;
   if (HISTORICAL_PREFIX_WITH_YEAR_RE.test(title)) return true;
   if (THIS_DAY_IN_HISTORY_RE.test(title)) return true;

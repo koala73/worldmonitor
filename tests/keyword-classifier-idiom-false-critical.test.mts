@@ -192,6 +192,22 @@ describe('keyword classifier: unified digest and browser parity', () => {
       assert.equal(portStrikes.level, 'critical');
       assert.equal(portStrikes.category, 'conflict');
 
+      const portWithUnionClause = classify('Russia steps up port strikes in Ukraine as union strikes end');
+      assert.equal(portWithUnionClause.level, 'critical');
+      assert.equal(portWithUnionClause.category, 'conflict');
+
+      const railStrikes = classify('Russia steps up rail strikes');
+      assert.equal(railStrikes.level, 'critical');
+      assert.equal(railStrikes.category, 'conflict');
+
+      const railUkraine = classify('Russia intensifies rail strikes across Ukraine');
+      assert.equal(railUkraine.level, 'critical');
+      assert.equal(railUkraine.category, 'conflict');
+
+      const russianRailKill = classify('Russian rail strikes kill 12 in Ukraine');
+      assert.equal(russianRailKill.level, 'high');
+      assert.equal(russianRailKill.category, 'conflict');
+
       const portWorkersFlee = classify('Russia steps up port strikes in Ukraine as workers flee');
       assert.equal(portWorkersFlee.level, 'critical');
       assert.equal(portWorkersFlee.category, 'conflict');
@@ -211,6 +227,9 @@ describe('keyword classifier: unified digest and browser parity', () => {
       assert.equal(classify('Union calls port strikes over wages').level, 'info');
       assert.equal(classify('Hospital staff plan hospital strikes over pay').level, 'info');
       assert.equal(classify('Union strikes and port strikes spread across China').level, 'info');
+      assert.equal(classify('Unions step up rail strikes over pay in France').level, 'info');
+      assert.equal(classify('Rail strikes intensify across UK disrupting commuters').level, 'info');
+      assert.equal(classify('Port strikes hit Russia as workers demand higher wages').level, 'info');
     });
 
     it(`${name}: breaking strike, escalation, and ceasefire headlines stay in parity`, () => {
