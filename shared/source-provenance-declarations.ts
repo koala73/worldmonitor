@@ -1131,6 +1131,7 @@ export const CONFIGURED_SOURCE_PROVENANCE_DECLARATIONS: Readonly<
   "Sudan Tribune": { risk: 'reviewed', type: 'reviewed' },
   "Sudan War Monitor": { risk: 'reviewed', type: 'reviewed' },
   "Sudans Post": { risk: 'reviewed', type: 'reviewed' },
+  "Sumlator Web CVE": { risk: 'unknown', type: 'reviewed' },
   "Sun Online": { risk: 'reviewed', type: 'reviewed' },
   "Sunny Skyz": { risk: 'unknown', type: 'unknown' },
   "Suriname Herald": { risk: 'reviewed', type: 'reviewed' },

@@ -385,6 +385,7 @@ export default [
   "studiotamani.org",
   "sudantribune.net",
   "sudanwarmonitor.com",
+  "sumlator.com",
   "syriadirect.org",
   "syrianobserver.com",
   "taarifa.rw",

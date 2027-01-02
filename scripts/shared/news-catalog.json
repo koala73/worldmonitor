@@ -5056,6 +5056,18 @@
       ]
     },
     {
+      "name": "Sumlator Web CVE",
+      "url": "https://sumlator.com/cve/rss.xml",
+      "placements": [
+        {
+          "edition": "tech",
+          "category": "security",
+          "serverOrder": 9,
+          "browserOrder": 9
+        }
+      ]
+    },
+    {
       "name": "Politico Tech",
       "url": "https://rss.politico.com/technology.xml",
       "notes": [

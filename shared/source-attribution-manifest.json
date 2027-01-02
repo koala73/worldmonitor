@@ -14161,6 +14161,20 @@
       ]
     },
     {
+      "host": "sumlator.com",
+      "provider": "sumlator.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit sumlator.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "sun.mv",
       "provider": "sun.mv",
       "kind": "feed",

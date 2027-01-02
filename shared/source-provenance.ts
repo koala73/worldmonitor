@@ -657,6 +657,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   'USNI News': 'intel', 'gCaptain': 'intel', 'Oryx OSINT': 'intel', 'UK MOD': 'gov',
   'Bellingcat': 'intel', 'Krebs Security': 'intel',
   'The Record': 'intel', 'DataBreaches.net': 'intel',
+  'Sumlator Web CVE': 'intel',
   'Foreign Policy': 'intel', 'The Diplomat': 'intel',
   'Atlantic Council': 'intel', 'Foreign Affairs': 'intel',
   'CrisisWatch': 'intel',

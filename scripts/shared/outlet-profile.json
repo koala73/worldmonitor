@@ -7398,6 +7398,13 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Sumlator Web CVE": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Independent project submitted by its own team; publisher base and legal ownership not independently verified."
+  },
   "Sun Online": {
     "country": "MV",
     "audience": "domestic",

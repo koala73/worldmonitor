@@ -6068,6 +6068,10 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         {
           "name": "ACSC Advisories",
           "url": "https://www.cyber.gov.au/rss/advisories"
+        },
+        {
+          "name": "Sumlator Web CVE",
+          "url": "https://sumlator.com/cve/rss.xml"
         }
       ],
       "policy": [
