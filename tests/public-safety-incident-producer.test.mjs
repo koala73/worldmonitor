@@ -1467,7 +1467,7 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
     ],
     [
       'perpignan-not-paris',
-      'Soupçonné d’être lié à une cyberattaque contre l’hôpital de Perpignan, un hacker présumé de 22 ans bientôt jugé à Paris',
+      'Soupçonné d’être lié à une cyberattaque contre l’hôpital de Perpignan, un hacker présumé de 22 ans jugé à Paris',
       '',
     ],
     [
