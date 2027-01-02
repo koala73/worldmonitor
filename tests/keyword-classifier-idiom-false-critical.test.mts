@@ -187,6 +187,17 @@ describe('keyword classifier: unified digest and browser parity', () => {
       const kyiv = classify('Russia strikes Kyiv');
       assert.equal(kyiv.level, 'critical');
       assert.equal(kyiv.category, 'conflict');
+
+      const portStrikes = classify('Russia steps up port strikes in Ukraine');
+      assert.equal(portStrikes.level, 'critical');
+      assert.equal(portStrikes.category, 'conflict');
+
+      const hospitalStrikes = classify('Israeli hospital strikes draw condemnation');
+      assert.equal(hospitalStrikes.level, 'high');
+      assert.equal(hospitalStrikes.category, 'conflict');
+
+      assert.equal(classify('Union calls port strikes over wages').level, 'info');
+      assert.equal(classify('Hospital staff plan hospital strikes over pay').level, 'info');
     });
 
     it(`${name}: breaking strike, escalation, and ceasefire headlines stay in parity`, () => {

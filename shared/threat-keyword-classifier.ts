@@ -312,8 +312,16 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
   /\b(?:population|data|flavor|flavour|taste|color|colour|cambrian|cost|price|debt|growth|startup|content)\s+explosions\b/g,
   /\bstrikes\s+(?:(?:an?|the|new|major|landmark|historic|trade|nuclear|peace|ceasefire|arms|energy|diesel|oil|gas|defense|defence|security|tariff|minerals?|preliminary|tentative)\s+){0,3}(?:deals?|agreements?|partnerships?)\b(?!\s+(?:(?:an?|the|another|heavy|major|severe|fresh|new|serious|devastating|crushing|decisive|fatal|lethal)\s+){0,2}(?:blows?|damage|setbacks?|losses?)\b)/g,
-  /\b(?:labor|labour|union|workers?|rail|railway|transit|subway|metro|bus|airline|pilots?|flight\s+attendants?|port|dock|dockworkers?|postal|mail|teachers?|nurses?|doctors?|hospital|auto|factory|writers?|actors?|hollywood|miners?|farmers?|civil\s+service|public\s+sector|general|hunger)\s+strikes\b/g,
+  // Unambiguous occupational / labor-action strike phrases (never military targets).
+  /\b(?:labor|labour|union|workers?|rail|railway|transit|subway|metro|bus|airline|pilots?|flight\s+attendants?|dockworkers?|postal|mail|teachers?|nurses?|doctors?|writers?|actors?|hollywood|miners?|farmers?|civil\s+service|public\s+sector|general|hunger)\s+strikes\b/g,
 ];
+
+// Ambiguous facility nouns ("port strikes", "hospital strikes", "factory strikes")
+// frequently describe military targets ("Russia steps up port strikes in Ukraine")
+// and are only blanked when explicit labor-dispute context is present.
+const AMBIGUOUS_FACILITY_STRIKES_RE = /\b(?:port|dock|hospital|factory|auto)\s+strikes\b/g;
+const LABOR_DISPUTE_CONTEXT_RE =
+  /\b(?:unions?|workers?|staff|employees?|walkouts?|pickets?|wages?|pay|contracts?|bargaining|disputes?|labor|labour|syndicates?)\b/;
 
 // Natural hazards and cyber incidents using the verb "strikes" (e.g. "Typhoon
 // strikes Taiwan", "Cyclone strikes China", "Ransomware strikes hospitals in
@@ -330,6 +338,9 @@ const NON_CONFLICT_HAZARD_STRIKES_RE =
 export function withoutNonThreatIdioms(titleLower: string): string {
   let text = withoutMetaphoricalCoup(titleLower).replace(NON_CONFLICT_HAZARD_STRIKES_RE, '$1');
   for (const re of NON_THREAT_IDIOM_RES) text = text.replace(re, ' ');
+  if (LABOR_DISPUTE_CONTEXT_RE.test(text)) {
+    text = text.replace(AMBIGUOUS_FACILITY_STRIKES_RE, ' ');
+  }
   if (!COUP_SEIZURE_CONTEXT_RE.test(text) && !COUP_SEIZURE_CONTEXT_DE_FR_RE.test(text)) {
     text = text.replace(FRENCH_COUP_IDIOM_RE, ' ').replace(GERMAN_ARTICLE_COUP_RE, ' ');
   }
@@ -427,10 +438,12 @@ const FULL_DATE_RE =
   /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+((?:19|20)\d{2})\b/i;
 const ISO_DATE_RE = /\b((?:19|20)\d{2})-\d{1,2}-\d{1,2}\b/;
 
-// Determiner + gerund ("the killing of civilians") is a retrospective noun
-// phrase, not an active breaking-news verb.
+// Gerund noun phrases inside explicit retrospective prepositions/verbs ("of
+// the killing", "after the shelling", "marks the killing") are historical
+// references, whereas live resumption ("Russia resumes the shelling of Kyiv")
+// keeps the active gerund so the headline is not downgraded.
 const RETROSPECTIVE_GERUND_NOUN_RE =
-  /\b(?:the|an?|this|that|these|those|his|her|its|their)\s+(?:killing|wounding|injuring|firing|launching|hitting|seizing|closing|shelling|bombarding|pounding|destroying|storming|invading)\b/gi;
+  /\b(?:of|after|since|about|marks?|marking|remembering|commemorating|recalling|honoring|honouring|reflecting\s+on)\s+(?:the|an?|this|that|these|those|his|her|its|their)\s+(?:killing|wounding|injuring|firing|launching|hitting|seizing|closing|shelling|bombarding|pounding|destroying|storming|invading)\b/gi;
 // Present-tense / active-participle breaking verbs only (mirrors
 // shared/non-event-alert.js LIVE_EVENT_CONTEXT_RE, omitting nouns like "coup"
 // or "attacks" that appear in pure retrospectives such as "Remembering 9/11
