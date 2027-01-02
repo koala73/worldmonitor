@@ -431,7 +431,8 @@ const BARE_TOLL = new RegExp(String.raw`^(?:(?:leav(?:es?|ing)\s+)?${TOLL}\s+${H
 // itself a toll with no place: "Israeli strike kills 3, wounds 5 in Gaza", not
 // "Israel strikes Beirut, 12 killed in Gaza".
 const PLACELESS_TOLL = new RegExp(String.raw`^(?:(?:${COUNT}\s+)?(?:${PERSON}\s+)?${HARMED}|(?:${COUNTRY}\s+)?(?:air)?(?:strikes?|attacks?)\s+kills?\s+${TOLL})$`, 'iu');
-const TOLL_WITH_PLACE = new RegExp(String.raw`^(?:${TOLL}\s+${HARMED}|(?:wound|injur)e?s\s+${TOLL})\s+(?:in|at|near)\s+([^\s]+(?:\s+[^\s]+){0,2})$`, 'iu');
+const TOLL_WITH_PLACE = new RegExp(String.raw`^(?:${TOLL}\s+${HARMED}|(?:wound|injur)e?s\s+${TOLL})\s+(?:in|at|near)\s+(\S.*)$`, 'iu');
+const PLACE = new RegExp(`^${NAME}(?:\\s+${NAME}){0,2}$`, 'u');
 
 const PAIR = String.raw`(?:,|\s+and|\s+&)\s+`;
 // Two countries or two weapons named together are one subject or one object,
@@ -439,12 +440,13 @@ const PAIR = String.raw`(?:,|\s+and|\s+&)\s+`;
 // names ("42 killed and 165 injured in wave of attacks across Iraq"). Only
 // where the grammar says so: "Ukraine fires missiles, drones hit Moscow" and
 // "Israel strikes Iran and Syria" stay split.
+const ONE_EVENT = String.raw`(?:(?:an?|the)\s+)?(?:wave\s+of\s+)?(?:(?:${COUNTRY}|${WEAPON}|suspected)\s+){0,2}(?:air)?(?:strikes?|attacks?|raids?|blasts?|explosions?|shelling|bombings?)(?:\s+(?:on|in|at|near|across)\s+[^\s]+(?:\s+[^\s]+){0,2})?`;
 const SAME_STORY_PAIRS = [
   new RegExp(String.raw`^(${COUNTRY})${PAIR}(?=${COUNTRY}\s)`, 'iu'),
   new RegExp(String.raw`^((?:${COUNTRY}\s+)?${WEAPON})${PAIR}(?=${WEAPON}\s)`, 'iu'),
   new RegExp(String.raw`(\s(?:in|by)\s+${COUNTRY})${PAIR}(?=${COUNTRY}\s+(?:air)?strikes?$)`, 'iu'),
   new RegExp(String.raw`(\s${WEAPON})\s+and\s+(?=(?:[0-9][0-9,]*\s+)?${WEAPON}(?:\s+(?:launched|fired)\s+(?:by|from)\s+${COUNTRY})?$)`, 'iu'),
-  new RegExp(String.raw`^((?:${COUNT}\s+)?(?:${PERSON}\s+)?(?:(?:are|were)\s+)?(?:killed|dead))${PAIR}(?=${TOLL}\s+(?:injured|wounded|hurt|missing)\s+in\s)`, 'iu'),
+  new RegExp(String.raw`^((?:${COUNT}\s+)?(?:${PERSON}\s+)?(?:(?:are|were)\s+)?(?:killed|dead))${PAIR}(?=${TOLL}\s+(?:injured|wounded|hurt|missing)\s+in\s+${ONE_EVENT}$)`, 'iu'),
 ];
 
 // Who said it: a source, or one or two words before "says", so that a whole
@@ -462,18 +464,19 @@ function isDetail(part, lead) {
   if (BARE_TOLL.test(part) || DIRECT_EFFECT.test(part)) return true;
   if (ATTRIBUTION.test(part)) return !CLAUSE_EVENT_WORD.test(part);
   const place = TOLL_WITH_PLACE.exec(part)?.[1];
-  return Boolean(place) && PLACELESS_TOLL.test(lead) && !CLAUSE_EVENT_WORD.test(place);
+  return Boolean(place) && PLACELESS_TOLL.test(lead) && PLACE.test(place) && !CLAUSE_EVENT_WORD.test(place);
 }
 
-// Google News ends a title with " - Outlet". "Assad Resigns" has the same shape,
-// so the name must be a known publisher, one word, or carry a media word.
-const OUTLET_WORD = /\b(?:News|Times|Post|Daily|Online|Agency|Today|Press|Herald|Tribune|Gazette|Journal|Radio|TV|Mail|Observer|Chronicle|Middle East Eye|The National)\b/;
+// Google News ends a title with " - Outlet". "Assad Resigns Today" has the same
+// shape, so the name must be a known publisher, one word, or end in a media
+// word as an outlet's name does. None may hold an event word ("Ceasefire").
+const OUTLET_NAME = new RegExp(String.raw`^(?:The\s+)?(?:Middle East Eye|National|Times\s+of\s+${NAME}|${NAME}\s+(?:Today|Post|Mail)|(?:${NAME}\s+){1,3}(?:News|Times|Daily|Online|Agency|Press|Herald|Tribune|Gazette|Journal|Radio|TV|Observer|Chronicle))(?:\s+\([^)]*\))?$`, 'u');
 function withoutOutlet(title) {
   const at = title.lastIndexOf(' - ');
   if (at < 0) return title;
   const name = title.slice(at + 3).trim();
-  const known = !/\s/.test(name) || !publisherFamilyFor(name).startsWith('label:')
-    || (OUTLET_WORD.test(name) && !CLAUSE_EVENT_WORD.test(name));
+  const known = !publisherFamilyFor(name).startsWith('label:')
+    || ((!/\s/.test(name) || OUTLET_NAME.test(name)) && !CLAUSE_EVENT_WORD.test(name));
   return known ? title.slice(0, at).trim() : title;
 }
 
