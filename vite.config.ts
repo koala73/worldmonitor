@@ -302,6 +302,7 @@ function stripStaticUmamiTagsPlugin(): Plugin {
 // standalone sign-in/MCP tabs as the live world map dashboard.
 const PAGES_WITH_OWN_HEAD_META = new Set([
   'verify.html',
+  'recap-2026.html',
   'desktop-sign-in.html',
   'mcp-grant.html',
   'mcp-upgrade.html',
@@ -1487,6 +1488,7 @@ export default defineConfig(({ mode, command }) => {
           mcpGrant: resolve(__dirname, 'mcp-grant.html'),
           mcpUpgrade: resolve(__dirname, 'mcp-upgrade.html'),
           verify: resolve(__dirname, 'verify.html'),
+          recap2026: resolve(__dirname, 'recap-2026.html'),
           desktopSignIn: resolve(__dirname, 'desktop-sign-in.html'),
         },
         output: {

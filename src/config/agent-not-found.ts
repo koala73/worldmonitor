@@ -172,6 +172,8 @@ export const AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES = [
   '/privacy',
   '/privacy-policy',
   '/pro',
+  '/recap',
+  '/recap-2026',
   '/reference',
   '/research',
   '/security',

@@ -26,6 +26,8 @@ const FIXED_LOCALE_CALLS: Record<string, number> = {
   'src/services/notifications-settings.ts': 1, // untranslated trial sentence
   'src/services/pro-business-upgrade-copy.ts': 2, // matches the /pro prices
   'src/verify-main.ts': 1,
+  'src/recap/dom.ts': 2, // /recap-2026 (English-only standalone story)
+  'src/recap/share-card-renderer.ts': 1, // /recap-2026 PNG cards (English-only)
   // Parts that code reads or lays out itself.
   'src/components/MapPopup.ts': 1,
   'src/components/OrbitalImageViewer.ts': 1,
