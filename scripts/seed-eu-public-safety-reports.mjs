@@ -489,10 +489,14 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, userAge
           const attemptTimeoutMs = Math.max(1, Math.floor(remainingMs / remainingAttempts));
           const proxyConfig = proxyUtils.parseProxyConfigForAttempt(proxyRaw, startExit + proxyRetriesUsed, { country: 'fr' });
           if (!proxyConfig) return { ok: false, errorCode: 'FETCH_ERROR' };
+          const attemptTimeoutSignal = AbortSignal.timeout(attemptTimeoutMs);
+          const attemptSignal = signal
+            ? AbortSignal.any([signal, attemptTimeoutSignal])
+            : attemptTimeoutSignal;
           let result;
           try {
             result = await proxyUtils.proxyFetch(currentUrl.href, proxyConfig, {
-              headers, signal, timeoutMs: attemptTimeoutMs, maxResponseBytes: maxBytes, truncateAtLimit: true,
+              headers, signal: attemptSignal, timeoutMs: attemptTimeoutMs, maxResponseBytes: maxBytes, truncateAtLimit: true,
             });
           } catch (err) {
             if (signal?.aborted) return { ok: false, errorCode: 'TIMEOUT' };
