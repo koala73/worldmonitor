@@ -113,11 +113,16 @@ async function renderFares(origin: string, destination: string, requestedDate?: 
     return `<div class="flight-answer-section">${header}${rows}${gfResult.degraded ? '<div class="flight-answer-warning">Partial results</div>' : ''}</div>`;
   }
 
+  const gflFallbackLink = `<a href="${gflLink}" target="_blank" rel="noopener">Search Google Flights instead →</a>`;
+  // The TravelPayouts fallback is a Pro route: for anyone else it answers 401,
+  // which would read as a provider outage.
+  if (!hasPremiumAccess(getAuthState())) {
+    return `<div class="flight-answer-section">${header}${empty(`No live fares for ${escapeHtml(origin)} → ${escapeHtml(destination)} right now. ${gflFallbackLink}`)}</div>`;
+  }
   // Fallback to TravelPayouts. Demo data is gated behind an explicit
   // server-side AVIATION_DEMO_PRICES=1 (issue #3756), so the distinct
   // degraded states are named, not folded into one "Indicative prices" note.
   const { quotes, isDemoMode, degraded, error } = await fetchFlightPrices({ origin, destination, departureDate: date });
-  const gflFallbackLink = `<a href="${gflLink}" target="_blank" rel="noopener">Search Google Flights instead →</a>`;
   if (!quotes.length) {
     const route = `${escapeHtml(origin)} → ${escapeHtml(destination)}`;
     let msg: string;

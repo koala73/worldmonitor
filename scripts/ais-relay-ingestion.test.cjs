@@ -1517,6 +1517,55 @@ test('Google Flights pages or rows in an unexpected shape fail instead of readin
   }
 });
 
+// From the relay's Railway address Google serves the results page with the
+// shopping payload cut to its two header entries (2027-01-02: every route,
+// both IP families). A genuine no-flights page keeps ~24 entries. The single
+// search retries through the residential proxy; the 31-page date search does
+// not, because each page is 2-3 MB of proxy traffic.
+const GOOGLE_WITHHELD_PAGE = googlePage('[[null,null,0,"token"],[[8]]]');
+
+test('a withheld Google Flights page is a failure, and a single search retries it through the proxy', async () => {
+  const noProxy = spawnRelay({
+    RELAY_GOOGLE_FLIGHTS_RATE_LIMIT_MAX: '1000',
+    RELAY_TEST_GOOGLE_STATUS_SEQUENCE: '200',
+    RELAY_TEST_GOOGLE_BODY_SEQUENCE: JSON.stringify([GOOGLE_WITHHELD_PAGE]),
+    PROXY_URL: '',
+  });
+  try {
+    const { port } = await noProxy.ready;
+    const withheld = await get(port, '/google-flights/search?origin=LHR&destination=DXB&departure_date=2026-11-15');
+    assert.equal(withheld.status, 502, 'a withheld page must not read as zero flights');
+    assert.match(JSON.parse(withheld.body).error, /Google Flights withheld the results/);
+  } finally {
+    await stop(noProxy.child);
+  }
+
+  const proxied = spawnRelay({
+    RELAY_GOOGLE_FLIGHTS_RATE_LIMIT_MAX: '1000',
+    RELAY_TEST_GOOGLE_STATUS_SEQUENCE: Array(9).fill('200').join(','),
+    RELAY_TEST_GOOGLE_BODY_SEQUENCE: JSON.stringify(Array(9).fill(GOOGLE_WITHHELD_PAGE)),
+    PROXY_URL: 'user:pass@127.0.0.1:9',
+    // A consent redirect first, then the full page: one redirect is retried.
+    RELAY_TEST_GOOGLE_PROXY_SEQUENCE: JSON.stringify([
+      { status: 302, location: 'https://www.google.com/sgsync?url=x' },
+      { status: 200, body: googleShoppingPage([[googleFlightRow()]]) },
+    ]),
+  });
+  try {
+    const { port } = await proxied.ready;
+    const found = await get(port, '/google-flights/search?origin=LHR&destination=DXB&departure_date=2026-11-16');
+    assert.equal(found.status, 200, found.body);
+    const [flight] = JSON.parse(found.body).flights;
+    assert.equal(flight.price, 512);
+
+    const dates = await get(port, '/google-flights/search-dates?origin=LHR&destination=DXB&start_date=2026-11-15&end_date=2026-11-22');
+    assert.equal(dates.status, 502, 'the date search reports the withheld pages instead of buying 8 proxied pages');
+    assert.match(JSON.parse(dates.body).error, /Google Flights withheld the results/);
+  } finally {
+    await stop(proxied.child);
+  }
+});
+
 // A relay deploy starts with an empty in-memory feed and waits
 // TELEGRAM_STARTUP_DELAY_MS before its first poll. On 2026-10-27 that left
 // /telegram/feed answering `enabled: true, items: []` for 3 minutes, and every

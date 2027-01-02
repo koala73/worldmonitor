@@ -16036,7 +16036,8 @@ function buildGfSearchUrl(params) {
   if (roundTrip) bytes.push(...leg(returnDate, destination, origin));
   for (let i = 0; i < adults; i++) bytes.push(...gfInt(8, 1));
   bytes.push(...gfInt(9, gfCabinClass(cabinClass)), ...gfInt(19, roundTrip ? 1 : 2));
-  return `${GF_PAGE_URL}?tfs=${Buffer.from(bytes).toString('base64url')}&hl=en&gl=us&curr=USD`;
+  // ucbcb=1 answers the consent interstitial a proxied request is sent to.
+  return `${GF_PAGE_URL}?tfs=${Buffer.from(bytes).toString('base64url')}&hl=en&gl=us&curr=USD&ucbcb=1`;
 }
 
 /**
@@ -16060,6 +16061,9 @@ function readGfPayload(html) {
     throw new Error('Google Flights returned an unreadable results page');
   }
   if (!Array.isArray(data)) throw new Error('Google Flights returned an unrecognized payload');
+  // Google answers datacenter addresses with the payload cut to its two header
+  // entries; a genuine no-flights page still carries ~24.
+  if (data.length < 3) throw Object.assign(new Error('Google Flights withheld the results from this address'), { gfWithheld: true });
   return data;
 }
 
@@ -16138,11 +16142,22 @@ function selectGfFlights(flights, { departureWindow, sortBy }) {
  * Fetch and parse one results page. Throws `Google Flights returned …` for
  * provider failures and arms the global cooldown on 429.
  */
-async function fetchGfFlights(params, signal) {
+async function fetchGfFlights(params, signal, { proxyWithheld = false } = {}) {
   const { gfResp, html } = await withGfPageSlot(signal, async () => {
     const gfResp = await fetch(buildGfSearchUrl(params), { headers: GF_HEADERS, signal });
     return { gfResp, html: gfResp.ok ? await gfResp.text() : '' };
   });
+  if (gfResp.ok && proxyWithheld && PROXY_URL) {
+    try {
+      return parseGfFlights(html);
+    } catch (err) {
+      if (!err?.gfWithheld) {
+        recordRelayOutcome('googleFlights', 'terminalFailure');
+        throw err;
+      }
+      return fetchGfFlightsViaProxy(params, signal);
+    }
+  }
   if (gfResp.status === 429) {
     gfGlobal429Until = Date.now() + GF_429_COOLDOWN_MS;
     console.warn(`[Google Flights] 429 — global cooldown ${GF_429_COOLDOWN_MS / 1000}s`);
@@ -16164,6 +16179,49 @@ async function fetchGfFlights(params, signal) {
     recordRelayOutcome('googleFlights', 'terminalFailure');
     throw err;
   }
+}
+
+// A results page is 2-3 MB of residential-proxy traffic, so only the single
+// search takes this path. Google sometimes sends a proxied request through a
+// cookie-sync redirect instead; one more attempt gets a page (9 of 10 fetches
+// returned results on the first try, 2027-01-02).
+const GF_PROXY_ATTEMPTS = 2;
+const GF_PROXY_MAX_BYTES = 8 * 1024 * 1024;
+
+async function fetchGfFlightsViaProxy(params, signal) {
+  const { proxyFetch } = require('./_proxy-utils.cjs');
+  const proxy = { ...parseProxyUrl(PROXY_URL), tls: true };
+  let status = 0;
+  for (let attempt = 0; attempt < GF_PROXY_ATTEMPTS; attempt++) {
+    signal.throwIfAborted();
+    let resp;
+    try {
+      resp = await withGfPageSlot(signal, () => proxyFetch(buildGfSearchUrl(params), proxy, {
+        accept: GF_HEADERS.Accept,
+        headers: GF_HEADERS,
+        maxResponseBytes: GF_PROXY_MAX_BYTES,
+        timeoutMs: GF_PAGE_TIMEOUT_MS,
+        signal,
+      }));
+    } catch (err) {
+      if (signal.aborted) throw err;
+      recordRelayOutcome('googleFlights', 'terminalFailure');
+      throw new Error('Google Flights withheld the results and the proxy request failed');
+    }
+    status = resp.status;
+    if (status >= 300 && status < 400) continue;
+    if (!resp.ok) break;
+    try {
+      return parseGfFlights(resp.buffer.toString('utf8'));
+    } catch (err) {
+      if (!err?.gfWithheld) {
+        recordRelayOutcome('googleFlights', 'terminalFailure');
+        throw err;
+      }
+    }
+  }
+  recordRelayOutcome('googleFlights', 'terminalFailure');
+  throw new Error(`Google Flights withheld the results, also through the proxy${status ? ` (${status})` : ''}`);
 }
 
 function recordGfFailure(err) {
@@ -16220,7 +16278,7 @@ async function handleGoogleFlightsSearch(req, res) {
       airlines: gfParseAirlines(url.searchParams.getAll('airlines')),
       passengers: url.searchParams.get('passengers') || '1',
     };
-    const flights = selectGfFlights(await fetchGfFlights(params, AbortSignal.timeout(GF_PAGE_TIMEOUT_MS)), {
+    const flights = selectGfFlights(await fetchGfFlights(params, AbortSignal.timeout(GF_PAGE_TIMEOUT_MS), { proxyWithheld: true }), {
       departureWindow: url.searchParams.get('departure_window') || '',
       sortBy: url.searchParams.get('sort_by') || '',
     });

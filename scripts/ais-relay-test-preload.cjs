@@ -133,6 +133,23 @@ function request({ callback, statusCode, body = '', headers = {}, error = null, 
   return req;
 }
 
+// Proxied Google Flights pages, one per proxyFetch call: { status, body?, location? }.
+if (process.env.RELAY_TEST_GOOGLE_PROXY_SEQUENCE) {
+  const proxyResponses = JSON.parse(process.env.RELAY_TEST_GOOGLE_PROXY_SEQUENCE);
+  const proxyUtils = require('./_proxy-utils.cjs');
+  proxyUtils.proxyFetch = async (url) => {
+    if (!String(url).includes('/travel/flights/search')) throw new Error('unexpected proxied URL in test');
+    const next = proxyResponses.shift() || { status: 502, body: '' };
+    const buffer = Buffer.from(next.body || '', 'utf8');
+    return {
+      ok: next.status >= 200 && next.status < 300,
+      status: next.status,
+      headers: next.location ? { location: next.location } : {},
+      buffer,
+    };
+  };
+}
+
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   const target = String(url);

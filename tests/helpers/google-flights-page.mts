@@ -76,6 +76,8 @@ export function loadGoogleFlightsRelay(provider: typeof fetch, outcomes: string[
   if (start < 0 || end < start) throw new Error('Google Flights section markers moved');
   return runInNewContext(`${source.slice(start, end)}\n({ search: handleGoogleFlightsSearch, dates: handleGoogleFlightsDates })`, {
     URL, Date, AbortSignal, Buffer, process: { env: {} }, console: { warn() {}, error() {} },
+    // No residential proxy: the withheld-page retry is covered by ais-relay-ingestion.test.cjs.
+    PROXY_URL: '', parseProxyUrl() { throw new Error('no proxy in this harness'); },
     fetch: provider, incrementRelayMetric() {}, recordRelayOutcome(_route: string, outcome: string) { outcomes.push(outcome); },
   }) as { search: RelayHandler; dates: RelayHandler };
 }

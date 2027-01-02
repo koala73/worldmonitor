@@ -156,7 +156,18 @@ describe('flight answers in the search palette', () => {
     expect((document.activeElement as HTMLElement | null)?.dataset.flightDate).toBe(date);
   });
 
-  it('falls back to the second fare source and names why there are no prices', async () => {
+  it('sends a free user to Google Flights when it has no fares, without calling the Pro fare source', async () => {
+    fetchGoogleFlights.mockResolvedValue({ flights: [], degraded: true });
+
+    mountFlightAnswer(container, { kind: 'route', origin: 'LHR', destination: 'DXB' });
+
+    await vi.waitFor(() => expect(container.textContent).toContain('No live fares for LHR → DXB right now.'));
+    expect(container.querySelector('a')?.textContent).toContain('Search Google Flights instead');
+    expect(fetchFlightPrices).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the second fare source for a Pro user and names why there are no prices', async () => {
+    premium.value = true;
     fetchGoogleFlights.mockResolvedValue({ flights: [], degraded: true });
     fetchFlightPrices.mockResolvedValue({ quotes: [], isDemoMode: false, isIndicative: false, provider: '', degraded: true, error: 'upstream_error' });
 
