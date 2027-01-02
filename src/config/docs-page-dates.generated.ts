@@ -500,7 +500,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "zh/architecture-topics/seed-pipeline-and-edge": {"datePublished":"2026-11-13","dateModified":"2026-12-20"},
   "zh/armed-conflicts-python": {"datePublished":"2026-12-01","dateModified":"2026-12-01"},
   "zh/authentication": {"datePublished":"2026-07-11","dateModified":"2026-07-11"},
-  "zh/changelog": {"datePublished":"2026-07-11","dateModified":"2027-01-01"},
+  "zh/changelog": {"datePublished":"2026-07-11","dateModified":"2027-01-02"},
   "zh/china-corporate-disclosures": {"datePublished":"2026-07-30","dateModified":"2026-11-02"},
   "zh/china-data-coverage": {"datePublished":"2026-07-30","dateModified":"2026-10-28"},
   "zh/china-decision-signals": {"datePublished":"2026-07-26","dateModified":"2026-09-12"},
