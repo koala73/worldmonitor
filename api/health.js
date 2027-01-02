@@ -4856,9 +4856,16 @@ function isCascadeCovered(name, hasData, keyStrens, keyErrors) {
 
 // Closed map of upstream failure codes whose remedy is an operator action, not
 // a retry: the upstream account refused the credential/billing state itself.
+const X_CREDITS_ACTION = 'Top up the X API plan at console.x.com; polling resumes automatically';
+const X_TOKEN_ACTION = 'Check X_BEARER_TOKEN on Railway and replace it if X revoked it';
 const OPERATOR_ACTION_CODES = new Map([
-  ['X_CREDITS_EXHAUSTED', 'Top up the X API plan at console.x.com; polling resumes automatically'],
-  ['JMOD_X_HTTP_402', 'Top up the X API plan at console.x.com; polling resumes automatically'],
+  ['X_CREDITS_EXHAUSTED', X_CREDITS_ACTION],
+  ['JMOD_X_HTTP_402', X_CREDITS_ACTION],
+  ['X_AUTH_FAILED', X_TOKEN_ACTION],
+  ['JMOD_X_AUTH_MISSING', X_TOKEN_ACTION],
+  ['JMOD_X_HTTP_401', X_TOKEN_ACTION],
+  ['JMOD_X_HTTP_403', X_TOKEN_ACTION],
+  ['X_MEMBERSHIP_DRIFT', 'Run scripts/verify-x-accounts.mjs and repair the X List'],
 ]);
 
 function classifyKey(name, redisKey, opts, ctx) {
@@ -6758,6 +6765,14 @@ function parseAlertedIncidents(raw) {
   }
 }
 
+// The name an incident is recorded under once Sentry accepted it. A failure
+// that only the operator can clear carries its cause, so an earlier warning
+// with the same status cannot hide it.
+function incidentRecordKey(key, checks) {
+  const check = checks[key.slice(0, key.lastIndexOf(':'))];
+  return check?.operatorAction ? `${key}:${check.errorCode}` : key;
+}
+
 function pendingIncidentKeys(alertedRaw, sigKeys) {
   const alerted = new Set(parseAlertedIncidents(alertedRaw) ?? []);
   return sigKeys.filter((key) => !alerted.has(key));
@@ -6866,7 +6881,7 @@ async function reportSourceIncident(key, checks, ctx, capture = captureSilentErr
   return await capture(new Error(`Health source incident: ${name} ${status}`), {
     level: operatorAction ? 'error' : 'warning',
     fingerprint: operatorAction
-      ? ['health-source-incident', name, status, 'action-required']
+      ? ['health-source-incident', name, status, 'action-required', String(check.errorCode)]
       : ['health-source-incident', name, status],
     tags: {
       health_source: name,
@@ -7639,13 +7654,18 @@ export async function handleHealth(req, ctx, options = {}) {
         && Array.isArray(result) && result[1] && !result[1].error
         && parseAlertedIncidents(result[1].result) !== null) {
         const alertedRaw = result[1].result ?? null;
-        const pending = reportableIncidentKeys(pendingIncidentKeys(alertedRaw, diagnostics.sigKeys), checks);
+        const recordKey = (key) => incidentRecordKey(key, checks);
+        const recordKeys = diagnostics.sigKeys.map(recordKey);
+        const unreported = new Set(pendingIncidentKeys(alertedRaw, recordKeys));
+        const pending = reportableIncidentKeys(
+          diagnostics.sigKeys.filter((key) => unreported.has(recordKey(key))), checks,
+        );
         const outcomes = await Promise.all(pending.map((key) => (
           reportSourceIncident(key, checks, ctx, options.captureIncident).catch(() => false)
         )));
-        const delivered = pending.filter((_, index) => outcomes[index]);
+        const delivered = pending.filter((_, index) => outcomes[index]).map(recordKey);
         alertCommands.push(['SET', HEALTH_INCIDENT_ALERTS_KEY,
-          JSON.stringify(nextAlertedIncidents(alertedRaw, diagnostics.sigKeys, delivered)),
+          JSON.stringify(nextAlertedIncidents(alertedRaw, recordKeys, delivered)),
           'EX', HEALTH_INCIDENT_ALERTS_TTL_SECONDS]);
       }
     } else {

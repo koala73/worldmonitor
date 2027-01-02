@@ -18,6 +18,7 @@ export class XIntelPanel extends Panel {
   private tabsEl: HTMLElement | null = null;
   private relayEnabled = true;
   private noticeInput: XFeedNoticeInput = {};
+  private shownNotice: ReturnType<typeof xFeedStatusNotice>['kind'] | null = null;
 
   constructor() {
     super({
@@ -70,6 +71,7 @@ export class XIntelPanel extends Panel {
     // X_ENABLED check), so this is reachable, not theoretical.
     if (!this.relayEnabled || response.error) {
       this.items = [];
+      this.shownNotice = null;
       this.setCount(0);
       this.setContentNodes(
         h('div', { className: 'empty-state error' },
@@ -81,6 +83,12 @@ export class XIntelPanel extends Panel {
 
     this.items = (response.items || []).filter(item => item.contentState !== 'deleted');
     this.renderItems();
+  }
+
+  /** Posts stay on screen when a refresh fails, so the notice has to age by itself. */
+  public refreshStatusNotice(): void {
+    if (this.shownNotice === null) return;
+    if (xFeedStatusNotice(this.noticeInput).kind !== this.shownNotice) this.renderItems();
   }
 
   private renderItems(): void {
@@ -107,6 +115,7 @@ export class XIntelPanel extends Panel {
 
   private buildStatusNotice(): HTMLElement | null {
     const { kind, lastUpdate } = xFeedStatusNotice(this.noticeInput);
+    this.shownNotice = kind;
     if (kind === 'none') return null;
     if (kind === 'paused') {
       return h('div', { className: 'x-intel-degraded x-intel-paused', role: 'status' },

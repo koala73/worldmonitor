@@ -65,6 +65,21 @@ test('exhausted X credits surface as an operator action, not only a warning', ()
     errorCode: 'X_CREDITS_EXHAUSTED',
   }]);
 
+  // Every other failure only the owner can clear names its own fix.
+  for (const [errorCode, action] of [
+    ['X_AUTH_FAILED', /X_BEARER_TOKEN/], ['X_MEMBERSHIP_DRIFT', /verify-x-accounts/],
+    ['JMOD_X_AUTH_MISSING', /X_BEARER_TOKEN/], ['JMOD_X_HTTP_401', /X_BEARER_TOKEN/], ['JMOD_X_HTTP_403', /X_BEARER_TOKEN/],
+  ]) {
+    const failed = __testing__.classifyKey('xFeed', HEALTH_CACHE_KEY, { allowOnDemand: false }, {
+      now: NOW,
+      keyStrens: new Map([[HEALTH_CACHE_KEY, 1024]]),
+      keyErrors: new Map(),
+      keyMetaValues: new Map([[HEALTH_META_KEY, JSON.stringify({ ...meta, errorCode })]]),
+      keyMetaErrors: new Map(),
+    });
+    assert.match(failed.operatorAction ?? '', action, errorCode);
+  }
+
   // A transient failure carries no operator action.
   const transient = __testing__.classifyKey('xFeed', HEALTH_CACHE_KEY, { allowOnDemand: false }, {
     now: NOW,
@@ -90,7 +105,7 @@ test('an operator-action incident pages as an error with its own fingerprint', a
   }, undefined, capture);
   assert.equal(captured.level, 'error');
   assert.equal(captured.tags.health_action_required, 'true');
-  assert.deepEqual(captured.fingerprint, ['health-source-incident', 'xFeed', 'SEED_ERROR', 'action-required']);
+  assert.deepEqual(captured.fingerprint, ['health-source-incident', 'xFeed', 'SEED_ERROR', 'action-required', 'X_CREDITS_EXHAUSTED']);
   assert.equal(captured.extra.operatorAction, 'Top up the X API plan');
 
   await __testing__.reportSourceIncident('xFeed:SEED_ERROR', {
