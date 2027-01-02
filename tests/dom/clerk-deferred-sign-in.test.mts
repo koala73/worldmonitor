@@ -1018,6 +1018,24 @@ describe('Sign In clicked before Clerk loads', () => {
       expect(notice()).toBeNull();
     });
 
+    it('still reports the failure when another attempt starts during the server probe', async () => {
+      const clerk = await loadClerkWithServer(true);
+      let answer!: (response: Response) => void;
+      vi.mocked(fetch).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      const first = clerk.openSignUp();
+      await vi.advanceTimersByTimeAsync(0);
+      scripts.find(script => script.src.includes('/@clerk/ui@'))!.dispatchEvent(new Event('error'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetch).toHaveBeenCalledWith('/build-hash.txt', expect.anything());
+      installFakeClerk(null);
+      const second = clerk.openSignIn();
+      answer(new Response(null, { status: 200 }));
+      await first;
+      await second;
+      expect(console.error).toHaveBeenCalledExactlyOnceWith('[clerk] open-sign-up failed (clerk-load-failed):', expect.anything());
+      expect(notice()).toBeNull();
+    });
+
     it('drops an old failure notice when the visitor starts again elsewhere', async () => {
       const clerk = await loadClerkWithServer(false);
       const first = clerk.openSignUp();

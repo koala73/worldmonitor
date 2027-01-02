@@ -856,17 +856,18 @@ function openClerkSurface(
   // Clerk never loaded, so its hosted page cannot be offered. Say whether the
   // connection or a blocker is the likely cause, and let the visitor retry.
   const onLoadFail = async (err: unknown): Promise<void> => {
+    endRetry();
+    if (signal.aborted) return;
     // The probe is same-origin, and the desktop app answers it from its own bundle.
     const serverReached = err instanceof SiteDataBlockedError || isDesktopRuntime()
       ? undefined
       : await serverAnswers();
-    endRetry();
-    if (signal.aborted) return;
     reportClerkSurfaceFailure(action, 'clerk-load-failed', err, {
       ...defaultSurfaceFailureEffects,
       notify: (message) => {
-        // A slow preload can still sign the visitor in while the probe runs.
-        if (typeof document === 'undefined' || clerkInstance?.user) return;
+        // While the probe ran, the visitor may have started again or a slow
+        // preload may have signed them in. The failure is still captured.
+        if (typeof document === 'undefined' || signal.aborted || clerkInstance?.user) return;
         const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, {
           label: 'Try again',
           onClick: () => { if (!clerkInstance?.user) void openClerkSurface(action, source); },
