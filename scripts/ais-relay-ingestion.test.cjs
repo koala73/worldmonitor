@@ -7,6 +7,8 @@ const zlib = require('node:zlib');
 const { gzipSync, gunzipSync } = zlib;
 const http = require('node:http');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 const test = require('node:test');
@@ -1540,11 +1542,15 @@ test('a withheld Google Flights page is a failure, and a single search retries i
     await stop(noProxy.child);
   }
 
+  const proxyLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gf-proxy-')), 'calls.jsonl');
+  const proxyCalls = () => (fs.existsSync(proxyLog) ? fs.readFileSync(proxyLog, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
   const proxied = spawnRelay({
     RELAY_GOOGLE_FLIGHTS_RATE_LIMIT_MAX: '1000',
     RELAY_TEST_GOOGLE_STATUS_SEQUENCE: Array(9).fill('200').join(','),
     RELAY_TEST_GOOGLE_BODY_SEQUENCE: JSON.stringify(Array(9).fill(GOOGLE_WITHHELD_PAGE)),
-    PROXY_URL: 'user:pass@127.0.0.1:9',
+    // A plain-HTTP proxy keeps its connection type: forcing TLS would fail it.
+    PROXY_URL: 'http://user:pass@127.0.0.1:9',
+    RELAY_TEST_GOOGLE_PROXY_LOG: proxyLog,
     // A consent redirect first, then the full page: one redirect is retried.
     RELAY_TEST_GOOGLE_PROXY_SEQUENCE: JSON.stringify([
       { status: 302, location: 'https://www.google.com/sgsync?url=x' },
@@ -1557,10 +1563,12 @@ test('a withheld Google Flights page is a failure, and a single search retries i
     assert.equal(found.status, 200, found.body);
     const [flight] = JSON.parse(found.body).flights;
     assert.equal(flight.price, 512);
+    assert.deepEqual(proxyCalls(), [{ tls: false }, { tls: false }], 'one redirect retried, over the configured plain-HTTP proxy');
 
     const dates = await get(port, '/google-flights/search-dates?origin=LHR&destination=DXB&start_date=2026-11-15&end_date=2026-11-22');
     assert.equal(dates.status, 502, 'the date search reports the withheld pages instead of buying 8 proxied pages');
     assert.match(JSON.parse(dates.body).error, /Google Flights withheld the results/);
+    assert.equal(proxyCalls().length, 2, 'the date search sends no page through the proxy');
   } finally {
     await stop(proxied.child);
   }

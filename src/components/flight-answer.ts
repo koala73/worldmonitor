@@ -117,7 +117,7 @@ async function renderFares(origin: string, destination: string, requestedDate?: 
   // The TravelPayouts fallback is a Pro route: for anyone else it answers 401,
   // which would read as a provider outage.
   if (!hasPremiumAccess(getAuthState())) {
-    return `<div class="flight-answer-section">${header}${empty(`No live fares for ${escapeHtml(origin)} → ${escapeHtml(destination)} right now. ${gflFallbackLink}`)}</div>`;
+    return `<div class="flight-answer-section" data-flight-fare-plan-gate>${header}${empty(`No live fares for ${escapeHtml(origin)} → ${escapeHtml(destination)} right now. ${gflFallbackLink}`)}</div>`;
   }
   // Fallback to TravelPayouts. Demo data is gated behind an explicit
   // server-side AVIATION_DEMO_PRICES=1 (issue #3756), so the distinct
@@ -185,7 +185,8 @@ function render(lookup: FlightLookup): Promise<string> {
 
 export function mountFlightAnswer(container: HTMLElement, lookup: FlightLookup): FlightAnswerHandle {
   let generation = 0;
-  // The lookup the upgrade prompt is standing in for, while it is on screen.
+  // The lookup waiting on the plan: the status upgrade prompt, or a fare list
+  // that skipped the Pro fare source. Cleared once anything else is drawn.
   let gated: FlightLookup | null = null;
   let stopWatchingPlan: (() => void) | null = null;
 
@@ -195,17 +196,21 @@ export function mountFlightAnswer(container: HTMLElement, lookup: FlightLookup):
     if (gated && hasPremiumAccess(getAuthState())) run(gated);
   };
 
+  const waitForPlan = (current: FlightLookup): void => {
+    gated = current;
+    if (!stopWatchingPlan) {
+      const stopAuth = subscribeAuthState(onPlanChange);
+      const stopEntitlement = onEntitlementChange(onPlanChange);
+      stopWatchingPlan = () => { stopAuth(); stopEntitlement(); };
+    }
+  };
+
   const run = (current: FlightLookup): void => {
     const mine = ++generation;
     gated = null;
     if (current.kind === 'status' && !hasPremiumAccess(getAuthState())) {
       renderUpgrade(container, current.flightNumber);
-      gated = current;
-      if (!stopWatchingPlan) {
-        const stopAuth = subscribeAuthState(onPlanChange);
-        const stopEntitlement = onEntitlementChange(onPlanChange);
-        stopWatchingPlan = () => { stopAuth(); stopEntitlement(); };
-      }
+      waitForPlan(current);
       return;
     }
     // Replacing a focused date chip drops focus to <body>, where the palette
@@ -222,6 +227,7 @@ export function mountFlightAnswer(container: HTMLElement, lookup: FlightLookup):
     ).then((html) => {
       if (mine !== generation) return;
       setTrustedHtml(container, trustedHtml(html, 'flight answer built from escaped service fields'));
+      if (container.querySelector('[data-flight-fare-plan-gate]')) waitForPlan(current);
       if (hadFocus && document.activeElement === container && current.kind === 'route' && current.date) {
         container.querySelector<HTMLElement>(`[data-flight-date="${current.date}"]`)?.focus({ preventScroll: true });
       }

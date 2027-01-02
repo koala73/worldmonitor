@@ -137,8 +137,11 @@ function request({ callback, statusCode, body = '', headers = {}, error = null, 
 if (process.env.RELAY_TEST_GOOGLE_PROXY_SEQUENCE) {
   const proxyResponses = JSON.parse(process.env.RELAY_TEST_GOOGLE_PROXY_SEQUENCE);
   const proxyUtils = require('./_proxy-utils.cjs');
-  proxyUtils.proxyFetch = async (url) => {
+  // One JSON line per call, so a test can count them and read the connection type.
+  const proxyLog = process.env.RELAY_TEST_GOOGLE_PROXY_LOG;
+  proxyUtils.proxyFetch = async (url, proxyConfig) => {
     if (!String(url).includes('/travel/flights/search')) throw new Error('unexpected proxied URL in test');
+    if (proxyLog) fs.appendFileSync(proxyLog, `${JSON.stringify({ tls: proxyConfig?.tls })}\n`);
     const next = proxyResponses.shift() || { status: 502, body: '' };
     const buffer = Buffer.from(next.body || '', 'utf8');
     return {

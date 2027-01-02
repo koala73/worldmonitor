@@ -166,6 +166,21 @@ describe('flight answers in the search palette', () => {
     expect(fetchFlightPrices).not.toHaveBeenCalled();
   });
 
+  it('tries the Pro fare source once a plan that was still loading turns out to be Pro', async () => {
+    fetchGoogleFlights.mockResolvedValue({ flights: [], degraded: true });
+    fetchFlightPrices.mockResolvedValue({ quotes: [], isDemoMode: false, isIndicative: false, provider: '', degraded: true, error: 'upstream_error' });
+    mountFlightAnswer(container, { kind: 'route', origin: 'LHR', destination: 'DXB' });
+    await vi.waitFor(() => expect(container.textContent).toContain('No live fares for LHR → DXB right now.'));
+
+    premium.value = true;
+    for (const listener of entitlementListeners) listener();
+    await vi.waitFor(() => expect(container.textContent).toContain('temporarily unavailable'));
+    expect(fetchFlightPrices).toHaveBeenCalledTimes(1);
+
+    for (const listener of [...authListeners, ...entitlementListeners]) listener();
+    expect(fetchFlightPrices).toHaveBeenCalledTimes(1);
+  });
+
   it('falls back to the second fare source for a Pro user and names why there are no prices', async () => {
     premium.value = true;
     fetchGoogleFlights.mockResolvedValue({ flights: [], degraded: true });

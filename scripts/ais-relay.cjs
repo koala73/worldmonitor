@@ -16190,7 +16190,9 @@ const GF_PROXY_MAX_BYTES = 8 * 1024 * 1024;
 
 async function fetchGfFlightsViaProxy(params, signal) {
   const { proxyFetch } = require('./_proxy-utils.cjs');
-  const proxy = { ...parseProxyUrl(PROXY_URL), tls: true };
+  // parseProxyUrl already sets tls per format (https:// and Decodo's
+  // host:port:user:pass are TLS); forcing it would break an http:// proxy.
+  const proxy = parseProxyUrl(PROXY_URL);
   let status = 0;
   for (let attempt = 0; attempt < GF_PROXY_ATTEMPTS; attempt++) {
     signal.throwIfAborted();
