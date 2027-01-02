@@ -702,13 +702,15 @@
           "seenAt": "2026-11-29T11:07:54.699Z",
           "observedScore": 83,
           "scoreNow": 83,
-          "reaches": "none"
+          "reaches": "local",
+          "repeatOf": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News"
         }
       ],
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-20"
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2027-01-02"
       },
       "matches": [
         {
@@ -716,6 +718,18 @@
           "earlier": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News",
           "similarity": 0.6003043414256095,
           "same": false
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
+          "earlier": [
+            "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News"
+          ],
+          "votes": [
+            1,
+            1
+          ]
         }
       ]
     },

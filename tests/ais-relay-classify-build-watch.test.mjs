@@ -446,3 +446,50 @@ test('a failed read of full, when only another edition was rebuilt, still gets a
   assert.deepEqual(held.editions, [], 'the failed ordering read set a retry wait');
   assert.deepEqual(digest.requests, ['full']);
 });
+
+test('a stale digest body older than the build stamp is retried instead of consuming the new build', async (t) => {
+  const staleAt = Date.now() - 16 * 60_000;
+  const freshAt = Date.now() - 20_000;
+  const stamps = { full: freshAt };
+  const { digest, built, watch, output } = await startRelay(t, stamps);
+  // API briefly returns the previous 15-minute-old digest body after the new stamp landed.
+  built.at = staleAt;
+
+  const first = await watch();
+  assert.deepEqual(first.editions, ['full'], output());
+  assert.deepEqual(digest.requests, ['full']);
+
+  // Held during the short stale-body retry wait.
+  const waiting = await watch();
+  assert.deepEqual(waiting.editions, [], 'waits before retrying stale digest body');
+
+  // Once the API serves the new build body, the retry classifies it and settles the stamp.
+  built.at = freshAt;
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const retried = await watch();
+  assert.deepEqual(retried.editions, ['full'], 'retries and classifies the fresh build body');
+  assert.deepEqual(digest.requests, ['full', 'full']);
+
+  // Now that the fresh body has been classified, another watch does not re-read.
+  const settled = await watch();
+  assert.deepEqual(settled.editions, [], 'settled once digest body caught up to stamp');
+});
+
+test('stale-body retries are bounded so a stuck cache cannot loop indefinitely', async (t) => {
+  const staleAt = Date.now() - 16 * 60_000;
+  const freshAt = Date.now() - 20_000;
+  const stamps = { full: freshAt };
+  const { digest, built, watch } = await startRelay(t, stamps);
+  built.at = staleAt;
+
+  // 1 initial read + DIGEST_BUILD_STALE_MAX_RETRIES (3) retries = 4 reads total, then settled.
+  for (let i = 0; i < 4; i += 1) {
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, 220));
+    const pass = await watch();
+    assert.deepEqual(pass.editions, ['full'], `attempt ${i + 1} reads full`);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const afterCap = await watch();
+  assert.deepEqual(afterCap.editions, [], 'stops retrying after max stale-body retries');
+  assert.equal(digest.requests.length, 4);
+});
