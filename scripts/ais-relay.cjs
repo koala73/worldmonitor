@@ -298,6 +298,7 @@ function safeInt(envVal, fallback, min) {
 // for an unbounded time — the one failure that hides itself. Wall time is still
 // recorded, but only ever to show an operator an age or a timestamp.
 const monoNow = () => performance.now();
+const relayStartedMono = monoNow();
 
 // Retry-After is either delta-seconds or an HTTP-date. Only those two documented
 // forms are accepted and the result is capped at a day: a malformed or hostile
@@ -318,6 +319,18 @@ function parseRetryAfterHeaderMs(raw) {
 }
 const MAX_VESSELS = safeInt(process.env.AIS_MAX_VESSELS, 20000, 1000);
 const MAX_VESSEL_HISTORY = safeInt(process.env.AIS_MAX_VESSEL_HISTORY, 20000, 1000);
+// Expected floor for ships heard in the last DENSITY_WINDOW. Pelyr held ~49,400
+// ships on 2026-12-30 and 16,000-18,400 from 2026-12-31, so the floor sits
+// below that settled volume: a further collapse flips /health to degraded
+// instead of passing unnoticed. `AIS_MIN_VESSELS=0` disables the check.
+const AIS_MIN_VESSELS = safeInt(
+  process.env.AIS_MIN_VESSELS,
+  10_000,
+  0,
+);
+// The vessel table starts empty, so the floor only applies after the relay has
+// been up long enough to hear its normal fleet.
+const AIS_VOLUME_SETTLE_MS = safeInt(process.env.AIS_VOLUME_SETTLE_MS, 5 * 60_000, 0);
 // Last fixes for the dark-ship check, kept for LAST_FIX_RETENTION_MS. A worldwide
 // feed sends ~44,000 distinct ships every 6 minutes, so a 20,000 cap kept under
 // 3 minutes of fixes and no return after an hour of silence could ever be seen.
@@ -1462,6 +1475,18 @@ function getAisSources() {
   return aisFeeds
     .filter((feed) => feed.lastObservedMono && monoNow() - feed.lastObservedMono <= CANDIDATE_RETENTION_MS)
     .map((feed) => feed.id);
+}
+
+/**
+ * Whether the published vessel table has fallen below the expected volume.
+ * Settles after AIS_VOLUME_SETTLE_MS so a cold relay is not flagged before
+ * it can hear its normal fleet; `AIS_MIN_VESSELS=0` disables the check.
+ */
+function getAisVolumeStatus(aisEnabled) {
+  const volumeLow = Boolean(aisEnabled) && AIS_MIN_VESSELS > 0
+    && monoNow() - relayStartedMono >= AIS_VOLUME_SETTLE_MS
+    && vessels.size < AIS_MIN_VESSELS;
+  return { minVessels: AIS_MIN_VESSELS, volumeLow };
 }
 
 // Safe response: guard against "headers already sent" crashes
@@ -14821,10 +14846,13 @@ async function handleRelayRequest(req, res) {
       positionStale: aisPositionStale,
     } = ingestion.ais;
     const aisHasData = vessels.size > 0;
+    const aisVolume = getAisVolumeStatus(aisEnabled);
+    const aisVolumeLow = aisVolume.volumeLow;
     const aisSnapshotDegraded = aisEnabled && (
       !aisConnected
       || !aisCurrentPositionReady
       || !aisHasData
+      || aisVolumeLow
       || (ingestion.aisSnapshot.requests > 0 && ingestion.aisSnapshot.served === 0)
     );
     const ingestionDegraded = ingestion.aviation.coverage.status === 'degraded'
@@ -14881,6 +14909,7 @@ async function handleRelayRequest(req, res) {
           status: aisSnapshotStatus,
           connected: aisConnected,
           hasData: aisHasData,
+          ...aisVolume,
           currentPositionReady: aisCurrentPositionReady,
           // Reported beside readiness because it is the same question asked at a
           // shorter budget: the stream is quiet but not yet worth recycling.

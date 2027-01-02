@@ -112,6 +112,8 @@ route has not been deployed.
 | `AIS_RECONNECT_MAX_MS` | Railway | `300000` (min `100`) | No | Ordinary ceiling for the reconnect ladder. |
 | `AIS_THROTTLE_RECONNECT_MAX_MS` | Railway | `1800000` (min `100`, and never below `AIS_RECONNECT_MAX_MS`) | No | Escalated ceiling applied once the provider throttles persistently. Clamped up to `AIS_RECONNECT_MAX_MS` when configured lower, so escalation can never shorten the wait and reconnect harder while being throttled. |
 | `AIS_THROTTLE_ESCALATE_AFTER` | Railway | `5` (min `1`) | No | Consecutive HTTP 429 upgrade rejections before the escalated ceiling applies. |
+| `AIS_MIN_VESSELS` | Railway | `10000` (min `0`) | No | Expected floor for ships heard in the last 30 minutes. Below it, `/health` reports `ingestion.aisSnapshot.volumeLow: true` and degrades the ingestion verdict, so a provider-side volume collapse does not pass unnoticed. Set below the settled fleet size for the configured provider; `0` disables the check. |
+| `AIS_VOLUME_SETTLE_MS` | Railway | `300000` (min `0`) | No | Startup grace before `AIS_MIN_VESSELS` applies, so a cold relay is not flagged while its vessel table fills. |
 
 ### Two AIS feeds
 

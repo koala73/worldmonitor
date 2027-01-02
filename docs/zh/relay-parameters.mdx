@@ -88,6 +88,8 @@ description: "AIS 与 OpenSky 中继路径使用的每一个环境变量清单 �
 | `AIS_UPSTREAM_QUEUE_HARD_CAP` | Railway | `8000`（必须 `> HIGH_WATER`） | 否 | 丢弃传入上游消息前的最大队列大小。 |
 | `AIS_UPSTREAM_DRAIN_BATCH` | Railway | `250`（最小 `1`） | 否 | 每周期排出的最大消息数。 |
 | `AIS_UPSTREAM_DRAIN_BUDGET_MS` | Railway | `20`（最小 `2`） | 否 | 每个排出周期的最大 CPU 时间预算。 |
+| `AIS_MIN_VESSELS` | Railway | `10000`（最小 `0`） | 否 | 最近 30 分钟内应听到的船舶数量下限。低于该值时，`/health` 报告 `ingestion.aisSnapshot.volumeLow: true` 并将摄取判定降级，使供应商侧的船量骤降不会被忽略。应设为低于所配置供应商稳定船量；`0` 禁用该检查。 |
+| `AIS_VOLUME_SETTLE_MS` | Railway | `300000`（最小 `0`） | 否 | 启动后该下限生效前的宽限期，避免冷启动的中继在船舶表尚未填满时被误报。 |
 
 ### 两个 AIS 数据源
 
