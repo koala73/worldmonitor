@@ -352,13 +352,19 @@ const NON_CONFLICT_HAZARD_STRIKES_RE =
 // the historical-phrase live-event gate ("Ukraine marks anniversary ... with
 // artillery fire").
 const NON_BREAKING_FIRE_NOUN_RE = /\b(?:artillery|mortar|rocket|shell)\s+fire\b/g;
+// A cyber attack on Iran is not a kinetic attack on Iran: drop the target
+// before matching the contextual "attack on iran" patterns so "cyber attack"
+// still carries cyber weight.
+const CYBER_ATTACK_ON_IRAN_RE = /\bcyber\s*attack\s+(?:on|against)\s+iran\b/g;
 
 /**
  * Lowercased title with metaphorical coups and the non-threat idioms above
  * blanked, for keyword matching.
  */
 export function withoutNonThreatIdioms(titleLower: string): string {
-  let text = withoutMetaphoricalCoup(titleLower).replace(NON_CONFLICT_HAZARD_STRIKES_RE, '$1');
+  let text = withoutMetaphoricalCoup(titleLower)
+    .replace(NON_CONFLICT_HAZARD_STRIKES_RE, '$1')
+    .replace(CYBER_ATTACK_ON_IRAN_RE, 'cyber attack');
   let afterIdioms = text;
   for (const re of NON_THREAT_IDIOM_RES) afterIdioms = afterIdioms.replace(re, ' ');
 
@@ -422,13 +428,6 @@ const keywordRegexCache = new Map<string, RegExp>([
   ['iran launches', /\biran launches\s+(?:[\w,-]+\s+){0,5}(?:missiles?|drones?|rockets?|attacks?|strikes?|airstrikes?|offensive|assault|barrage|salvo)\b/],
   // Ignore accident casualties without masking separate attack keywords.
   ['killed in', /\bkilled in\b(?!\s+(?:(?:a|an|the|fatal|deadly|road|traffic|car|bus|truck|train|plane|helicopter|multi-vehicle)\s+){0,4}(?:crash|accident|collision)\b)/],
-  // A cyber attack on Iran is not a kinetic attack on Iran.
-  ['attack on iran', /(?<!cyber)(?<!cyber[\s-])attack on iran(?![\w-])/],
-  ['attacks on iran', /(?<!cyber)(?<!cyber[\s-])attacks on iran(?![\w-])/],
-  ['attack iran', /(?<!cyber)(?<!cyber[\s-])attack iran(?![\w-])/],
-  ['attacks iran', /(?<!cyber)(?<!cyber[\s-])attacks iran(?![\w-])/],
-  ['attacked iran', /(?<!cyber)(?<!cyber[\s-])attacked iran(?![\w-])/],
-  ['attack against iran', /(?<!cyber)(?<!cyber[\s-])attack against iran(?![\w-])/],
 ]);
 
 function getKeywordRegex(kw: string): RegExp {
