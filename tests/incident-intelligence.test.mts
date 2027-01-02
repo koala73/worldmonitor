@@ -2092,6 +2092,18 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
     { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo de Paris : les enfants mis à l’abri', consensus: 'unknown' },
     { source: 'Ouest-France', title: 'Fuite de gaz dans l’école maternelle Victor-Hugo à Paris : plusieurs enfants évacués', consensus: 'unknown' },
   ]).length, 1);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de la gare Montparnasse à Paris', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Évacuation de la gare SNCF Montparnasse à Paris', consensus: 'unknown' },
+  ]).length, 1);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Intoxication à l’école Victor-Hugo à Paris : les élèves évacués', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Intoxication à Paris : les élèves évacués vers l’hôpital Necker', summary: 'Les élèves de l’école Victor-Hugo ont été pris en charge.', consensus: 'unknown' },
+  ]).length, 1);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo à Paris', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Évacuation du centre commercial Victor-Hugo à Paris', consensus: 'unknown' },
+  ]).length, 2);
 
   // Distinct causes (crash vs shooting, gas leak vs bomb alert even at the same named school via a neutral bridge) never merge.
   const marseilleLoc = mkFrLoc('Marseille', '13055', 43.2965, 5.3698, "Provence-Alpes-Côte d'Azur", 'Bouches-du-Rhône');

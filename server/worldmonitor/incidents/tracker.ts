@@ -421,44 +421,56 @@ const frTokens = (text: string): string[] =>
     .map(word => (word.length >= 5 ? word.replace(/(?:ne|e+)?s?$/, '') : word));
 
 const FR_VENUE_TYPE_PATTERNS: ReadonlyArray<readonly [string, string]> = [
-  ['school', '[Gg]roupe\\s+scolaire|[Ee]coles?(?:\\s+(?:maternelles?|primaires?|elementaires?|privees?|publiques?))*|[Cc]olleges?(?:\\s+(?:prives?|publics?))?|[Ll]ycees?(?:\\s+(?:professionnels?|techniques?|polyvalents?|prives?|publics?|internationaux?))?|[Uu]niversites?|[Ff]acultes?'],
-  ['church', '[Cc]athedrales?|[Bb]asiliques?|[Ee]glises?|[Mm]osquees?|[Ss]ynagogues?'],
-  ['mall', '[Cc]entres?\\s+commercia(?:l|ux)|[Gg]aleries?\\s+commerciales?|[Ss]upermarches?|[Hh]ypermarches?'],
-  ['hospital', '[Hh]opita(?:l|ux)(?:\\s+(?:psychiatriques?|universitaires?))?|[Cc]liniques?'],
-  ['station', '[Gg]ares?(?:\\s+(?:sncf|tgv|routieres?))?|[Ss]tations?(?:\\s+de\\s+(?:metro|tramway|rer))?'],
-  ['park', '[Pp]arcs?(?:\\s+(?:naturels?|municipaux?))?|[Jj]ardins?'],
-  ['stadium', '[Ss]tades?|[Gg]ymnases?'],
-  ['prison', '[Mm]aisons?\\s+d[\'’]arret|[Cc]entres?\\s+penitentiaires?|[Pp]risons?'],
-  ['hotel', '[Hh]otels?'],
-  ['district', '[Cc]ites?'],
+  ['school', 'groupe\\s+scolaire|ecoles?(?:\\s+(?:maternelles?|primaires?|elementaires?|privees?|publiques?))*|colleges?(?:\\s+(?:prives?|publics?))?|lycees?(?:\\s+(?:professionnels?|techniques?|polyvalents?|prives?|publics?|internationaux?))?|universites?|facultes?'],
+  ['church', 'cathedrales?|basiliques?|eglises?|mosquees?|synagogues?'],
+  ['mall', 'centres?\\s+commercia(?:l|ux)|galeries?\\s+commerciales?|supermarches?|hypermarches?'],
+  ['hospital', 'hopita(?:l|ux)(?:\\s+(?:psychiatriques?|universitaires?))?|cliniques?'],
+  ['station', 'gares?(?:\\s+(?:sncf|tgv|rer|routieres?))?|stations?(?:\\s+de\\s+(?:metro|tramway|rer))?'],
+  ['park', 'parcs?(?:\\s+(?:naturels?|municipaux?))?|jardins?'],
+  ['stadium', 'stades?|gymnases?'],
+  ['prison', 'maisons?\\s+d[\'’]arret|centres?\\s+penitentiaires?|prisons?'],
+  ['hotel', 'hotels?'],
+  ['district', 'cites?'],
 ];
 
-const FR_VENUE_RE = new RegExp(
-  `(?<!\\p{L})(?:${FR_VENUE_TYPE_PATTERNS.map(([kind, pat]) => `(?<${kind}>${pat})`).join('|')})\\s+(?:(?:d['’]|de\\s+la\\s+|du\\s+|des\\s+|de\\s+))?([\\p{Lu}][\\p{L}\\p{M}'’-]*(?:(?:\\s+(?:de\\s+la|de|du|des|d['’]|la|le|les))?\\s+[\\p{Lu}][\\p{L}\\p{M}'’-]*){0,4})`,
-  'gu',
+// Match venue descriptors case-insensitively, then capture the capitalized proper name case-sensitively.
+const FR_VENUE_PREFIX_RE = new RegExp(
+  `(?<!\\p{L})(?:${FR_VENUE_TYPE_PATTERNS.map(([kind, pat]) => `(?<${kind}>${pat})`).join('|')})\\s+(?:d['’]|de\\s+la\\s+|du\\s+|des\\s+|de\\s+)?`,
+  'giu',
 );
+
+const FR_VENUE_PROPER_NAME_RE =
+  /^([\p{Lu}][\p{L}\p{M}'’-]*(?:(?:\s+(?:de\s+la|de|du|des|d['’]|la|le|les))?\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,4})/u;
+
+const FR_TRANSFER_DESTINATION_PREFIX_RE =
+  /\b(?:evacuee?s?|transportee?s?|transferee?s?|conduite?s?|admise?s?|hospitalisee?s?|relogee?s?|accueillie?s?)\s+(?:a|au|aux|vers|dans)\s+(?:l['’]|la\s+|le\s+|un\s+|une\s+)?$/i;
 
 const FR_VENUE_TRAILING_PREP_RE = /^(?:a|au|aux|en|dans|sur|pres|vers|pour|par|avec|sans|apres|avant|suite|pendant|lors|de|du|des|d|la|le|les)$/;
 
-function frNamedVenues(rawTitle: string, location: IncidentLocation): Set<string> {
+function frNamedVenues(rawTitle: string, location: IncidentLocation): Map<string, Set<string>> {
   const { admin1 = '', admin2 = '' } = location.precision === 'locality' ? location.adminCodes : {};
   const placeLabels = [location.label, admin1, admin2]
     .filter(Boolean)
     .map(s => normalizeIncidentText(s).replace(/[^a-z0-9]+/g, ' ').trim())
     .filter(Boolean);
   const placeSet = new Set(placeLabels);
-  // Fold accents on lowercase letters while preserving uppercase initials so capitalized proper names stay detectable.
+  // Fold accents while preserving uppercase initials so capitalized proper names stay detectable.
   const foldedTitle = rawTitle.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const venues = new Set<string>();
-  for (const m of foldedTitle.matchAll(FR_VENUE_RE)) {
+  const venues = new Map<string, Set<string>>();
+  for (const m of foldedTitle.matchAll(FR_VENUE_PREFIX_RE)) {
     const groups = m.groups;
-    const rawName = m[m.length - 1];
-    if (!groups || !rawName) continue;
+    const matchIndex = m.index ?? 0;
+    if (!groups) continue;
+    // A transfer or sheltering destination ("évacués vers l'hôpital Necker") is not a conflicting event site.
+    if (FR_TRANSFER_DESTINATION_PREFIX_RE.test(foldedTitle.slice(Math.max(0, matchIndex - 60), matchIndex))) continue;
     let kind = '';
     for (const [k] of FR_VENUE_TYPE_PATTERNS) {
       if (groups[k]) { kind = k; break; }
     }
     if (!kind) continue;
+    const tail = foldedTitle.slice(matchIndex + m[0].length);
+    const rawName = tail.match(FR_VENUE_PROPER_NAME_RE)?.[1];
+    if (!rawName) continue;
     const nameTokens = normalizeIncidentText(rawName)
       .replace(/[^a-z0-9]+/g, ' ')
       .trim()
@@ -477,9 +489,30 @@ function frNamedVenues(rawTitle: string, location: IncidentLocation): Set<string
     normName = trimmedTokens.join(' ');
     if (!normName || normName.length < 3 || placeSet.has(normName)) continue;
     if (trimmedTokens.every(t => GENERIC_FR_EVENT_WORDS.has(t))) continue;
-    venues.add(`${kind}:${normName}`);
+    let names = venues.get(kind);
+    if (!names) {
+      names = new Set<string>();
+      venues.set(kind, names);
+    }
+    names.add(normName);
   }
   return venues;
+}
+
+function frVenuesConflict(a: Map<string, Set<string>>, b: Map<string, Set<string>>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  for (const [kind, aNames] of a) {
+    const bNames = b.get(kind);
+    if (bNames && ![...aNames].some(n => bNames.has(n))) return true;
+  }
+  // Same proper name used for two different venue categories (e.g. école Victor-Hugo vs centre commercial Victor-Hugo).
+  for (const [kindA, aNames] of a) {
+    for (const [kindB, bNames] of b) {
+      if (kindA === kindB) continue;
+      if (!a.has(kindB) && !b.has(kindA) && [...aNames].some(n => bNames.has(n))) return true;
+    }
+  }
+  return false;
 }
 
 // Generic French news, seasonal, weather, event-type, transport-mode, and venue-category boilerplate.
@@ -599,7 +632,7 @@ function frEventsConflict(
   if (frEventOrdinal(inTitle) !== frEventOrdinal(prTitle)) return true;
   const inVenues = frNamedVenues(incoming.title, location);
   const prVenues = frNamedVenues(prior.title, location);
-  if (inVenues.size > 0 && prVenues.size > 0 && ![...inVenues].some(v => prVenues.has(v))) return true;
+  if (frVenuesConflict(inVenues, prVenues)) return true;
   const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
   const prKinds = frEventKinds(`${prTitle} ${normalizeIncidentText(prior.summary ?? '')}`);
   if (inKinds.has('cyber') !== prKinds.has('cyber')) return true;
