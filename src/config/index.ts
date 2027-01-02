@@ -91,7 +91,8 @@ export { PIPELINES, PIPELINE_COLORS } from './pipelines';
 export { PORTS } from './ports';
 // MONITORED_AIRPORTS/FAA_AIRPORTS are NOT re-exported on the eager @/config
 // barrel — that pulls the airports table onto the critical path. The only
-// consumer (AviationCommandBar, lazy) imports directly from '@/config/airports'. (#4404)
+// consumers (the search palette's flight lookups, scope attribution) import
+// directly from '@/config/airports'. (#4404)
 export {
   ENTITY_REGISTRY,
   getEntityById,

@@ -24,7 +24,8 @@ Panel id is `airline-intel`; canonical component is `src/components/AirlineIntel
 
 ## How you reach it
 
-- **Cmd+K**: type *airline*, *flight*, or an IATA code.
+- **Cmd+K**: type *airline* or *flight* to open the panel.
+- **Cmd+J** (or the Flights tab in Cmd+K): look up a flight number, a route or an airport without opening the panel. The answer is drawn in the search palette. See [Search](/features).
 - **Availability by variant**: registered and enabled by default in the **full/geopolitical** (`priority: 2`), **tech** (`priority: 2`), **finance** (`priority: 2`), and **commodity** (`priority: 2`) variants. Not present in the happy variant. Source: `'airline-intel'` entries in `FULL_PANELS` (`:104`), `TECH_PANELS` (`:280`), `FINANCE_PANELS` (`:471`), and `COMMODITY_PANELS` in `src/config/panels.ts`.
 
 ## Data sources

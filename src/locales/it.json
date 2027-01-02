@@ -5238,10 +5238,9 @@
         },
         "related": {
           "0": "pannello Airline Intelligence",
-          "1": "Barra di comando aviazione",
-          "2": "Segnali aviazione del rapporto di intelligence",
-          "3": "Emergenze aeromobili",
-          "4": "Interferenza di navigazione"
+          "1": "Segnali aviazione del rapporto di intelligence",
+          "2": "Emergenze aeromobili",
+          "3": "Interferenza di navigazione"
         }
       },
       "ucdpEvents": {

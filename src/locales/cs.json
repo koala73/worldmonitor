@@ -5271,10 +5271,9 @@
         },
         "related": {
           "0": "panel Letecké zpravodajství",
-          "1": "Příkazová lišta letectví",
-          "2": "Letecké signály ve zpravodajské svodce",
-          "3": "Letecké nouze",
-          "4": "Rušení navigace"
+          "1": "Letecké signály ve zpravodajské svodce",
+          "2": "Letecké nouze",
+          "3": "Rušení navigace"
         }
       },
       "ucdpEvents": {

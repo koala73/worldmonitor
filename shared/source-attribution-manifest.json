@@ -20196,9 +20196,6 @@
           "path": "scripts/ais-relay.cjs"
         },
         {
-          "path": "src/components/AviationCommandBar.ts"
-        },
-        {
           "path": "src/components/MapPopup.ts"
         }
       ]

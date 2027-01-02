@@ -5271,10 +5271,9 @@
         },
         "related": {
           "0": "panel Inteligencja Linii Lotniczych",
-          "1": "Pasek poleceń lotnictwa",
-          "2": "Sygnały lotnicze w raporcie wywiadowczym",
-          "3": "Awarie statków powietrznych",
-          "4": "Zakłócenia nawigacyjne"
+          "1": "Sygnały lotnicze w raporcie wywiadowczym",
+          "2": "Awarie statków powietrznych",
+          "3": "Zakłócenia nawigacyjne"
         }
       },
       "ucdpEvents": {

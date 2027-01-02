@@ -9,7 +9,7 @@ import {
 } from '../src/generated/server/worldmonitor/aviation/v1/service_server.ts';
 import { validateGeneratedRequest } from '../server/request-validator.ts';
 
-// The dashboard's Track tab and the aviation command bar look a flight up by
+// The dashboard's Track tab and the search palette look a flight up by
 // number alone. The generated client drops the empty `date`, and the handler
 // defaults it to today (UTC), so request validation must not reject the
 // omission. It did from 2026-08-01, and every lookup read as "No results".

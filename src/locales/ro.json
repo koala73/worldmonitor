@@ -5238,10 +5238,9 @@
         },
         "related": {
           "0": "panou Informații privind liniile aeriene",
-          "1": "Bară de comenzi pentru aviație",
-          "2": "Semnale de aviație în rezumatul informativ",
-          "3": "Urgențe de aeronave",
-          "4": "Interferență navigație"
+          "1": "Semnale de aviație în rezumatul informativ",
+          "2": "Urgențe de aeronave",
+          "3": "Interferență navigație"
         }
       },
       "ucdpEvents": {
