@@ -12,6 +12,7 @@ import { ValidationError } from '../../../../src/generated/server/worldmonitor/n
 import {
   cachedFetchJsonWithMeta,
   compareAndDeleteRedisKey,
+  deleteCachedKey,
   getCachedJson,
   setCachedJson,
   setCachedJsonIfAbsent,
@@ -1255,6 +1256,7 @@ interface RelayTextResult {
   status: number | null;
   failure: FeedFetchAttempt['failure'];
   bodyShape: 'rss' | 'html-or-empty' | 'no-relay' | 'fetch-error';
+  stale?: boolean;
 }
 
 /** The Railway relay leg: a different IP for feeds that block Vercel. */
@@ -1272,6 +1274,7 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
       void resp.body?.cancel().catch(() => {});
       return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
     }
+    const stale = resp.headers.get('x-relay-stale') === '1';
     mark?.('relay_body');
     const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
     const relayText = decodeFeedBody(bytes, resp.headers.get('content-type'));
@@ -1287,7 +1290,7 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
       }
       console.warn(`[feed-fetch] truncated oversized relay feed body at ${RSS_MAX_BODY_BYTES} bytes url=${url}`);
     }
-    return { text: relayText, attempted: true, status, failure: null, bodyShape: 'rss' };
+    return { text: relayText, attempted: true, status, failure: null, bodyShape: 'rss', stale };
   } catch {
     return {
       text: null,
@@ -1515,6 +1518,7 @@ export async function fetchAndParseRss(
     let relayFailure: FeedFetchAttempt['failure'] = null;
     let relayAttempted = false;
     let relayBodyShape: 'rss' | 'html-or-empty' | 'no-relay' | 'fetch-error' = 'no-relay';
+    let relayStale = false;
 
     // Fallback: route through Railway relay (different IP, avoids Vercel blocks).
     // Not once the digest deadline has passed: nothing would wait for it.
@@ -1527,6 +1531,7 @@ export async function fetchAndParseRss(
       if (relay.text) {
         text = relay.text;
         source = 'relay';
+        relayStale = Boolean(relay.stale);
       }
     }
 
@@ -1589,14 +1594,13 @@ export async function fetchAndParseRss(
       source: source === 'relay' ? 'relay' : 'direct',
       failure: null,
       negativeCache: false,
+      ...(relayStale ? { stale: true } : {}),
     };
     result.fetchedAt = Date.now();
     result.parsedAt = result.fetchedAt;
     // Relay responses carry the relay's validators, not the publisher's.
     if (source === 'direct' && direct.validators) result.validators = direct.validators;
-    // Long cache only for healthy parses; short cache for zero-from-zero so
-    // transient upstream issues don't sticky-fail for an hour.
-    const ttl = result.parsedTotal > 0 ? CACHE_TTL_HEALTHY_S : CACHE_TTL_EMPTY_S;
+    const ttl = result.parsedTotal > 0 && !relayStale ? CACHE_TTL_HEALTHY_S : CACHE_TTL_EMPTY_S;
     if (opts?.awaitRetention) {
       const storedResult = await writeFeedParse(feed, variant, result, ttl);
       if (result.parsedTotal > 0) {
@@ -1711,7 +1715,7 @@ export async function refreshFeedCache(
   let source: 'direct' | 'relay' = 'direct';
   if (!text) {
     const relay = await fetchViaRelay(feed.url, signal, mark);
-    if (!relay.text) return 'failed';
+    if (!relay.text || relay.stale) return 'failed';
     text = relay.text;
     source = 'relay';
   }
@@ -1865,13 +1869,44 @@ const feedProbes = new Set<Promise<void>>();
 function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
   const probe = withRefreshSlot(async () => {
     const locked = await setCachedJsonIfAbsent(`rss:feed-probe-lock:v1:${variant}:${feed.url}`, 1, FEED_PROBE_LOCK_S);
-    if (locked) await fetchAndParseRss(feed, variant, new AbortController().signal, { awaitRetention: true });
+    if (!locked) return;
+    const result = await fetchAndParseRss(feed, variant, new AbortController().signal, { awaitRetention: true });
+    if (result.attempt?.failure === null && !result.attempt.negativeCache && !result.attempt.stale) {
+      await deleteCachedKey(hungFeedKey(variant, feed.url)).catch(() => undefined);
+    }
   }).catch(() => undefined);
   feedProbes.add(probe);
   void probe.finally(() => feedProbes.delete(probe));
   const ctx = getUsageScope()?.ctx;
   if (ctx instanceof DigestLifecycle) ctx.waitUntil(probe, 'probe');
   else if (ctx) ctx.waitUntil(probe);
+}
+
+const MAX_NOT_STARTED_PROBES_PER_BUILD = 20;
+
+function probeStarvedFeeds(
+  entries: ReadonlyArray<{ attemptId: string; feed: ServerFeed }>,
+  startedAttemptIds: ReadonlySet<string>,
+  feedStatuses: Record<string, string>,
+  deadlineAborted: boolean,
+  variant: string,
+  scheduleProbe: (feed: ServerFeed, variant: string) => void = scheduleFeedProbe,
+): number {
+  let scheduled = 0;
+  for (const entry of entries) {
+    if (!startedAttemptIds.has(entry.attemptId)) {
+      // #7083: this feed's batch never ran. The public map keeps the
+      // coarse 'timeout' contract; the precise 'not-started' verdict
+      // (scheduling starvation, not an upstream failure) lives in
+      // the helper's attempt-outcome map and telemetry line.
+      feedStatuses[entry.feed.name] = 'timeout';
+      if (deadlineAborted && scheduled < MAX_NOT_STARTED_PROBES_PER_BUILD) {
+        scheduleProbe(entry.feed, variant);
+        scheduled++;
+      }
+    }
+  }
+  return scheduled;
 }
 
 // The Redis lock only runs after slot acquisition. Avoid queuing another
@@ -1946,6 +1981,20 @@ function usableFeedDateMs(raw: string): number | null {
   return Math.min(ms, now);
 }
 
+function firstUsableTagDateMs(xml: string, lower: string, tags: readonly string[]): number | null {
+  for (const tag of tags) {
+    const value = extractTag(xml, tag, lower);
+    if (!value) continue;
+    const ms = usableFeedDateMs(value);
+    if (ms !== null) return ms;
+  }
+  return null;
+}
+
+function extractUsableFeedDateMs(block: string, isAtom: boolean, lower = asciiLower(block)): number | null {
+  return firstUsableTagDateMs(block, lower, isAtom ? DATE_TAG_PRIORITY.atom : DATE_TAG_PRIORITY.rss);
+}
+
 /**
  * The date of a snapshot feed's channel, read from the markup before its first
  * item, so an item's own date is never mistaken for it.
@@ -1958,16 +2007,24 @@ function channelDateMs(xml: string, xmlLower: string, isAtom: boolean): number |
   }
   const head = end === -1 ? xml : xml.slice(0, end);
   const tags = isAtom ? ['updated', 'published'] : ['pubDate', 'lastBuildDate', 'dc:date'];
-  const headLower = asciiLower(head);
-  for (const tag of tags) {
-    const value = extractTag(head, tag, headLower);
-    if (value) return usableFeedDateMs(value);
+  return firstUsableTagDateMs(head, asciiLower(head), tags);
+}
+
+function extractAtomLink(block: string): string {
+  let fallback = '';
+  for (const match of block.matchAll(/<link\b([^<>]+)>/gi)) {
+    const attrs = match[1] ?? '';
+    const href = attrs.match(/\bhref=["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    if (!fallback) fallback = href;
+    const rel = attrs.match(/\brel=["']([^"']+)["']/i)?.[1]?.toLowerCase();
+    if (!rel || rel === 'alternate') return href;
   }
-  return null;
+  return fallback;
 }
 
 function feedItemLink(block: string, lower: string, sitemap: boolean, isAtom: boolean): string {
-  if (isAtom) return block.match(/<link[^<>]+href=["']([^"']+)["']/)?.[1] ?? '';
+  if (isAtom) return extractAtomLink(block);
   return extractTag(block, sitemap ? 'loc' : 'link', lower);
 }
 
@@ -2014,8 +2071,10 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
       if (isReferencePageTitle(title, originPublisher)) return [];
       if (eligibilityCategories && !eligibilityCategories.some(category => isCategoryEligible(category, title, originPublisher))) return [];
       if (excluded && hasExcludedPathSegment(feedItemLink(block, lower, sitemap, isAtom), excluded)) return [];
-      const raw = sitemap ? extractTag(block, 'news:publication_date', lower) : extractFirstDateTag(block, isAtom, lower);
-      return [{ block, index, publishedAt: usableFeedDateMs(raw) ?? -Infinity }];
+      const publishedAt = sitemap
+        ? usableFeedDateMs(extractTag(block, 'news:publication_date', lower))
+        : extractUsableFeedDateMs(block, isAtom, lower);
+      return [{ block, index, publishedAt: publishedAt ?? -Infinity }];
     });
     ranked.sort((a, b) => (a.publishedAt === b.publishedAt ? a.index - b.index : b.publishedAt > a.publishedAt ? 1 : -1));
     matches = ranked.map(row => row.block);
@@ -2041,18 +2100,10 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
 
     if (forDigest) parsedTotal++;
 
-    let link: string;
+    let link = feedItemLink(block, blockLower, sitemap, isAtom);
     let blankedLinkHost = '';
-    if (isAtom) {
-      // `[^<>]+`, not `[^>]+`: an opener's scan stops at the next tag, so a
-      // run of unterminated `<link` openers no longer rescans to the end.
-      const hrefMatch = block.match(/<link[^<>]+href=["']([^"']+)["']/);
-      link = hrefMatch?.[1] ?? '';
-    } else {
-      link = extractTag(block, sitemap ? 'loc' : 'link', blockLower);
-    }
     // A publisher click counter carries the article URL after a `*`
-    // (redir.folha.com.br/.../*https://www1.folha.uol.com.br/...). Keep the
+    // (e.g. Folha's redir.folha.com.br/.../* + target article URL). Keep the
     // article URL; the publisher-link gate below still checks its host.
     link = link.replace(/^https?:\/\/[^/?#*]+\/[^*?#]*\*(?=https?:\/\/)/i, '');
     // Strip non-HTTP links (javascript:, data:, etc.) before any downstream use.
@@ -2071,9 +2122,16 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
     // (which is the bug that let static institutional pages reach the brief).
     // A channel-dated snapshot feed's undated item takes the channel's date,
     // which passes the same gate.
-    const pubDateStr = sitemap ? extractTag(block, 'news:publication_date', blockLower)
-      : extractFirstDateTag(block, isAtom, blockLower);
-    const publishedAt = pubDateStr ? usableFeedDateMs(pubDateStr) : snapshotDateMs;
+    const itemDateMs = sitemap
+      ? usableFeedDateMs(extractTag(block, 'news:publication_date', blockLower))
+      : extractUsableFeedDateMs(block, isAtom, blockLower);
+    let publishedAt = itemDateMs;
+    if (publishedAt === null && snapshotDateMs !== null) {
+      const hasExplicitDate = sitemap
+        ? Boolean(extractTag(block, 'news:publication_date', blockLower))
+        : Boolean(extractFirstDateTag(block, isAtom, blockLower));
+      if (!hasExplicitDate) publishedAt = snapshotDateMs;
+    }
     if (publishedAt === null) {
       if (forDigest) droppedUndated++;
       continue;
@@ -2562,7 +2620,7 @@ function parseClassifyCacheHit(raw: unknown): { level: string; category: string;
     : { level, category };
 }
 
-async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void> {
+async function enrichWithAiCache(items: ParsedItem[], lang = 'en', variant?: string): Promise<void> {
   // Apply the LLM cache to BOTH 'keyword' and 'keyword-historical-downgrade'
   // sources. The historical-downgrade path forced an info level based on a
   // headline-shape heuristic; the LLM cache (when warmed) is a stronger
@@ -2581,11 +2639,24 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
   const keyed = await Promise.all(
     candidates.map((item) => buildClassifyCacheKey(item.title).then((key) => ({ key, item }))),
   );
+  const appendBucket = (map: Map<string, ParsedItem[]>, bucketKey: string, item: ParsedItem): void => {
+    const existing = map.get(bucketKey);
+    if (existing) {
+      existing.push(item);
+    } else {
+      map.set(bucketKey, [item]);
+    }
+  };
+
   const keyMap = new Map<string, ParsedItem[]>();
-  for (const { key, item } of keyed) {
-    const existing = keyMap.get(key) ?? [];
-    existing.push(item);
-    keyMap.set(key, existing);
+  for (const { key, item } of keyed) appendBucket(keyMap, key, item);
+
+  const alertPoolKeyMap = new Map<string, ParsedItem[]>();
+  if (variant) {
+    for (const { key, item } of keyed) {
+      if (!isHeadlineInLanguage(item, 'en')) continue;
+      appendBucket(alertPoolKeyMap, alertPoolClassifyKey(key, variant), item);
+    }
   }
 
   // #12282: the relay labels a local-language edition's own headlines from its
@@ -2595,41 +2666,45 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
   if (lang !== 'en') {
     for (const { key, item } of keyed) {
       if (!isHeadlineInLanguage(item, lang)) continue;
-      const scopedKey = labelPoolClassifyKey(key, lang);
-      scopedKeyMap.set(scopedKey, [...(scopedKeyMap.get(scopedKey) ?? []), item]);
+      appendBucket(scopedKeyMap, labelPoolClassifyKey(key, lang), item);
     }
   }
 
-  const cached = await getCachedJsonBatchByMget([...keyMap.keys(), ...scopedKeyMap.keys()]);
+  const cached = await getCachedJsonBatchByMget([
+    ...keyMap.keys(),
+    ...alertPoolKeyMap.keys(),
+    ...scopedKeyMap.keys(),
+  ]);
 
-  for (const [key, relatedItems] of [...keyMap, ...scopedKeyMap]) {
-    const hit = parseClassifyCacheHit(cached.get(key));
-    // `hit.level === '_skip'` is currently unreachable and kept only as
-    // defence-in-depth: both relay skip-writes emit `{ level: '_skip',
-    // timestamp }` with no `category` (scripts/ais-relay.cjs:3892, :3968),
-    // so the shape check above already rejects them and `!hit` catches them
-    // here. It stays because it is the correct guard the moment any writer
-    // starts pairing the sentinel with a category — do not read it as the
-    // operative skip check today. Locked by the `_skip` cases in
-    // tests/news-classify-cache-hit-validation.test.mts.
-    if (!hit || hit.level === '_skip' || !hit.level || !hit.category) continue;
-    // Shape is the parser's job; the value policy is ours. A level or category
-    // outside the classify enum never reaches item.category, which the
-    // dashboard renders as a badge.
-    if (!isValidClassifyHit(hit)) continue;
+  for (const map of [keyMap, alertPoolKeyMap, scopedKeyMap]) {
+    const fromLabelPool = map === scopedKeyMap;
+    for (const [key, relatedItems] of map) {
+      const hit = parseClassifyCacheHit(cached.get(key));
+      // `hit.level === '_skip'` is currently unreachable and kept only as
+      // defence-in-depth: both relay skip-writes emit `{ level: '_skip',
+      // timestamp }` with no `category` (scripts/ais-relay.cjs:3892, :3968),
+      // so the shape check above already rejects them and `!hit` catches them
+      // here. It stays because it is the correct guard the moment any writer
+      // starts pairing the sentinel with a category — do not read it as the
+      // operative skip check today. Locked by the `_skip` cases in
+      // tests/news-classify-cache-hit-validation.test.mts.
+      if (!hit || hit.level === '_skip' || !hit.level || !hit.category) continue;
+      // Shape is the parser's job; the value policy is ours. A level or category
+      // outside the classify enum never reaches item.category, which the
+      // dashboard renders as a badge.
+      if (!isValidClassifyHit(hit)) continue;
 
-    // An edition-scoped label ranks the headline in its own edition but never
-    // raises an alert: only the English pass's shared label can.
-    const fromPool = scopedKeyMap.has(key);
-    for (const item of relatedItems) {
-      // Labelled from the shared key above; its scoped label is not read.
-      if (item.classSource === 'llm') continue;
-      const seen = {
-        keywordLevel: item.level,
-        keywordConfidence: item.confidence,
-        llmLevel: hit.level,
-        labelAt: hit.timestamp ?? null,
-      };
+      // An edition-scoped label ranks the headline in its own edition but never
+      // raises an alert: only the English pass's shared/alert-pool label can.
+      for (const item of relatedItems) {
+        // Labelled from the shared key above; its scoped label is not read.
+        if (item.classSource === 'llm') continue;
+        const seen = {
+          keywordLevel: item.level,
+          keywordConfidence: item.confidence,
+          llmLevel: hit.level,
+          labelAt: hit.timestamp ?? null,
+        };
       // L3 defense-in-depth runs FIRST, BEFORE capLlmUpgrade. If the
       // title carries a historical-retrospective marker, force info
       // regardless of what the LLM cache claimed — retrospective content
@@ -2710,8 +2785,9 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
       item.category = hit.category;
       item.confidence = 0.9;
       item.classSource = 'llm';
-      const alertLevel = cappedLevel === 'critical' || cappedLevel === 'high';
-      item.isAlert = fromPool ? item.isAlert && alertLevel : alertLevel;
+        const alertLevel = cappedLevel === 'critical' || cappedLevel === 'high';
+        item.isAlert = fromLabelPool ? item.isAlert && alertLevel : alertLevel;
+      }
     }
   }
 }
@@ -3349,6 +3425,34 @@ function digestTrace(): DigestLifecycle | undefined {
   return ctx instanceof DigestLifecycle ? ctx : undefined;
 }
 
+function buildItemStoryMeta(
+  stale: PreviousStoryTrack | undefined,
+  unread: boolean,
+  sourceCount: number,
+  now: number,
+): ProtoStoryMeta {
+  // Merge stale state + this cycle's HINCRBY to get the current mentionCount.
+  // New stories (stale = undefined) start at mentionCount=1 this cycle.
+  const mentionCount = stale ? stale.mentionCount + 1 : 1;
+  // An unread track is "unknown", not "first seen now": emitting `now` when
+  // Redis timed out or errored would make days-old stories look freshly seen
+  // to the relay recency gate. Emit 0 so the relay falls back to publishedAt,
+  // while keeping `now` for phase derivation.
+  const firstSeen = stale?.firstSeen ?? (unread ? 0 : now);
+  const merged: StoryTrack = {
+    firstSeen: firstSeen > 0 ? firstSeen : now,
+    lastSeen: now,
+    mentionCount,
+    sourceCount,
+  };
+  return {
+    firstSeen,
+    mentionCount,
+    sourceCount,
+    phase: derivePhase(merged, now),
+  };
+}
+
 export async function listFeedDigest(
   ctx: ServerContext,
   req: ListFeedDigestRequest,
@@ -3854,6 +3958,10 @@ export function labelPoolClassifyKey(classifyKey: string, lang: string): string 
   return `${classifyKey}:lang:${lang}`;
 }
 
+export function alertPoolClassifyKey(classifyKey: string, variant: string): string {
+  return `${classifyKey}:pool:${variant}`;
+}
+
 export function labelPoolItems(servable: readonly ParsedItem[], now: number, lang: string) {
   if (lang === 'en') return [];
   const seen = new Set<string>();
@@ -3876,9 +3984,9 @@ async function recordLabelPool(servable: readonly ParsedItem[], variant: string,
 
 export const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
 // Matches RELAY_RECENCY_MS in scripts/ais-relay.cjs: items inside the relay's
-// 15-minute recency gate always rank ahead of older items when allocating the
+// 45-minute recency gate always rank ahead of older items when allocating the
 // bounded pool slots under RELAY_GATES_READY=1.
-const ALERT_POOL_FRESH_WINDOW_MS = 15 * 60 * 1000;
+const ALERT_POOL_FRESH_WINDOW_MS = 45 * 60 * 1000;
 const ALERT_POOL_EXPLICIT_TIER4_PRIORITY = 5;
 
 /**
@@ -3889,7 +3997,7 @@ const ALERT_POOL_EXPLICIT_TIER4_PRIORITY = 5;
  * explicit Tier 4 sources (which the relay drops under RELAY_GATES_READY).
  * Keeps a 3-hour-old Tier-1 wire story inside the 6 h window from being evicted
  * past ALERT_POOL_MAX_ITEMS by older low-tier or local-opt-in noise (#11492),
- * while keeping items inside the relay's 15-minute recency gate ahead of older
+ * while keeping items inside the relay's 45-minute recency gate ahead of older
  * items.
  */
 function alertPoolPriority(credibilitySource: string, scoringSource: string, corroborationCount: number): number {
@@ -3939,7 +4047,7 @@ export function alertPoolItems(
 
   // Deduplicate exact titles before ranking distinct titles for pool slots:
   // keep the newest non-explicit-Tier-4 copy so a fresher duplicate preserves
-  // headroom through the relay's 15-minute publication-time recency gate, while
+  // headroom through the relay's 45-minute publication-time recency gate, while
   // carrying the best effective tier and corroboration count seen for that
   // title into slot priority and output.
   const byTitle = new Map<string, {
@@ -4996,15 +5104,13 @@ async function buildDigest(
     }
 
     const deadlineAborted = deadlineController.signal.aborted;
-    for (const entry of allEntries) {
-      if (!attempts.startedAttemptIds.has(entry.attemptId)) {
-        // #7083: this feed's batch never ran. The public map keeps the
-        // coarse 'timeout' contract; the precise 'not-started' verdict
-        // (scheduling starvation, not an upstream failure) lives in
-        // the helper's attempt-outcome map and telemetry line.
-        feedStatuses[entry.feed.name] = 'timeout';
-      }
-    }
+    probeStarvedFeeds(
+      allEntries,
+      attempts.startedAttemptIds,
+      feedStatuses,
+      deadlineAborted,
+      variant,
+    );
 
     // #7083 operator telemetry: one structured line per build with the
     // outcome histogram, per-category coverage, and the timings needed to
@@ -5181,7 +5287,7 @@ async function buildDigest(
     // importanceScore uses the final (post-LLM) threat level, and truncation
     // discards items based on their true score.
     trace?.mark('enrichment');
-    await enrichWithAiCache(allItems, lang);
+    await enrichWithAiCache(allItems, lang, variant);
 
     const entityCorroborationSignals = computeEntityCorroborationSignals(allItems);
     let diplomacySignalCount = 0;
@@ -5347,23 +5453,12 @@ async function buildDigest(
           const hash = item.titleHash!;
           // #4919: cluster-wide source count assigned by assignStoryIdentity.
           const sourceCount = item.corroborationCount ?? 1;
-          const stale = storyTracks.get(hash);
-          // Merge stale state + this cycle's HINCRBY to get the current mentionCount.
-          // New stories (stale = undefined) start at mentionCount=1 this cycle.
-          const mentionCount = stale ? stale.mentionCount + 1 : 1;
-          const firstSeen = stale?.firstSeen ?? now;
-          const merged: StoryTrack = {
-            firstSeen,
-            lastSeen: now,
-            mentionCount,
+          const storyMeta = buildItemStoryMeta(
+            storyTracks.get(hash),
+            unreadTracks.has(hash),
             sourceCount,
-          };
-          const storyMeta: ProtoStoryMeta = {
-            firstSeen,
-            mentionCount,
-            sourceCount,
-            phase: derivePhase(merged, now),
-          };
+            now,
+          );
           return toProtoItem(item, storyMeta);
         }),
       };
@@ -5615,6 +5710,7 @@ export const __testing__ = {
   computeEntityCorroborationCounts,
   derivePhase,
   readStoryTracks,
+  buildItemStoryMeta,
   readAdoptionState,
   redisTimeoutForDeadline,
   chunkRedisCommands,
@@ -5645,6 +5741,9 @@ export const __testing__ = {
   ITEMS_PER_FEED,
   COUNTRY_ITEMS_PER_FEED,
   ALERT_OVERFLOW_MAX_PER_FEED,
+  ALERT_POOL_FRESH_WINDOW_MS,
+  MAX_NOT_STARTED_PROBES_PER_BUILD,
+  probeStarvedFeeds,
   hasHeadlineText,
   isReferencePageTitle,
 };

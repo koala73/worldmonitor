@@ -359,7 +359,7 @@ describe('where the digest build records decisions', () => {
   const build = source.slice(source.indexOf('async function buildDigest('), source.indexOf('async function writeCoverageLedger('));
 
   it('observes every ranked category of the full English digest, after the labels are applied', () => {
-    const labelled = build.indexOf('await enrichWithAiCache(allItems, lang);');
+    const labelled = build.indexOf('await enrichWithAiCache(allItems, lang');
     const hashed = build.indexOf('item.titleHash = ');
     const observed = build.indexOf('if (inputOrder) observeDecisions(servable, auditObservations, inputOrder);');
     const ordered = build.indexOf('const inputOrder = audited ? new Map(items.map((item, index) => [item, index])) : undefined;');

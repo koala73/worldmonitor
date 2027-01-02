@@ -227,4 +227,112 @@ describe('shared country grounding', () => {
     assert.deepEqual(buildSharedCountryContext(digest, 'GB').sources.map((source) => source.url), ['https://example.com/uk']);
     assert.deepEqual(buildSharedCountryContext(digest, 'ET').sources.map((source) => source.url), ['https://example.com/et']);
   });
+
+  it('supplements digest grounding with fresh unserved alert-pool headlines while honoring revocations and deduplicating URLs', () => {
+    const digest = {
+      categories: {
+        middleeast: {
+          items: [
+            { title: 'UAE port authority announces trade agreement', source: 'Reuters', link: 'https://example.com/uae-port' },
+          ],
+        },
+      },
+    };
+    const alertPool = {
+      generatedAt: Date.now(),
+      items: [
+        { title: 'UAE port authority duplicate wording from alert pool', source: 'Reuters', link: 'https://example.com/uae-port' },
+        { title: 'UAE: 1 injured by falling debris in Abu Dhabi Sweihan', source: 'Gulf News', link: 'https://gulfnews.com/sweihan', publishedAt: Date.now() },
+        { title: 'Revoked UAE headline', source: 'Wire', link: 'https://example.com/revoked-uae' },
+        { title: 'UAE Premier League football match postponed', source: 'Wire', link: 'https://example.com/uae-sports' },
+      ],
+    };
+    const { contextSnapshot, sources } = buildSharedCountryContext(
+      digest,
+      'AE',
+      new Set(['https://example.com/revoked-uae']),
+      alertPool,
+    );
+    const headlinesOf = (snapshot) => snapshot.split('Headlines:\n')[1] ?? '';
+    assert.deepEqual(sources.map((s) => s.url), [
+      'https://example.com/uae-port',
+      'https://gulfnews.com/sweihan',
+    ]);
+    assert.ok(headlinesOf(contextSnapshot).includes('UAE port authority announces trade agreement'));
+    assert.ok(!contextSnapshot.includes('duplicate wording from alert pool'));
+    assert.ok(headlinesOf(contextSnapshot).includes('falling debris in Abu Dhabi Sweihan'));
+    assert.ok(!contextSnapshot.includes('Revoked UAE headline'));
+    assert.ok(!contextSnapshot.includes('football match'));
+
+    const poolOnly = buildSharedCountryContext({ categories: {} }, 'AE', new Set(), alertPool);
+    assert.deepEqual(poolOnly.sources.map((s) => s.url), [
+      'https://example.com/uae-port',
+      'https://gulfnews.com/sweihan',
+      'https://example.com/revoked-uae',
+    ]);
+
+    const longDigestPad = 'regional infrastructure coordination and civil response updates '.repeat(14).trim();
+    const crowdedDigest = {
+      items: Array.from({ length: 16 }, (_, i) => ({
+        title: `UAE routine headline ${i}: ${longDigestPad}`,
+        source: 'Reuters',
+        link: `https://example.com/uae-digest-${i}`,
+      })),
+    };
+    const fivePool = {
+      generatedAt: Date.now(),
+      items: Array.from({ length: 5 }, (_, i) => ({
+        title: `UAE alert-pool story ${i}: falling debris in Abu Dhabi Sweihan`,
+        source: 'Gulf News',
+        link: `https://gulfnews.com/sweihan-${i}`,
+        publishedAt: Date.now(),
+      })),
+    };
+    const crowded = buildSharedCountryContext(crowdedDigest, 'AE', new Set(['https://example.com/revoked-uae']), fivePool);
+    assert.ok(crowded.sources.some((s) => s.url === 'https://gulfnews.com/sweihan-0'), 'alert-pool item must reach sources even when digest has >=15 items');
+    const crowdedHeadlines = headlinesOf(crowded.contextSnapshot);
+    for (let i = 0; i < 5; i += 1) {
+      assert.ok(
+        crowdedHeadlines.includes(`UAE alert-pool story ${i}: falling debris in Abu Dhabi Sweihan`),
+        `reserved alert-pool headline ${i} must survive the 4000-char Headlines: snapshot even with 800-char digest titles`,
+      );
+    }
+
+    const longUrlSlug = 'CBMilgFBVV95cUxOSU1wNnRrMERCQ1BwMktocnF4Z3hNcjR1Rl9Tbmo2TmtsUFoxemxDQlc4YnlvaU9sSERlSUZmN1BpWmNnUFZnWExldFpyM0o3SW9NR29vMG9BaE9BUU15bkhwNzlDdmdGRWh0NC16Q0NEVkVwNlZmdkE2ejhZNDRxcDlSNkJfM1R5RmRzU1ptMWJqNG9sWHc'.repeat(2);
+    const longUrlDigest = {
+      items: Array.from({ length: 15 }, (_, i) => ({
+        title: `UAE routine headline ${i}: regional energy update`,
+        source: 'Reuters',
+        link: `https://news.google.com/rss/articles/${longUrlSlug}-${i}?oc=5`,
+      })),
+    };
+    const longUrlPool = {
+      generatedAt: Date.now(),
+      items: Array.from({ length: 5 }, (_, i) => ({
+        title: `UAE alert-pool story ${i}: falling debris in Abu Dhabi Sweihan`,
+        source: 'Gulf News',
+        link: `https://news.google.com/rss/articles/${longUrlSlug}-pool-${i}?oc=5`,
+        publishedAt: Date.now(),
+      })),
+    };
+    const longUrlCtx = buildSharedCountryContext(longUrlDigest, 'AE', new Set(), longUrlPool);
+    assert.equal(longUrlCtx.sources.length, 6, 'returned sources array must still keep all 6 full URLs');
+    assert.ok(longUrlCtx.sources.every((s) => s.url.includes(longUrlSlug)));
+    const longUrlHeadlines = headlinesOf(longUrlCtx.contextSnapshot);
+    for (let i = 0; i < 5; i += 1) {
+      assert.ok(
+        longUrlHeadlines.includes(`UAE alert-pool story ${i}: falling debris in Abu Dhabi Sweihan`),
+        `reserved alert-pool headline ${i} must survive in Headlines: even when all 6 sources have 450-char Google News URLs`,
+      );
+    }
+
+    const genericFirst = buildSharedCountryContext(
+      { items: [{ title: 'Debris injures one resident in Sweihan', source: 'Wire', link: 'https://gulfnews.com/sweihan' }] },
+      'AE',
+      new Set(),
+      { items: [{ title: 'UAE: Debris injures one resident in Sweihan', source: 'Gulf News', link: 'https://gulfnews.com/sweihan' }] },
+    );
+    assert.deepEqual(genericFirst.sources.map((s) => s.url), ['https://gulfnews.com/sweihan']);
+    assert.ok(headlinesOf(genericFirst.contextSnapshot).includes('UAE: Debris injures one resident in Sweihan'));
+  });
 });

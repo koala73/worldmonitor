@@ -379,4 +379,66 @@ describe('parseRssXml — channel-dated snapshot feeds', () => {
     const result = parseRssXml(xml, SNAPSHOT_FEED, 'tech');
     assert.equal(result!.droppedUndated, 1);
   });
+
+  it('falls back to dc:date when pubDate is present but unparseable, and parses regional zones like GST/TRT/BRT', () => {
+    const fallbackIso = new Date(Math.floor((Date.now() - 3 * 3600_000) / 1000) * 1000).toISOString();
+    const xml = wrapRss(`
+      <item>
+        <title>Fallback date item</title>
+        <link>https://example.com/fallback</link>
+        <pubDate>not-a-valid-date</pubDate>
+        <dc:date>${fallbackIso}</dc:date>
+      </item>
+      <item>
+        <title>Gulf Standard Time item</title>
+        <link>https://example.com/gst</link>
+        <pubDate>${new Date(Date.parse(fallbackIso) + 4 * 3600_000).toUTCString().replace('GMT', 'GST')}</pubDate>
+      </item>
+      <item>
+        <title>Turkey Time item</title>
+        <link>https://example.com/trt</link>
+        <pubDate>${new Date(Date.parse(fallbackIso) + 3 * 3600_000).toUTCString().replace('GMT', 'TRT')}</pubDate>
+      </item>
+      <item>
+        <title>Brasilia Time item</title>
+        <link>https://example.com/brt</link>
+        <pubDate>${new Date(Date.parse(fallbackIso) - 3 * 3600_000).toUTCString().replace('GMT', 'BRT')}</pubDate>
+      </item>
+    `);
+    const result = parseRssXml(xml, FEED, 'full');
+    assert.equal(result!.droppedUndated, 0);
+    assert.equal(result!.items.length, 4);
+    for (const entry of result!.items) {
+      assert.equal(new Date(entry.publishedAt).toISOString(), fallbackIso, entry.title);
+    }
+  });
+
+  it('prefers Atom rel="alternate" or omitted rel over rel="self"/rel="enclosure" and falls back to first href', () => {
+    const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <entry>
+          <title>Atom alternate link story</title>
+          <link rel="enclosure" type="image/jpeg" href="https://cdn.other.example/img.jpg"/>
+          <link rel="self" href="https://example.com/api/self.xml"/>
+          <link rel="alternate" type="text/html" href="https://example.com/article-1"/>
+          <published>${RECENT_ISO}</published>
+        </entry>
+        <entry>
+          <title>Atom omitted rel story</title>
+          <link rel="enclosure" type="image/jpeg" href="https://example.com/img.jpg"/>
+          <link href="https://example.com/article-2"/>
+          <published>${RECENT_ISO}</published>
+        </entry>
+        <entry>
+          <title>Atom fallback href story</title>
+          <link rel="enclosure" type="image/jpeg" href="https://example.com/article-3"/>
+          <published>${RECENT_ISO}</published>
+        </entry>
+      </feed>`;
+    const result = parseRssXml(atomXml, FEED, 'full');
+    assert.deepEqual(
+      result!.items.map((item) => item.link),
+      ['https://example.com/article-1', 'https://example.com/article-2', 'https://example.com/article-3'],
+    );
+  });
 });

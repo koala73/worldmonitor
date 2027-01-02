@@ -54,6 +54,8 @@ export interface FeedFetchAttempt {
     | 'relay-error';
   /** True when a zero-item negative-cache entry was served. */
   negativeCache: boolean;
+  /** True when the response came from an X-Relay-Stale backoff replay. */
+  stale?: boolean;
 }
 
 /** Item-level counts used to pick between the undated outcomes. */
@@ -107,6 +109,7 @@ export function cachedAttemptFrom(prior: FeedFetchAttempt | undefined): FeedFetc
     source: 'cache',
     failure,
     negativeCache: prior?.negativeCache === true || failure !== null,
+    ...(prior?.stale ? { stale: true } : {}),
   };
 }
 

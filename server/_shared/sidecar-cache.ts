@@ -111,3 +111,10 @@ export function sidecarCacheSet(key: string, value: unknown, ttlSeconds: number)
   startSweepIfNeeded();
   return true;
 }
+
+export function sidecarCacheDelete(key: string): void {
+  const existing = store.get(key);
+  if (!existing) return;
+  totalBytes -= existing.size;
+  store.delete(key);
+}
