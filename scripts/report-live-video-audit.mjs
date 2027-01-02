@@ -250,12 +250,12 @@ function readAnnouncement(body) {
 }
 
 /**
- * What to say on an issue that is already open, and the record to keep. A slot the runner could not verify today stays
- * announced: it is the same failure if it is back tomorrow.
+ * What to say on an issue that is already open, and the record to keep. A slot whose first entry the runner could
+ * not verify today stays announced, even if a backup played: it is the same failure if it is back tomorrow.
  */
 function nextAnnouncement(report, previous) {
   const broken = report.slots.filter(isFinding).map(({ slot }) => slot);
-  const unsure = report.slots.filter(({ status }) => status === 'unverifiable-from-runner').map(({ slot }) => slot);
+  const unsure = report.slots.filter((slot) => !isFinding(slot) && slot.attempts[0]?.unverifiableFromRunner).map(({ slot }) => slot);
   const known = new Set(previous.announced);
   const fresh = broken.filter((slot) => !known.has(slot));
   const reminderDue = Date.parse(report.checkedAt) - Date.parse(previous.commentedAt) >= REMINDER_AFTER_MS;

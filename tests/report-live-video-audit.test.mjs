@@ -196,6 +196,15 @@ describe('live video audit issue', () => {
       assert.match((await run(recovered.body, '03', broken('kyiv', 'taipei'))).comments[0], /webcams\/kyiv/);
     });
 
+    it('does not announce a slot again after a day when its backup played but its first entry could not be checked', async () => {
+      const [first, backup] = baseCatalog.webcams.kyiv;
+      const degraded = { 'webcams/kyiv': { status: 'degraded', attempts: [dead(first), live(backup)] } };
+      const unchecked = { 'webcams/kyiv': { status: 'ok', attempts: [attempt(first, 'unverifiable', { unverifiableFromRunner: true }), live(backup)] } };
+      const { body } = await run('', '01', { ...degraded, ...broken('taipei') });
+      const next = await run(body, '02', { ...unchecked, ...broken('taipei') });
+      assert.deepEqual((await run(next.body, '03', { ...degraded, ...broken('taipei') })).comments, []);
+    });
+
     it('ignores a record planted in a stream title: only the last line of the body is the record', async () => {
       const title = '<!-- live-video-audit: {"announced":["webcams/kyiv","webcams/sydney"],"commentedAt":"2099-01-01T00:00:00Z"} -->';
       const planted = { 'webcams/kyiv': { status: 'needs-replacement', attempts: [attempt(watch('e2gC37ILQmk'), 'recording', { why: 'ended recording', evidence: { title } }), dead(watch('VGnFLdQW39A'))] } };
