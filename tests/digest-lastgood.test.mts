@@ -907,6 +907,127 @@ describe('durable last-good wiring (#7084)', () => {
     assert.deepEqual(JSON.parse(String(countWrites()[0]![2])), counts);
   });
 
+  it('writes the decision audit only when the gate accepts the build it describes', async () => {
+    const audit = {
+      at: NOW,
+      fields: [['cap:h1', '{"k":"cap"}']] as Array<[string, string]>,
+      counts: { builds: 1 },
+    };
+    const day = new Date(NOW).toISOString().slice(0, 10);
+    const auditWrites = () =>
+      stub.pipelineCalls.flat().filter((cmd: any) => Array.isArray(cmd) && String(cmd[1]).startsWith('news:decision-audit:v1:')
+        || (cmd[0] === 'EVAL' && cmd[3] === `news:decision-audit:v1:full:${day}`));
+    const runWithGate = async (gateResult: number) => {
+      reset();
+      const data = body(['https://a/1'], COVERAGE, new Date().toISOString());
+      mod.__testing__.rememberDecisionAudit(data, audit);
+      stub.fetchMeta = { data, source: 'fresh', leader: true };
+      stub.pipeline = async (cmds) => cmds.map((c: any) => ({ result: c[0] === 'EVAL' ? gateResult : 'OK' }));
+      await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+    };
+
+    await runWithGate(0);
+    assert.equal(auditWrites().length, 0, 'a rejected build was never served, so it is not recorded');
+
+    await runWithGate(1);
+    // A fresh instance first reads which rows Redis already holds for the day.
+    assert.deepEqual(auditWrites().map((cmd: any) => cmd[0]), ['HKEYS', 'HINCRBY', 'EXPIRE', 'EVAL']);
+    assert.deepEqual((auditWrites()[3] as string[]).slice(-2), ['cap:h1', '{"k":"cap"}']);
+  });
+
+  it('a fresh instance sends only the rows Redis does not hold yet', async () => {
+    reset();
+    mod.__testing__.resetDecisionAudit();
+    const at = Date.now();
+    const day = new Date(at).toISOString().slice(0, 10);
+    const data = body(['https://a/1'], COVERAGE, new Date().toISOString());
+    mod.__testing__.rememberDecisionAudit(data, {
+      at, fields: [['cap:stored', '{"k":"cap"}'], ['cap:new', '{"k":"cap"}']], counts: { builds: 1 },
+    });
+    stub.fetchMeta = { data, source: 'fresh', leader: true };
+    stub.pipeline = async (cmds) => cmds.map((c: any) => {
+      if (c[0] === 'HKEYS') return { result: c[1] === `news:decision-audit:v1:full:${day}` ? ['cap:stored'] : [] };
+      return { result: c[0] === 'EVAL' ? 1 : [] };
+    });
+    await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+    const rowWrite = stub.pipelineCalls.flat().find((cmd: any) => cmd[0] === 'EVAL' && cmd[3] === `news:decision-audit:v1:full:${day}`) as string[];
+    assert.deepEqual(rowWrite.slice(6), ['cap:new', '{"k":"cap"}']);
+  });
+
+  it('asks Redis again on the next build when the read of stored rows failed', async () => {
+    mod.__testing__.resetDecisionAudit();
+    const at = Date.now();
+    const build = async (stored: { result?: unknown; error?: string }) => {
+      reset();
+      const data = body(['https://a/1'], COVERAGE, new Date().toISOString());
+      mod.__testing__.rememberDecisionAudit(data, { at, fields: [['cap:h7', '{"k":"cap"}']], counts: { builds: 1 } });
+      stub.fetchMeta = { data, source: 'fresh', leader: true };
+      stub.pipeline = async (cmds) => cmds.map((c: any) => (c[0] === 'HKEYS' ? stored : { result: c[0] === 'EVAL' ? 1 : [] }));
+      await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+      return stub.pipelineCalls.flat().filter((cmd: any) => cmd[0] === 'HKEYS').length;
+    };
+
+    assert.equal(await build({ error: 'ERR timeout' }), 1, 'a fresh instance reads what the day already holds');
+    assert.equal(await build({ result: [] }), 1, 'the failed read is tried again');
+    assert.equal(await build({ result: [] }), 0, 'a read that worked is not repeated');
+  });
+
+  it('sends the rows again when Redis did not confirm them', async () => {
+    const audit = { at: Date.now(), fields: [['cap:h9', '{"k":"cap"}']] as Array<[string, string]>, counts: { builds: 1 } };
+    const rowWrites = () => stub.pipelineCalls.flat().filter((cmd: any) => cmd[0] === 'EVAL' && String(cmd[3]).startsWith('news:decision-audit:v1:full:'));
+    const build = async (rowReply: { result?: unknown; error?: string }) => {
+      reset();
+      const data = body(['https://a/1'], COVERAGE, new Date().toISOString());
+      mod.__testing__.rememberDecisionAudit(data, audit);
+      stub.fetchMeta = { data, source: 'fresh', leader: true };
+      stub.pipeline = async (cmds) => cmds.map((c: any) => {
+        if (c[0] !== 'EVAL') return { result: [] };
+        return String(c[3]).startsWith('news:decision-audit:v1:full:') ? rowReply : { result: 1 };
+      });
+      await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+      return rowWrites().length;
+    };
+
+    // The counters landed and the script failed.
+    assert.equal(await build({ error: 'ERR Error running script' }), 1);
+    assert.equal(await build({ result: 1 }), 1, 'the next build sends the same row again');
+    assert.equal(await build({ result: 0 }), 0, 'a confirmed row is not sent a third time');
+  });
+
+  it('serves the accepted build when the decision audit write throws', async () => {
+    reset();
+    const data = body(['https://a/1'], COVERAGE, new Date().toISOString());
+    mod.__testing__.rememberDecisionAudit(data, { at: NOW, fields: [['cap:h1', '{}']], counts: { builds: 1 } });
+    stub.fetchMeta = { data, source: 'fresh', leader: true };
+    let attempted = false;
+    stub.pipeline = async (cmds) => {
+      // The gate accepts the build; every other read finds nothing.
+      if (!cmds.some((c: any) => String(c[1]).startsWith('news:decision-audit:v1:'))) {
+        return cmds.map((c: any) => ({ result: c[0] === 'EVAL' ? 1 : [] }));
+      }
+      attempted = true;
+      throw new Error('redis down');
+    };
+    const logged: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args) => logged.push(args);
+    let served;
+    try {
+      served = await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.equal(attempted, true, 'the accepted build tried to write its audit');
+    assert.equal(served, data);
+    assert.deepEqual(stub.captures.map((c: any) => c.opts?.tags?.operation), ['decision-audit-write']);
+    // The log line carries the message only. An Error object prints its stack, and every
+    // frame of a bundled module repeats the module's whole source.
+    assert.deepEqual(
+      logged.filter((args) => String(args[0]).includes('decision audit write failed')),
+      [['[digest] decision audit write failed:', 'redis down']],
+    );
+  });
+
   it('a publication outage defers the next build so the isolate fallback can serve', async () => {
     reset();
     stub.fetchMeta = { data: body(['https://a/1'], COVERAGE), source: 'fresh', leader: true };

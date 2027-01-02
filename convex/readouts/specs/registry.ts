@@ -8,6 +8,7 @@ import { alertPreclassifierLossSpec } from "./alertPreclassifierLoss";
 import { alertQualitySpec } from "./alertQuality";
 import { checkoutAvailabilitySpec } from "./checkoutAvailability";
 import { criticalPageShadowSpec } from "./criticalPageShadow";
+import { headlineDecisionsSpec } from "./headlineDecisions";
 import { lifecycleExperimentSpec } from "./lifecycleExperiment";
 import { liveNewsBloombergHlsSpec } from "./liveNewsBloombergHls";
 import { liveVideoSourcesSpec } from "./liveVideoSources";
@@ -65,6 +66,7 @@ export const READOUT_SPECS: readonly ReadoutSpecDefinition[] = validateSpecRegis
   mcpHostHealthSpec,
   rssCountryCompressionSpec,
   criticalPageShadowSpec,
+  headlineDecisionsSpec,
   xPostsSpec,
   liveVideoSourcesSpec,
 ]);
