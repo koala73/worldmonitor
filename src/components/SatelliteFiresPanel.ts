@@ -1,6 +1,7 @@
 import { Panel } from './Panel';
 import type { FireSummary } from '@/services/wildfires';
 import { getLocale, t } from '@/services/i18n';
+import { formatDecimal } from '@/utils';
 import { unsafeRawHtml } from '@/utils/sanitize';
 
 export class SatelliteFiresPanel extends Panel {
@@ -41,18 +42,15 @@ export class SatelliteFiresPanel extends Panel {
     }
 
     const rows = regions.map(s => {
-      const frpStr = s.totalFrp >= 1000
-        ? `${(s.totalFrp / 1000).toFixed(1)}k`
-        : Math.round(s.totalFrp).toLocaleString(getLocale());
       const highClass = s.highIntensityCount > 0 ? ' fires-high' : '';
       const explosionBadge = s.possibleExplosionCount > 0
         ? `<span class="fires-explosion-badge" title="${t('components.satelliteFires.explosionTooltip')}">${s.possibleExplosionCount}</span>`
         : '';
       return `<tr class="fire-row${highClass}">
         <td class="fire-region">${escapeHtml(s.region)}${explosionBadge}</td>
-        <td class="fire-count">${s.fireCount}</td>
-        <td class="fire-hi">${s.highIntensityCount}</td>
-        <td class="fire-frp">${frpStr}</td>
+        <td class="fire-count">${s.fireCount.toLocaleString(getLocale())}</td>
+        <td class="fire-hi">${s.highIntensityCount.toLocaleString(getLocale())}</td>
+        <td class="fire-frp">${formatFireHeat(s.totalFrp)}</td>
       </tr>`;
     }).join('');
 
@@ -62,7 +60,7 @@ export class SatelliteFiresPanel extends Panel {
     const totalExplosions = regions.reduce((sum, s) => sum + s.possibleExplosionCount, 0);
     const agencyRows = agencyReports.map(a => `<tr class="fire-row">
         <td class="fire-region">${escapeHtml(a.region)}</td>
-        <td class="fire-count">${a.fireCount}</td>
+        <td class="fire-count">${a.fireCount.toLocaleString(getLocale())}</td>
         <td class="fire-reported">${agencyDateRange(a.oldestDatedAt, a.newestDatedAt)}</td>
       </tr>`).join('');
     const ago = this.lastUpdated ? timeSince(this.lastUpdated) : t('components.satelliteFires.never');
@@ -83,9 +81,9 @@ export class SatelliteFiresPanel extends Panel {
             <tfoot>
               <tr class="fire-totals">
                 <td>${t('components.satelliteFires.total')}</td>
-                <td>${totalFires}</td>
-                <td>${totalHigh}</td>
-                <td>${totalFrp >= 1000 ? `${(totalFrp / 1000).toFixed(1)}k` : Math.round(totalFrp).toLocaleString(getLocale())}</td>
+                <td>${totalFires.toLocaleString(getLocale())}</td>
+                <td>${totalHigh.toLocaleString(getLocale())}</td>
+                <td>${formatFireHeat(totalFrp)}</td>
               </tr>
             </tfoot>
           </table>
@@ -116,6 +114,10 @@ export class SatelliteFiresPanel extends Panel {
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function formatFireHeat(megawatts: number): string {
+  return megawatts >= 1000 ? `${formatDecimal(megawatts / 1000, 1)}k` : formatDecimal(megawatts, 0);
 }
 
 function agencyDateRange(oldest: number, newest: number): string {

@@ -70,18 +70,30 @@ export function formatPrice(price: number | null | undefined): string {
   })}`;
 }
 
+/**
+ * `toFixed` in the dashboard language: 1.5 → "1.50", in Turkish "1,50".
+ * `toFixed` still does the rounding, so English output stays as it was.
+ */
+export function formatDecimal(value: number, digits: number): string {
+  return Number(value.toFixed(digits)).toLocaleString(getLocale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  });
+}
+
 /** "$188.6B", "-$1.2B"; amounts under $0.1B keep two places so -0.04 is not "$-0.0B". */
 export function formatUsdBillions(billions: number): string {
   const digits = Math.abs(billions) < 0.1 ? 2 : 1;
-  const magnitude = Math.abs(billions).toFixed(digits);
-  const sign = billions < 0 && Number(magnitude) !== 0 ? '-' : '';
-  return `${sign}$${magnitude}B`;
+  const magnitude = Math.abs(billions);
+  const sign = billions < 0 && Number(magnitude.toFixed(digits)) !== 0 ? '-' : '';
+  return `${sign}$${formatDecimal(magnitude, digits)}B`;
 }
 
 export function formatChange(change: number | null | undefined): string {
   if (!isFiniteNumber(change)) return '--';
   const sign = change >= 0 ? '+' : '';
-  return `${sign}${change.toFixed(2)}%`;
+  return `${sign}${formatDecimal(change, 2)}%`;
 }
 
 export function getChangeClass(change: number | null | undefined): string {

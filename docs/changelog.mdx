@@ -18,6 +18,7 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 - **Critical and High tags no longer vanish on light story pages of the brief magazine** (#13051): the tag's fill used `currentColor`, which the same rule had set to the page's paper colour, so its text, fill and border all matched the page and the tag showed as blank space. It is now filled with the page's ink colour. Dark story pages are unchanged.
 - **Stock analysis shows analyst consensus, price targets, and fundamentals again** (#13015): Yahoo `quoteSummary` now authenticates with the same cookie-and-crumb method used by sector valuations. Failures are logged, and sustained empty analyst responses raise a warning. Composite ratings will begin incorporating fundamentals again once Yahoo analyst data returns.
 - AI digest and per-event preference context now include selected market catalog tickers, with custom tickers first at the existing 20-ticker limit.
+- **Market changes, fire counts and prediction volumes now use the dashboard language's number format** (#12628): in a Turkish dashboard "+1.20%" stood beside "$234,50", and fire counts had no thousands separator. They now read "+1,20%", "15,3k" and "1.240", in the panel count badge too.
 
 </Update>
 

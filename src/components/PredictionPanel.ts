@@ -1,5 +1,6 @@
 import { Panel } from './Panel';
 import type { PredictionMarket } from '@/services/prediction';
+import { formatDecimal } from '@/utils';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { getLocale, t } from '@/services/i18n';
 
@@ -14,9 +15,9 @@ export class PredictionPanel extends Panel {
 
   private formatVolume(volume?: number): string {
     if (!volume) return '';
-    if (volume >= 1_000_000) return `$${(volume / 1_000_000).toFixed(1)}M`;
-    if (volume >= 1_000) return `$${(volume / 1_000).toFixed(0)}K`;
-    return `$${volume.toFixed(0)}`;
+    if (volume >= 1_000_000) return `$${formatDecimal(volume / 1_000_000, 1)}M`;
+    if (volume >= 1_000) return `$${formatDecimal(volume / 1_000, 0)}K`;
+    return `$${formatDecimal(volume, 0)}`;
   }
 
   private convictionLabel(yes: number): { label: string; cls: string } {

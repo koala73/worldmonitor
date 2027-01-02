@@ -37,7 +37,7 @@ export function formatTime(date: Date): string {
   }
 }
 
-export { formatChange, formatCommodityPrice, formatPrice, formatQuotePrice, getChangeClass, getHeatmapClass } from './market-format';
+export { formatChange, formatCommodityPrice, formatDecimal, formatPrice, formatQuotePrice, getChangeClass, getHeatmapClass } from './market-format';
 
 export function debounce<T extends (...args: unknown[]) => void>(
   fn: T,
