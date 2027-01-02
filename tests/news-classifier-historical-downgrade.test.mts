@@ -412,21 +412,34 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       assert.equal(r.source, 'keyword');
     });
 
-    it('current attack on war anniversary stays high/critical (contextual historical word yields to live verb)', () => {
+    it('current attack on war anniversary or elapsed-time mention stays high/critical', () => {
       const kyiv = classifyByKeyword('Russian missile strike kills 20 in Kyiv on war anniversary');
       assert.equal(kyiv.level, 'high');
       assert.equal(kyiv.category, 'conflict');
       assert.equal(kyiv.source, 'keyword');
+
+      const kyivStrikes = classifyByKeyword('Russian missile strikes Kyiv on invasion anniversary');
+      assert.equal(kyivStrikes.level, 'critical');
+      assert.equal(kyivStrikes.source, 'keyword');
+
+      const gaza = classifyByKeyword('Israel strikes Gaza, 3 years after truce');
+      assert.equal(gaza.level, 'high');
+      assert.equal(gaza.category, 'conflict');
+      assert.equal(gaza.source, 'keyword');
 
       const iran = classifyByKeyword('Iran launches missiles at regional base on war anniversary');
       assert.equal(iran.level, 'critical');
       assert.equal(iran.source, 'keyword');
     });
 
-    it('explicit retrospective prefix still suppresses even with present-tense verbs', () => {
-      const r = classifyByKeyword('Flashback: Missile strike kills commander in 1991');
-      assert.equal(r.level, 'info');
-      assert.equal(r.source, 'keyword-historical-downgrade');
+    it('explicit retrospective prefix or past full date still suppresses even with present-tense verbs', () => {
+      const flashback = classifyByKeyword('Flashback: Missile strike kills commander in 1991');
+      assert.equal(flashback.level, 'info');
+      assert.equal(flashback.source, 'keyword-historical-downgrade');
+
+      const pastDate = classifyByKeyword('Missile strike kills commander — April 26, 1986');
+      assert.equal(pastDate.level, 'info');
+      assert.equal(pastDate.source, 'keyword-historical-downgrade');
     });
 
     it('past-tense retrospective ("Remembering victims killed...") stays suppressed', () => {

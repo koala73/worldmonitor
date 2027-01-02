@@ -138,10 +138,50 @@ describe('keyword classifier: unified digest and browser parity', () => {
   ];
 
   for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
-    it(`${name}: "strikes deal" idiom is blanked without hiding real threats`, () => {
-      assert.equal(classify('Company strikes a deal with union').level, 'info');
+    it(`${name}: deal-making phrases are blanked without suppressing real strikes`, () => {
+      for (const dealTitle of [
+        'Company strikes a deal with union',
+        'Russia strikes trade deal with China',
+        'Iran strikes nuclear deal with US',
+        'US strikes landmark deal',
+      ]) {
+        assert.equal(classify(dealTitle).level, 'info', dealTitle);
+      }
+
+      for (const strikeBlowTitle of [
+        'Israel air strikes deal heavy blow to Hamas',
+        'Ukraine drone strikes deal blow to Russian refinery',
+      ]) {
+        const result = classify(strikeBlowTitle);
+        assert.equal(result.level, 'high', strikeBlowTitle);
+        assert.equal(result.category, 'conflict', strikeBlowTitle);
+      }
+
       const dealMixed = classify('US strikes deal with allies on air defense after missile attack');
       assert.ok(['high', 'critical'].includes(dealMixed.level), dealMixed.level);
+    });
+
+    it(`${name}: hazard and cyber "strikes" headlines keep disaster/cyber classification`, () => {
+      const hazardCases: Array<[string, 'high' | 'medium', 'disaster' | 'cyber']> = [
+        ['Magnitude 6.1 earthquake strikes China', 'high', 'disaster'],
+        ['Typhoon strikes Taiwan', 'high', 'disaster'],
+        ['Hurricane strikes Florida', 'high', 'disaster'],
+        ['Flood strikes China', 'medium', 'disaster'],
+        ['Ransomware strikes hospitals in China', 'high', 'cyber'],
+      ];
+      for (const [title, expectedLevel, expectedCategory] of hazardCases) {
+        const result = classify(title);
+        assert.equal(result.level, expectedLevel, title);
+        assert.equal(result.category, expectedCategory, title);
+      }
+
+      const gaza = classify('Israel strikes Gaza');
+      assert.equal(gaza.level, 'high');
+      assert.equal(gaza.category, 'conflict');
+
+      const kyiv = classify('Russia strikes Kyiv');
+      assert.equal(kyiv.level, 'critical');
+      assert.equal(kyiv.category, 'conflict');
     });
 
     it(`${name}: breaking strike, escalation, and ceasefire headlines stay in parity`, () => {

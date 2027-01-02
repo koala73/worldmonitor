@@ -311,15 +311,22 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:19\d\d|200\d|201\d)\s+genocide\b/g,
   /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
   /\b(?:population|data|flavor|flavour|taste|color|colour|cambrian|cost|price|debt|growth|startup|content)\s+explosions\b/g,
-  /\bstrikes\s+(?:a\s+|an\s+)?(?:deals?|agreements?|partnerships?)\b/g,
+  /\bstrikes\s+(?:(?:an?|the|new|major|landmark|historic|trade|nuclear|peace|ceasefire|arms|energy|diesel|oil|gas|defense|defence|security|tariff|minerals?|preliminary|tentative)\s+){0,3}(?:deals?|agreements?|partnerships?)\b(?!\s+(?:(?:an?|the|another|heavy|major|severe|fresh|new|serious|devastating|crushing|decisive|fatal|lethal)\s+){0,2}(?:blows?|damage|setbacks?|losses?)\b)/g,
 ];
+
+// Natural hazards and cyber incidents using the verb "strikes" (e.g. "Typhoon
+// strikes Taiwan", "Ransomware strikes hospitals in China") should keep their
+// disaster/cyber noun and never match the generic armed-conflict "strikes"
+// keyword or compound geopolitical escalation.
+const NON_CONFLICT_HAZARD_STRIKES_RE =
+  /\b(earthquake|tsunami|hurricane|typhoon|flood|flooding|wildfire|ransomware|cyber attack)\s+strikes\b/g;
 
 /**
  * Lowercased title with metaphorical coups and the non-threat idioms above
  * blanked, for keyword matching.
  */
 export function withoutNonThreatIdioms(titleLower: string): string {
-  let text = withoutMetaphoricalCoup(titleLower);
+  let text = withoutMetaphoricalCoup(titleLower).replace(NON_CONFLICT_HAZARD_STRIKES_RE, '$1');
   for (const re of NON_THREAT_IDIOM_RES) text = text.replace(re, ' ');
   if (!COUP_SEIZURE_CONTEXT_RE.test(text) && !COUP_SEIZURE_CONTEXT_DE_FR_RE.test(text)) {
     text = text.replace(FRENCH_COUP_IDIOM_RE, ' ').replace(GERMAN_ARTICLE_COUP_RE, ' ');
@@ -425,6 +432,10 @@ const ISO_DATE_RE = /\b((?:19|20)\d{2})-\d{1,2}-\d{1,2}\b/;
 // London bombings") describe the historical event itself and stay suppressed.
 const LIVE_EVENT_VERB_RE =
   /\b(?:kills?|killing|wounds?|wounding|injures?|injuring|fires?|firing|launch(?:es|ing)?|hits?|hitting|seizes?|seizing|closes?|closing|shells?|shelling|bombards?|bombarding|pounds?|pounding|destroys?|destroying|storms?|storming|invades?|invading)\b/i;
+// Case-sensitive: active verb "strikes <Proper-Noun Place>" (e.g. "Russian
+// missile strikes Kyiv on invasion anniversary", "Israel strikes Gaza, 3 years
+// after truce") without matching plural noun "strikes" in retrospectives.
+const LIVE_STRIKES_TARGET_RE = /\bstrikes\s+[A-Z][\w'’-]*\b/;
 
 function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
   const currentYear = new Date(nowMs).getUTCFullYear();
@@ -438,20 +449,17 @@ function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
  * classification as a defense-in-depth guard.
  *
  * Explicit editorial-slot prefixes ("Science history:", "Flashback:", "On this
- * day in 1986") always suppress. Contextual historical words ("anniversary",
- * "5 years after", past full dates) yield to present-tense breaking verbs so
- * live attacks wrapped in anniversary framing ("Russian missile strike kills
- * 20 in Kyiv on war anniversary") are never hidden from digests or timelines.
+ * day in 1986") and past full dates (>= 2 years old) always suppress. Loose
+ * contextual phrases ("anniversary", "3 years after") yield to present-tense
+ * breaking verbs so live attacks wrapped in anniversary framing ("Russian
+ * missile strikes Kyiv on invasion anniversary") are never hidden from digests
+ * or timelines.
  */
 export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): boolean {
   if (HISTORICAL_ANCHORED_PREFIX_RE.test(title)) return true;
   if (HISTORICAL_BRAND_PREFIX_RE.test(title)) return true;
   if (HISTORICAL_PREFIX_WITH_YEAR_RE.test(title)) return true;
   if (THIS_DAY_IN_HISTORY_RE.test(title)) return true;
-
-  if (LIVE_EVENT_VERB_RE.test(title)) return false;
-
-  if (HISTORICAL_PHRASE_RE.test(title)) return true;
 
   const fullDateMatch = title.match(FULL_DATE_RE);
   if (fullDateMatch && isPastRetrospectiveYear(parseInt(fullDateMatch[1]!, 10), nowMs)) {
@@ -462,6 +470,10 @@ export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): 
   if (isoDateMatch && isPastRetrospectiveYear(parseInt(isoDateMatch[1]!, 10), nowMs)) {
     return true;
   }
+
+  if (LIVE_EVENT_VERB_RE.test(title) || LIVE_STRIKES_TARGET_RE.test(title)) return false;
+
+  if (HISTORICAL_PHRASE_RE.test(title)) return true;
 
   return false;
 }
