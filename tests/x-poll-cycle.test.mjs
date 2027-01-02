@@ -200,6 +200,27 @@ describe('fixed X poll slots', () => {
     });
   });
 
+  it('keeps publishing a List mismatch from a relay that stays up', async () => {
+    let clock = NOW;
+    const received = [];
+    const { calls, cycle } = createHarness({
+      now: () => clock,
+      pollXFeed: async ({ state }) => {
+        received.push(state.listMismatches);
+        return received.length === 1
+          ? pollResult({ cycleComplete: false, accountsFailed: 1, listMismatches: 1, lastMembershipCheckAt: NOW })
+          : pollResult({ listMismatches: state.listMismatches, lastMembershipCheckAt: state.lastMembershipCheckAt });
+      },
+    });
+    await cycle.pollOnce({ generation: 1 });
+    clock += 15 * 60_000;
+    await cycle.pollOnce({ generation: 1 });
+    clock += 15 * 60_000;
+    await cycle.pollOnce({ generation: 1 });
+    assert.deepEqual(received.slice(1), [1, 1]);
+    assert.deepEqual(calls.publish.map(({ meta }) => meta.listMismatches), [1, 1, 1]);
+  });
+
   it('keeps publishing a List mismatch after later clean polls and a relay restart', async () => {
     const metaOf = (harness) => harness.calls.publish.at(-1).meta;
     const first = createHarness({
