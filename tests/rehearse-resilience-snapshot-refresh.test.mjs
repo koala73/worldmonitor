@@ -158,7 +158,9 @@ describe('resilience snapshot refresh rehearsal', () => {
     const testsAt = step.run.indexOf('node scripts/run-data-tests.mjs');
     assert.notEqual(testsAt, -1, 'the step runs the data tests');
     const beforeTests = refreshScripts(step.run.slice(0, testsAt), packageScripts);
-    const pretest = refreshScripts(packageScripts['pretest:data'] ?? '', packageScripts);
+    // The guard generates nothing, and a direct run-data-tests.mjs call does not need it.
+    const pretest = refreshScripts(packageScripts['pretest:data'] ?? '', packageScripts)
+      .filter((script) => script !== 'scripts/guard-full-data-tests.mjs');
     assert.ok(pretest.length > 0, 'pretest:data runs a generator');
     for (const script of pretest) {
       assert.ok(beforeTests.includes(script), `the refresh step must run ${script} (pretest:data) before its data tests`);

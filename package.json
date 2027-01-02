@@ -201,7 +201,7 @@
     "test:e2e:variant-smoke": "npm run test:e2e:variant-smoke:full && npm run test:e2e:variant-smoke:tech && npm run test:e2e:variant-smoke:finance && npm run test:e2e:variant-smoke:commodity && npm run test:e2e:variant-smoke:energy && npm run test:e2e:variant-smoke:happy",
     "test:e2e": "npm run test:e2e:full && npm run test:e2e:tech && npm run test:e2e:finance && npm run test:e2e:energy",
     "report:geo-coverage": "node scripts/geo-coverage-report.mjs",
-    "pretest:data": "npm run docs:dates",
+    "pretest:data": "node scripts/guard-full-data-tests.mjs && npm run docs:dates",
     "test:railway-registry": "node --import tsx --test --test-timeout=120000 --test-concurrency=2 tests/railway-registry-sync-cli.test.mjs tests/railway-registry-sync-runner.test.mjs tests/railway-registry-sync-workflow.test.mjs tests/railway-watch-path-audit.test.mjs tests/railway-services-registry-coverage.test.mts",
     "test:data": "node scripts/run-data-tests.mjs tests/*.test.mjs tests/*.test.mts cli/test/*.test.mjs api/security/report.test.mjs workers/api-cors-preflight/*.test.mjs",
     "test:timezone": "node scripts/run-timezone-tests.mjs",
