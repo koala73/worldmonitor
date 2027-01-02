@@ -15,12 +15,7 @@ import { isStateAffiliatedSource } from '../shared/source-provenance.ts';
 import { getOutletProfile } from '../server/_shared/outlet-profile.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const telegramChannels = JSON.parse(readFileSync(join(repoRoot, 'data/telegram-channels.json'), 'utf8'));
-const telegramProfiles = Object.fromEntries(
-  (Object.values(telegramChannels.channels).flat() as { label: string; outlet?: object }[])
-    .filter((channel) => channel.outlet)
-    .map((channel) => [channel.label, channel.outlet]),
-);
+const telegramProfiles = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/telegram-outlet-profile.json'), 'utf8'));
 const profiles = {
   ...JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/outlet-profile.json'), 'utf8')),
   ...telegramProfiles,

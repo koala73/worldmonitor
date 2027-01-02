@@ -32,7 +32,7 @@ describe('Telegram channel trust generator', () => {
   });
 
   it('leaves out a disabled channel', () => {
-    assert.deepEqual(build([channel({ enabled: false })]).trust, []);
+    assert.deepEqual(build([channel({ enabled: false })]), { trust: [], outlets: {} });
   });
 
   it('requires an answer to whether the channel repeats other outlets', () => {
@@ -48,6 +48,13 @@ describe('Telegram channel trust generator', () => {
       assert.throws(() => build([without(field)]), new RegExp(`\\b${field}\\b`));
     });
   }
+
+  it('checks the optional trust fields', () => {
+    const { trust } = channel();
+    assert.throws(() => build([channel({ trust: { ...trust, knownBiases: 'sample' } })]), /trust\.knownBiases must be a list of text/);
+    assert.throws(() => build([channel({ trust: { ...trust, stateAffiliated: true } })]), /trust\.stateAffiliated must be text/);
+    assert.equal(build([channel({ trust: { ...trust, stateAffiliated: 'Iran', knownBiases: ['sample'] } })]).trust.length, 1);
+  });
 
   it('checks the poll settings and the outlet fields', () => {
     assert.throws(() => build([channel({ tier: 4 })]), /tier \(poll priority\) must be 1 to 3/);

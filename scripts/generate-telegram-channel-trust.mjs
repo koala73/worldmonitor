@@ -47,6 +47,10 @@ function channelProblems(channel, sharedOutlets, validCountries) {
   if (!TYPES.has(trust.type)) problems.push(`trust.type must be one of ${[...TYPES].join(', ')}`);
   if (!RISKS.has(trust.risk)) problems.push(`trust.risk must be one of ${[...RISKS].join(', ')}`);
   if (!isText(trust.note)) problems.push('trust.note is required');
+  if (trust.stateAffiliated !== undefined && !isText(trust.stateAffiliated)) problems.push('trust.stateAffiliated must be text');
+  if (trust.knownBiases !== undefined && !(Array.isArray(trust.knownBiases) && trust.knownBiases.every(isText))) {
+    problems.push('trust.knownBiases must be a list of text');
+  }
   if (typeof channel.repeatsOtherOutlets !== 'boolean') {
     problems.push('repeatsOtherOutlets must be true or false: does the channel only repeat headlines other outlets reported?');
   }
@@ -60,8 +64,8 @@ function channelProblems(channel, sharedOutlets, validCountries) {
 }
 
 /**
- * The trust entry of every enabled channel, and the outlet profile of every
- * channel that carries one. Throws with every problem found.
+ * The trust entry of every enabled channel, and the outlet profile of each one
+ * that carries it. Throws with every problem found.
  */
 export function buildTelegramChannelFiles(config, sharedOutlets, validCountries) {
   const problems = [];
@@ -76,11 +80,10 @@ export function buildTelegramChannelFiles(config, sharedOutlets, validCountries)
     }
   }
   if (problems.length) throw new Error(`${SOURCE} has problems:\n  ${problems.join('\n  ')}`);
+  const enabled = channels.filter((channel) => channel.enabled);
   return {
-    trust: channels
-      .filter((channel) => channel.enabled)
-      .map(({ handle, label, trust, repeatsOtherOutlets }) => ({ handle, name: label, ...trust, repeatsOtherOutlets })),
-    outlets: Object.fromEntries(channels.filter((channel) => channel.outlet).map(({ label, outlet }) => [label, outlet])),
+    trust: enabled.map(({ handle, label, trust, repeatsOtherOutlets }) => ({ handle, name: label, ...trust, repeatsOtherOutlets })),
+    outlets: Object.fromEntries(enabled.filter((channel) => channel.outlet).map(({ label, outlet }) => [label, outlet])),
   };
 }
 
