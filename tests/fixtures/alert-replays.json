@@ -692,7 +692,8 @@
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-20"
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2027-01-02"
       },
       "matches": [
         {
