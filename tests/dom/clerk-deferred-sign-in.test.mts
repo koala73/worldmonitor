@@ -66,7 +66,9 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  const { protectClerkDomFromTranslators } = await import('../../shared/clerk-dom-safety');
+  protectClerkDomFromTranslators(document)();
   document.querySelectorAll('.cl-modal, .toast-notification').forEach(el => el.remove());
   delete win.Clerk;
   delete win.__internal_ClerkUICtor;
@@ -512,7 +514,9 @@ describe('Sign In clicked before Clerk loads', () => {
         fake.openSignIn.mockImplementationOnce(() => {});
         await clerk.openSignIn();
         expect(retry.isConnected).toBe(false);
+        expect(fake.closeSignUp).toHaveBeenCalledOnce();
       }
+      const closesBeforeRetryClick = fake.closeSignUp.mock.calls.length;
       const resume = vi.fn(() => true);
       clerk.registerSignUpResumeHook(resume);
       await vi.advanceTimersByTimeAsync(400);
@@ -526,7 +530,7 @@ describe('Sign In clicked before Clerk loads', () => {
       }
       await vi.advanceTimersByTimeAsync(100);
       expect(resume).not.toHaveBeenCalled();
-      expect(fake.closeSignUp).toHaveBeenCalledTimes(state === 'retry' ? 1 : 0);
+      expect(fake.closeSignUp.mock.calls.length - closesBeforeRetryClick).toBe(state === 'retry' ? 1 : 0);
       expect(fake.openSignUp).toHaveBeenCalledTimes(state === 'retry' ? 2 : 1);
       expect(fake.openSignUp.mock.lastCall![0].unsafeMetadata.wmSignupIntent).toBe('follow');
     } finally {
@@ -903,5 +907,113 @@ describe('Sign In clicked before Clerk loads', () => {
     expect(clerk.isClerkReady()).toBe(false);
     expect(fake.openSignIn).not.toHaveBeenCalled();
     expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open.');
+  });
+});
+
+describe('dashboard Clerk translator isolation and modal switch safety', () => {
+  it('protects Clerk roots from translators during initClerk and recovers detached removeChild only inside Clerk', async () => {
+    const fake = installFakeClerk(null);
+    const clerkContainer = document.createElement('div');
+    clerkContainer.id = 'clerk-components';
+    fake.load.mockImplementationOnce(async () => {
+      document.body.append(clerkContainer);
+    });
+    const clerk = await import('@/services/clerk');
+    const portal = document.createElement('div');
+    const backdrop = document.createElement('div');
+    backdrop.className = 'cl-modalBackdrop';
+    const step = document.createElement('div');
+    step.setAttribute('data-localization-key', 'signIn.start.title');
+    const translatedText = document.createTextNode('Sign in');
+    const fontWrapper = document.createElement('font');
+    step.append(translatedText);
+    backdrop.append(step);
+    portal.append(backdrop);
+    const appDiv = document.createElement('div');
+    const appOrphan = document.createTextNode('moved');
+    const otherDiv = document.createElement('div');
+    otherDiv.append(appOrphan);
+    try {
+      await clerk.initClerk();
+      await vi.waitFor(() => expect(clerkContainer.getAttribute('translate')).toBe('no'));
+
+      document.body.append(portal, appDiv);
+      await vi.waitFor(() => expect(portal.getAttribute('translate')).toBe('no'));
+      expect(appDiv.getAttribute('translate')).toBeNull();
+
+      // Simulate Chrome Translate moving Clerk's text node into a <font> wrapper
+      // before Clerk's React tree calls step.removeChild(translatedText).
+      fontWrapper.append(translatedText);
+      step.append(fontWrapper);
+      expect(() => step.removeChild(translatedText)).not.toThrow();
+
+      // Unrelated dashboard DOM must keep native NotFoundError behavior.
+      expect(() => appDiv.removeChild(appOrphan)).toThrow(/not a child/i);
+    } finally {
+      clerkContainer.remove();
+      portal.remove();
+      appDiv.remove();
+    }
+  });
+
+  it('disconnects translator protection if clerk.load fails before installing a fresh observer on retry', async () => {
+    const fake = installFakeClerk(null);
+    fake.load.mockRejectedValueOnce(new Error('load failed'));
+    const clerk = await import('@/services/clerk');
+    await expect(clerk.initClerk()).rejects.toThrow('load failed');
+
+    const stray = document.createElement('div');
+    stray.setAttribute('data-localization-key', 'signIn.start.title');
+    document.body.append(stray);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(stray.getAttribute('translate')).toBeNull();
+
+      await clerk.initClerk();
+      expect(stray.getAttribute('translate')).toBe('no');
+    } finally {
+      stray.remove();
+    }
+  });
+
+  it('closes the opposite Clerk modal before opening sign-in or sign-up to prevent mutual inert deadlock', async () => {
+    const events: string[] = [];
+    const fake = installFakeClerk(null);
+    fake.closeSignUp.mockImplementation(() => { events.push('closeSignUp'); });
+    fake.closeSignIn.mockImplementation(() => { events.push('closeSignIn'); });
+    fake.openSignIn.mockImplementation(() => {
+      events.push('openSignIn');
+      mountForm();
+    });
+    fake.openSignUp.mockImplementation(() => {
+      events.push('openSignUp');
+      mountForm();
+    });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+
+    await clerk.openSignUp('workspace-save');
+    expect(events).toEqual(['closeSignIn', 'openSignUp']);
+
+    events.length = 0;
+    await clerk.openSignIn('other');
+    expect(events).toEqual(['closeSignUp', 'openSignIn']);
+
+    events.length = 0;
+    await clerk.openSignInAndWait();
+    expect(events).toEqual(['closeSignUp', 'openSignIn']);
+  });
+
+  it('still opens sign-in if closing the opposite modal throws before UI components attach', async () => {
+    const fake = installFakeClerk(null);
+    fake.closeSignUp.mockImplementationOnce(() => {
+      throw new Error('Clerk was not loaded with Ui components');
+    });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+
+    await clerk.openSignIn();
+    expect(fake.closeSignUp).toHaveBeenCalledOnce();
+    expect(fake.openSignIn).toHaveBeenCalledOnce();
   });
 });

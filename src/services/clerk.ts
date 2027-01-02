@@ -56,6 +56,10 @@ import {
   SITE_DATA_BLOCKED_MESSAGE,
   SiteDataBlockedError,
 } from '../../shared/clerk-umd-loader';
+import {
+  installDetachedNodeGuards,
+  protectClerkDomFromTranslators,
+} from '../../shared/clerk-dom-safety';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
 import { canResumeBusinessInviteAfterReload } from './business-invite-storage';
@@ -392,25 +396,34 @@ export async function initClerk(options?: ClerkLoadOptions): Promise<void> {
         await loadClerkUmd(PUBLISHABLE_KEY, timeoutMs);
         const clerk = getClerkInstance();
         if (!clerk) throw new Error('[clerk] window.Clerk unavailable after load');
+        if (typeof Node !== 'undefined') installDetachedNodeGuards();
+        const stopTranslatorProtection = typeof document !== 'undefined'
+          ? protectClerkDomFromTranslators(document)
+          : undefined;
         // `clerkUICtor` is the UI controller from @clerk/ui — a runtime load()
         // option the public types don't surface, so cast the options object.
-        await clerk.load({
-          clerkUICtor: getClerkUICtor(),
-          appearance: getAppearance(),
-          localization: {
-            userButton: {
-              action__manageAccount: 'Profile & security',
+        try {
+          await clerk.load({
+            clerkUICtor: getClerkUICtor(),
+            appearance: getAppearance(),
+            localization: {
+              userButton: {
+                action__manageAccount: 'Profile & security',
+              },
+              signUp: {
+                emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
+              },
+              signIn: {
+                emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
+              },
             },
-            signUp: {
-              emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
-            },
-            signIn: {
-              emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
-            },
-          },
-          afterSignOutUrl: getAfterSignOutUrl(),
-          ...clerkRuntimeLoadOptions(desktopRelay),
-        } as Parameters<typeof clerk.load>[0]);
+            afterSignOutUrl: getAfterSignOutUrl(),
+            ...clerkRuntimeLoadOptions(desktopRelay),
+          } as Parameters<typeof clerk.load>[0]);
+        } catch (loadErr) {
+          stopTranslatorProtection?.();
+          throw loadErr;
+        }
         clerkInstance = clerk;
         lastHydrationError = null;
         installClerkVirtualLinkGuard(window);
@@ -671,12 +684,31 @@ export function runClerkSurfaceOpen(
 // launcher resets the context, including an ordinary header sign-in.
 let modalIntent: SignupIntent = 'other';
 
+function closeClerkModal(which: 'sign-in' | 'sign-up'): void {
+  try {
+    if (which === 'sign-in') clerkInstance?.closeSignIn?.();
+    else clerkInstance?.closeSignUp?.();
+  } catch {
+    /* The opposite modal may never have mounted or UI components may not be attached yet. */
+  }
+}
+
 function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   modalIntent = source;
+  // Close any open or in-flight SignUp modal before opening SignIn. Mounting
+  // both Clerk v6 modal portals concurrently lets each focus trap mark the
+  // other's portal `inert`, deadlocking both modals.
+  closeClerkModal('sign-up');
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
   clerkInstance?.openSignIn({ appearance: getAppearance(), ...signupIntentProps(source) });
+}
+
+function openLoadedClerkSignUp(source: SignupIntent = 'other'): void {
+  modalIntent = source;
+  closeClerkModal('sign-in');
+  clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
 }
 
 const CLERK_MODAL_SELECTOR = '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]';
@@ -782,10 +814,7 @@ function openClerkSurface(
   const signingIn = action === 'open-sign-in';
   const open = signingIn
     ? () => openLoadedClerkSignIn(source)
-    : () => {
-      modalIntent = source;
-      clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
-    };
+    : () => openLoadedClerkSignUp(source);
   // Distinct reasons so Sentry can tell the "components not attached" race
   // (the surface open threw) apart from a "Clerk bundle never loaded" failure
   // (initClerk rejected: dynamic-import 4xx/5xx, transient network) — querying
