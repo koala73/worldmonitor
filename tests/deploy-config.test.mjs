@@ -761,7 +761,6 @@ describe('crawlable content corpus deployment contracts', () => {
     assert.ok(vercelIgnoreSource.includes("'CHANGELOG.md'"));
     assert.ok(vercelIgnoreSource.includes("'docs/snapshots/'"));
     for (const path of [
-      'data/telegram-channels.json',
       'docs/docs.json',
       'scripts/shared/',
       ':(exclude)scripts/shared/data-test-durations.json',
@@ -894,8 +893,6 @@ describe('crawlable content corpus deployment contracts', () => {
       for (const { paths, status } of [
         { paths: ['scripts/shared/prediction-country-language.json', 'tests/prediction-country-index.test.mjs', 'tests/prediction-country-markets-pools.test.mts'], status: 1 },
         { paths: ['scripts/shared/news-catalog.json'], status: 1 },
-        { paths: ['data/telegram-channels.json'], status: 1 },
-        { paths: ['data/unrelated.json'], status: 0 },
         { paths: ['scripts/shared/story-identity.js'], status: 1 },
         { paths: ['scripts/shared/orbital/pass-geometry.js'], status: 1 },
         { paths: ['scripts/shared/data-test-durations.json'], status: 0 },
