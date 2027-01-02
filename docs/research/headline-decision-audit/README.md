@@ -47,6 +47,8 @@ A row is often written before its headline ranks high enough to be served. A `se
 
 A day holds at most 8,000 fields. A day in January 2027 has about 2,000 headlines in scope. Each build sends at most 400 new fields. An instance reads the day's field names once before its first write and skips the ones already stored, so a new instance adds the fields the others have not reached instead of sending the same first 400 again. If that read fails, the next build tries it again.
 
+A build whose response deadline has passed writes nothing. Otherwise its counters are sent ahead of its rows and not atomically with them. If the row write fails, the counters can still be stored, and a later build sends the rows again. A day on which every row write fails has builds and no headline, which the readout reports as red.
+
 ## What the daily readout shows
 
 The `headline-decisions` section of the daily readout email (`convex/readouts/specs/headlineDecisions.ts`) reads the previous UTC day:
