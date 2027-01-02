@@ -114,8 +114,12 @@ const {
   classifyDigestRetryDecision,
   DIGEST_BUILD_WATCH_INTERVAL_MS,
   DIGEST_BUILD_RETRY_MS,
+  DIGEST_BUILD_STALE_RETRY_MS,
+  DIGEST_BUILD_STALE_MAX_RETRIES,
   digestBuildStampKey,
   digestBuildStampMs,
+  isDigestBodyOlderThanStamp,
+  prioritizeCrossWordingCandidates,
   editionsWithUnclassifiedBuild,
   buildPassEditions,
   alertLatency,
@@ -5932,20 +5936,28 @@ const THREAT_COUNTRY_NAME_ENTRIES = Object.entries(THREAT_COUNTRY_NAME_TO_ISO2)
 // "US strikes on Yemen condemned by Iran" → ['YE'] (Iran is a reactor, not affected)
 // "Yemen says UK and US strikes hit Hodeidah" → [] (Hodeidah is a city, skip)
 // "Russia invades Ukraine" → ['UA']
-const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?/gi;
+const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/gi;
+const ATTACKER_NOUN_AFTER_IN_RE = /^\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)\b/i;
 function matchCountryNamesInText(text) {
   const lower = text.toLowerCase();
+  const found = [];
   let match;
   AFFECTED_PREFIX_RE.lastIndex = 0;
   while ((match = AFFECTED_PREFIX_RE.exec(lower)) !== null) {
+    const preposition = match[1].toLowerCase();
     const afterPfx = lower.slice(match.index + match[0].length);
     for (const { name, iso2 } of THREAT_COUNTRY_NAME_ENTRIES) {
       if (afterPfx.startsWith(name) && (afterPfx.length === name.length || /\W/.test(afterPfx[name.length]))) {
-        return [iso2];
+        // "in Saudi airstrike on Yemen" names the attacker as a modifier after "in", not the target.
+        if (preposition === 'in' && ATTACKER_NOUN_AFTER_IN_RE.test(afterPfx.slice(name.length))) {
+          break;
+        }
+        if (!found.includes(iso2)) found.push(iso2);
+        break;
       }
     }
   }
-  return [];
+  return found;
 }
 
 // City and region names -> ISO2 (scripts/build-news-places.mjs), longest phrase first.
@@ -6172,7 +6184,9 @@ const classifiedDigestBuildAt = new Map();
 // Edition -> earliest time the build watch may read it again after a failed
 // read. Short under RELAY_TEST_MODE so the retry is testable.
 const digestBuildRetryAt = new Map();
+const digestBuildStaleRetries = new Map();
 const DIGEST_BUILD_RETRY_DELAY_MS = RELAY_TEST_MODE ? 300 : DIGEST_BUILD_RETRY_MS;
+const DIGEST_BUILD_STALE_RETRY_DELAY_MS = RELAY_TEST_MODE ? 150 : DIGEST_BUILD_STALE_RETRY_MS;
 function noteClassifiedDigestBuild(variant, builtAt) {
   if (Number.isFinite(builtAt) && builtAt > (classifiedDigestBuildAt.get(variant) ?? 0)) {
     classifiedDigestBuildAt.set(variant, builtAt);
@@ -6229,7 +6243,7 @@ const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
 
 // Embedding and model checks per classify cycle, so a story that floods every
 // feed cannot add minutes. A copy left unchecked gets no boost.
-const CROSS_WORDING_MAX_CHECKS = 8;
+const CROSS_WORDING_MAX_CHECKS = 20;
 let crossWordingChecksLeft = CROSS_WORDING_MAX_CHECKS;
 // Check outcomes since the classify cycle last wrote the matcher's health (#11426).
 const crossWordingOutcomes = [];
@@ -6255,13 +6269,16 @@ async function crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPu
     const score = relayComputeImportanceScore(level, meta.source, count, meta.publishedAt ?? Date.now(), {
       title, classSource: 'llm', entityCorroborationCount: 0,
     });
-    if (!reachesRealtimeRules(level, score)) candidates.push({ title, source: meta.source, families });
+    if (!reachesRealtimeRules(level, score)) {
+      candidates.push({ title, source: meta.source, families, score, publishedAt: meta.publishedAt ?? 0 });
+    }
   });
   const corroboration = await newsCorroborationPromise;
   if (!corroboration || sightings.length === 0) return new Map();
   // Recorded first, so two wordings in one batch can match each other.
   await corroboration.recordSightings(sightings);
-  const checked = candidates.slice(0, Math.max(0, crossWordingChecksLeft));
+  const prioritized = prioritizeCrossWordingCandidates(candidates);
+  const checked = prioritized.slice(0, Math.max(0, crossWordingChecksLeft));
   crossWordingChecksLeft -= checked.length;
   if (checked.length < candidates.length) {
     console.log(`[news-corroboration] ${JSON.stringify({ unchecked: candidates.length - checked.length, reason: 'budget' })}`);
@@ -6399,6 +6416,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
   // pass has finished. A stale replay or an unavailable digest is not a build:
   // the next real one must still trigger the watch.
   const digestBuildAt = staleReplay ? Number.NaN : Date.parse(digest.generatedAt ?? '');
+  const alertPoolBuildAt = Number.isFinite(Number(alertPool?.generatedAt)) && Number(alertPool.generatedAt) > 0
+    ? Number(alertPool.generatedAt)
+    : Number.NaN;
   if (allTitles.size === 0) return { total: 0, classified: 0, skipped: 0, staleReplay, digestBuildAt };
 
   const titleArr = [...allTitles.keys()];
@@ -6501,9 +6521,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
       },
     );
     const titleCountryCodes = matchCountryNamesInText(title);
-    // The one country the title names anywhere, not the affected target
-    // countryCodes keeps ("Russia attacks Ukraine" names two).
-    const primaryCountryCode = notifyPolicy.primaryNewsCountryCode(countriesNamedInHeadline(title));
+    // Single-country headlines keep that country; multi-country cross-border
+    // strikes fall back to their single affected target country for local-tier
+    // delivery (78-84) without changing global (>=85) delivery.
+    const primaryCountryCode = notifyPolicy.resolvePrimaryNewsCountryCode(title, countriesNamedInHeadline(title), titleCountryCodes);
     // One alert per story per day, not per title string: a second
     // publisher carrying an alerted headline is the same story.
     // A headline too short for a story key claims its exact title for the day.
@@ -6519,8 +6540,13 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // have been dropped by the tier or recency gate. It never re-sends a
     // claimed story to webhook subscribers.
     const onlyIfUnclaimed = cached && !deliverable;
-    // An X post has no digest build behind it.
-    const alertBuildAt = meta.fromX ? undefined : digestBuildAt;
+    // An X post has no digest build behind it; a pool item read beside an older
+    // cached digest body carries the pool's own fresher build timestamp.
+    const alertBuildAt = meta.fromX
+      ? undefined
+      : (meta.fromPool && Number.isFinite(alertPoolBuildAt) && (!Number.isFinite(digestBuildAt) || alertPoolBuildAt > digestBuildAt)
+        ? alertPoolBuildAt
+        : digestBuildAt);
     publishNotificationEvent({
       onQueued: (queuedAt) => recordAlertLatency(
         alertLatency({ publishedAt: meta.publishedAt, firstSeen: meta.firstSeen, buildAt: alertBuildAt, queuedAt }),
@@ -6796,7 +6822,10 @@ async function seedClassify() {
         const stats = await runClassifyExclusive(() => seedClassifyForVariant(CLASSIFY_VARIANTS[v], seenTitles));
         noteClassifiedDigestBuild(CLASSIFY_VARIANTS[v], stats.digestBuildAt);
         // The cycle just read this edition, so the watch need not keep waiting.
-        if (!stats.fetchFailed) digestBuildRetryAt.delete(CLASSIFY_VARIANTS[v]);
+        if (!stats.fetchFailed) {
+          digestBuildRetryAt.delete(CLASSIFY_VARIANTS[v]);
+          digestBuildStaleRetries.delete(CLASSIFY_VARIANTS[v]);
+        }
         if (stats.fetchFailed) fetchFailed += 1;
         else fetchOk += 1;
         if (stats.staleReplay) staleReplays += 1;
@@ -6896,7 +6925,23 @@ async function checkDigestBuilds() {
         // the build behind the stamp was not published, so reading again
         // before the next build would serve the same replay.
         noteClassifiedDigestBuild(variant, stats.digestBuildAt);
-        if (rebuilt.includes(variant)) noteClassifiedDigestBuild(variant, stamps.get(variant));
+        const stamp = stamps.get(variant);
+        const staleBody = rebuilt.includes(variant)
+          && !stats.staleReplay
+          && isDigestBodyOlderThanStamp(stats.digestBuildAt, stamp);
+        if (staleBody) {
+          const prev = digestBuildStaleRetries.get(variant);
+          const count = prev && prev.stamp === stamp ? prev.count + 1 : 1;
+          if (count <= DIGEST_BUILD_STALE_MAX_RETRIES) {
+            digestBuildStaleRetries.set(variant, { stamp, count });
+            digestBuildRetryAt.set(variant, Date.now() + DIGEST_BUILD_STALE_RETRY_DELAY_MS);
+            console.log(`[Classify] build pass ${variant} read older digest (${new Date(stats.digestBuildAt).toISOString()}) than stamp (${new Date(stamp).toISOString()}); retrying (${count}/${DIGEST_BUILD_STALE_MAX_RETRIES})`);
+            if (variant === CLASSIFY_VARIANTS[0]) break;
+            continue;
+          }
+        }
+        if (rebuilt.includes(variant)) noteClassifiedDigestBuild(variant, stamp);
+        digestBuildStaleRetries.delete(variant);
         digestBuildRetryAt.delete(variant);
       } else {
         // The read failed or the pass threw: a rebuilt edition's build stays

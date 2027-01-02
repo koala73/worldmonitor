@@ -213,6 +213,16 @@ describe('news country', () => {
     assert.equal(policy.primaryNewsCountryCode([]), undefined);
     assert.equal(policy.primaryNewsCountryCode(undefined), undefined);
   });
+
+  it('resolvePrimaryNewsCountryCode falls back to a single affected target on non-roundup multi-country headlines', () => {
+    assert.equal(policy.resolvePrimaryNewsCountryCode('Ukraine declares emergency', ['UA'], []), 'UA');
+    assert.equal(policy.resolvePrimaryNewsCountryCode('US and Israel launch strikes on Iran', ['US', 'IL', 'IR'], ['IR']), 'IR');
+    assert.equal(policy.resolvePrimaryNewsCountryCode('US and UK agree on sanctions', ['US', 'GB'], []), undefined);
+    assert.equal(policy.resolvePrimaryNewsCountryCode('Strikes hit Tehran and Tel Aviv', ['IR', 'IL'], ['IR', 'IL']), undefined);
+    assert.equal(policy.resolvePrimaryNewsCountryCode('US strikes Iran; air raid sirens in Israel', ['US', 'IR', 'IL'], ['IR']), undefined);
+    assert.equal(policy.resolvePrimaryNewsCountryCode('US-Iran War Live Updates: strikes hit Iran', ['US', 'IR'], ['IR']), undefined);
+    assert.equal(policy.resolvePrimaryNewsCountryCode('Israeli strikes kill 14 in Gaza, and other Mideast news', ['IL', 'PS'], ['PS']), undefined);
+  });
 });
 
 describe('ais-relay wiring', () => {

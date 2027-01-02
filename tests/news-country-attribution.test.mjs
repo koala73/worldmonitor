@@ -155,6 +155,25 @@ describe('relay threat summary attribution', () => {
     assert.deepEqual(relay.matchCountryNamesInText('US strikes on Houthis in Hodeidah'), ['YE']);
   });
 
+  it('handles cardinal modifiers, skips attacker demonyms after "in", and collects multiple targets', () => {
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US-Israeli strikes kill 13, injure 20 in southern Iran, state media reports'),
+      ['IR'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Urgent: 10 killed in Saudi airstrike on cement factory in northern Yemen: Houthi media'),
+      ['YE'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Houthis report 11 fatalities in Saudi airstrike on Yemen - TASS'),
+      ['YE'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Blasts Reported In Tehran, Air Raid Sirens Blare In Tel Aviv'),
+      ['IR', 'IL'],
+    );
+  });
+
   it('credits cities and regions worldwide when no attack verb names a country', () => {
     assert.deepEqual(relay.threatSummaryCountries('Drone strike on Dammam airport'), ['SA']);
     assert.deepEqual(relay.threatSummaryCountries('Overnight attack on Kharkiv leaves city without power'), ['UA']);
@@ -206,15 +225,35 @@ describe('relay threat summary attribution', () => {
 
 describe('primary news country for alert tiers (#10873)', () => {
   const policy = createRequire(import.meta.url)('../scripts/lib/notification-publish-policy.cjs');
-  const primary = (title) => policy.primaryNewsCountryCode(relay.countriesNamedInHeadline(title));
+  const primary = (title) => policy.resolvePrimaryNewsCountryCode(
+    title,
+    relay.countriesNamedInHeadline(title),
+    relay.matchCountryNamesInText(title),
+  );
 
-  it('names one country only when the whole headline names exactly one', () => {
-    assert.equal(primary('Russia attacks Ukraine'), undefined);
+  it('keeps single-country headlines attributed to that country', () => {
     assert.equal(primary('Ukraine declares an emergency'), 'UA');
     assert.equal(primary('Under siege, Ukraine uses F-16s to shoot down drones - The New York Times'), 'UA');
   });
 
-  it('reads the primary from the full scan in the rss publisher', () => {
-    assert.match(RELAY_SOURCE, /primaryNewsCountryCode\(countriesNamedInHeadline\(title\)\)/);
+  it('falls back to the single affected target country on cross-border strike headlines', () => {
+    assert.equal(primary('Russia attacks Ukraine'), 'UA');
+    assert.equal(primary('Israel and US reportedly conducting joint strikes against multiple targets in Iran'), 'IR');
+    assert.equal(primary('US-Israeli strikes kill 13, injure 20 in southern Iran, state media reports'), 'IR');
+    assert.equal(primary('Urgent: 10 killed in Saudi airstrike on cement factory in northern Yemen: Houthi media'), 'YE');
+    assert.equal(primary('Iranian state media reports explosions in Tehran and Mashhad as US-Iran tensions ratchet up'), 'IR');
+  });
+
+  it('keeps multi-country non-targeted, dual-target, and roundup headlines unattributed (global bar)', () => {
+    assert.equal(primary('Iran warns Israel — Saudi Arabia calls for restraint'), undefined);
+    assert.equal(primary('US and UK agree to expand sanctions'), undefined);
+    assert.equal(primary('Blasts Reported In Tehran, Air Raid Sirens Blare In Tel Aviv'), undefined);
+    assert.equal(primary('US strikes Iran; air raid sirens in Tel Aviv'), undefined);
+    assert.equal(primary('Israeli strikes kill 14 Palestinians, and other Mideast news'), undefined);
+    assert.equal(primary('Middle East crisis live: Trump says US conducted major strikes on Iran'), undefined);
+  });
+
+  it('routes primaryCountryCode through resolvePrimaryNewsCountryCode in the rss publisher', () => {
+    assert.match(RELAY_SOURCE, /resolvePrimaryNewsCountryCode\(title, countriesNamedInHeadline\(title\), titleCountryCodes\)/);
   });
 });
