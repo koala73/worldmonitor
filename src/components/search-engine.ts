@@ -1,4 +1,6 @@
 import type { Command } from '@/config/commands';
+import { isSameStory } from '@/shared/same-story';
+import { publisherFamilyFor } from '../../shared/publisher-families.js';
 import {
   commandMatchesSearchScope,
   panelCommandTargetId,
@@ -280,6 +282,16 @@ function resultPerTypeLimit(type: SearchResultType, isMobile: boolean): number {
   return 3;
 }
 
+/** Outlet names, one per publisher: two desks of one newsroom are one source. */
+function onePerPublisher(names: readonly string[]): string[] {
+  const byFamily = new Map<string, string>();
+  for (const name of names) {
+    const family = publisherFamilyFor(name);
+    if (!byFamily.has(family)) byFamily.set(family, name);
+  }
+  return [...byFamily.values()];
+}
+
 const FLIGHT_TOPIC_WORDS = new Set(['radar', 'news', 'delays', 'tracker', 'status', 'map', 'layer']);
 
 /**
@@ -299,7 +311,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
     };
   }
 
-  const byType = new Map<SearchResultType, (SearchResult & { _score: number })[]>();
+  const byType = new Map<SearchResultType, (SearchResult & { _score: number; _publishedAt?: number; _sources?: string[] })[]>();
   let flightCallsign: string | null = null;
   const flightArg = query.startsWith('flight ') ? query.slice(7).trim() : '';
   const flightPrefixAllowed = (
@@ -384,6 +396,8 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
             ) ? 2 : 1
           )
           : 1,
+        _publishedAt: item.publishedAt ?? 0,
+        _sources: [item.matchSubtitle ?? '', ...(item.otherSources ?? [])].filter(Boolean),
       };
       if (!options.isResultVisible({
         type: result.type,
@@ -400,9 +414,12 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
   const maxEntityResults = options.isMobile ? MOBILE_MAX_RESULTS : DESKTOP_MAX_RESULTS;
   const entityMatches: SearchEntityMatch[] = [];
   const seenIdentities = new Set<string>();
+  // Headlines listed so far, loaded and from the history alike: another
+  // outlet's copy of a listed story adds its name to that row, not a row.
+  const stories: { title: string; publishedAt: number; result: SearchResult; sources: string[] }[] = [];
   for (const type of RESULT_TYPE_PRIORITY) {
     const matches = byType.get(type) ?? [];
-    matches.sort((left, right) => right._score - left._score);
+    matches.sort((left, right) => (right._score - left._score) || ((right._publishedAt ?? 0) - (left._publishedAt ?? 0)));
     let acceptedForType = 0;
     for (const match of matches) {
       const candidate: SearchEntityMatch = {
@@ -418,10 +435,25 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
       };
       const identity = searchMatchIdentity(candidate);
       if (seenIdentities.has(identity)) continue;
+      if (type === 'news' || type === 'headline') {
+        const headline = { title: match.title, publishedAt: match._publishedAt ?? 0 };
+        const sources = onePerPublisher(match._sources ?? []);
+        // A title typed or pasted whole is listed as itself.
+        const story = match._score < 3 ? stories.find((listed) => isSameStory(listed, headline)) : undefined;
+        if (story) {
+          story.sources = onePerPublisher([...story.sources, ...sources]);
+          if (story.sources.length > 1) story.result.storySources = story.sources;
+          continue;
+        }
+        if (acceptedForType >= resultPerTypeLimit(type, options.isMobile)) continue;
+        if (sources.length > 1) candidate.result.storySources = sources;
+        stories.push({ ...headline, result: candidate.result, sources });
+      }
       seenIdentities.add(identity);
       entityMatches.push(candidate);
       acceptedForType += 1;
-      if (acceptedForType >= resultPerTypeLimit(type, options.isMobile)) break;
+      // Headlines past the limit are still read: they may be copies of a listed story.
+      if (type !== 'news' && type !== 'headline' && acceptedForType >= resultPerTypeLimit(type, options.isMobile)) break;
     }
     if (entityMatches.length >= maxEntityResults) break;
   }

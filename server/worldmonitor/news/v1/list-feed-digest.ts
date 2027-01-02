@@ -157,7 +157,7 @@ import {
   DIGEST_ACCUMULATOR_TTL,
 } from '../../../_shared/cache-keys';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
-import { MAX_SOURCE_CHARS, writeHeadlineHistory } from './_headline-history';
+import { MAX_SOURCE_CHARS, UNSERVED_MAX_AGE_MS, writeHeadlineHistory, writeUnservedHeadlines, type ServedHeadline } from './_headline-history';
 import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
 import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
@@ -4306,6 +4306,50 @@ function storyCorroborationByHash(
   return byHash;
 }
 
+/** One item as the headline history stores it. */
+function historyHeadline(item: AlertOverflowItem): ServedHeadline {
+  const { publisherName } = resolveItemOrigin(item);
+  return {
+    title: item.title,
+    // The outlet a reader sees. The feed name stands in when no trusted publisher is
+    // known, or its name is longer than history stores, which would drop the headline.
+    source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
+    link: publisherGatedLink(item),
+    publishedAt: item.publishedAt,
+  };
+}
+
+/**
+ * Record the headlines this build fetched and had no slot for, so Cmd+K finds
+ * a story the category and feed caps kept off the dashboard. In the digest's
+ * language only: a build also fetches every other language's outlets.
+ */
+async function recordUnservedHeadlines(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  overflow: readonly AlertOverflowItem[],
+  variant: string,
+  lang: string,
+  now: number,
+): Promise<boolean> {
+  try {
+    const shown = new Set(served.map((item) => item.link));
+    const items = [...servable, ...overflow]
+      .filter((item) => item.publishedAt >= now - UNSERVED_MAX_AGE_MS && !shown.has(item.link) && isHeadlineInLanguage(item, lang))
+      .map(historyHeadline);
+    const confirmed = await writeUnservedHeadlines(items, variant, lang, now);
+    if (!confirmed) console.warn(`[digest] unserved headline write not confirmed for ${variant}:${lang}`);
+    return confirmed;
+  } catch (err) {
+    console.warn(`[digest] unserved headline write failed for ${variant}:${lang}:`, err);
+    captureSilentError(err, {
+      tags: { surface: 'news', component: 'headline-history', stage: 'write-unserved', variant, lang },
+      fingerprint: ['headline-history', 'write-unserved-threw'],
+    });
+    return false;
+  }
+}
+
 /**
  * Record the items this build served in the headline history that Cmd+K
  * searches (see _headline-history.ts). Every served item is recorded, not one
@@ -4333,17 +4377,7 @@ async function recordServedHeadlines(
   }
   try {
     const confirmed = await writeHeadlineHistory(
-      items.map((item) => {
-        const { publisherName } = resolveItemOrigin(item);
-        return {
-          title: item.title,
-          // The outlet a reader sees. The feed name stands in when no trusted publisher is
-          // known, or its name is longer than history stores, which would drop the headline.
-          source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
-          link: publisherGatedLink(item),
-          publishedAt: item.publishedAt,
-        };
-      }),
+      items.map(historyHeadline),
       variant,
       lang,
       Date.now(),
@@ -5185,6 +5219,12 @@ async function buildDigest(
     // response is assembled so the isolate cannot be frozen mid-write.
     trace?.mark('writes');
     const headlineHistoryWrite = recordServedHeadlines(allSliced, variant, lang, storyTrackingDeadlineAt);
+    // About ten times the served rows, so it never runs on the response's time:
+    // the platform finishes it after the response. Without one (tests, self-host
+    // without waitUntil) it runs detached.
+    const unservedWrite = new Promise<void>((resolve) => setTimeout(resolve, 0))
+      .then(() => recordUnservedHeadlines(servableItems, allSliced, servableOverflow, variant, lang, now));
+    getUsageScope()?.ctx?.waitUntil(unservedWrite);
 
     // Record changes before persisting the new labels: a story whose entry
     // was not written keeps its previous label, so the change is detected
@@ -5430,6 +5470,7 @@ export const __testing__ = {
   shouldPruneAccumulator,
   writeStoryTracking,
   recordServedHeadlines,
+  recordUnservedHeadlines,
   storyLabelChanges,
   MAX_REDIS_PIPELINE_COMMANDS,
   MAX_DESCRIPTION_LEN,

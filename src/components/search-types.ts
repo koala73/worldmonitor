@@ -36,6 +36,8 @@ export interface SearchResult {
   id: string;
   title: string;
   subtitle?: string;
+  /** Outlets carrying the story this row stands for, its own included. Set when there is more than one. */
+  storySources?: string[];
   data: unknown;
 }
 
@@ -48,6 +50,10 @@ export interface SearchableSource {
     /** What a query matches in place of `subtitle`, when that shows text nobody searches for, such as an age. */
     matchSubtitle?: string;
     searchText?: string;
+    /** Publication time (Unix ms). Newest first within a rank, and what lets copies of one story share a row. */
+    publishedAt?: number;
+    /** Other outlets already folded into this row by the server. */
+    otherSources?: readonly string[];
     data: unknown;
   }[];
 }

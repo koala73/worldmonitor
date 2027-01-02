@@ -16,6 +16,8 @@ export interface HistoryHeadline {
   link: string;
   publishedAt: number;
   lastServedAt: number;
+  /** Other outlets with the same story; absent from a server older than this field. */
+  otherSources?: string[];
 }
 
 export interface HeadlineHistoryQuery {

@@ -231,6 +231,8 @@ export class HeadlineHistorySearch {
         // when its text contains the typed query. Carrying the query here
         // keeps every server match listed for exactly the query it answered.
         searchText: query,
+        publishedAt: headline.publishedAt,
+        otherSources: headline.otherSources,
         data,
       });
     }

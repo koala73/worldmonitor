@@ -337,6 +337,11 @@ describe('headline history write', () => {
   });
 });
 
+/** HVALS commands on the day buckets of served headlines. */
+const servedReads = () => commands.filter(command => command[0] === 'HVALS' && command[1]!.startsWith('news:headline-history:'));
+/** HVALS commands on the six-hour slots of headlines that lost the category cut. */
+const unservedReads = () => commands.filter(command => command[0] === 'HVALS' && command[1]!.startsWith('news:headline-unserved:'));
+
 describe('headline search', () => {
   it('finds a headline served earlier today that the dashboard no longer holds', async () => {
     await served(NOW - 5 * HOUR, [item('Strait of Hormuz tanker seized by patrol boats', 'https://www.reuters.com/hormuz', 'Reuters World', NOW - 6 * HOUR)]);
@@ -348,6 +353,7 @@ describe('headline search', () => {
       link: 'https://www.reuters.com/hormuz',
       publishedAt: NOW - 6 * HOUR,
       lastServedAt: NOW - 5 * HOUR,
+      otherSources: [],
     }]);
     assert.equal(payload.searchedHeadlines, 2);
     assert.equal(payload.windowHours, 24);
@@ -384,9 +390,10 @@ describe('headline search', () => {
       commands = [];
       const { payload } = await search(archiveRoute, 'budget vote', `&lang=${lang}`);
       assert.equal(payload.windowHours, hours, `${lang}: the response names the window it searched`);
-      const reads = commands.filter(command => command[0] === 'HVALS').map(command => command[1]!);
+      const reads = servedReads().map(command => command[1]!);
       assert.equal(reads.length, buckets, `${lang}: ${buckets} day buckets read`);
       assert.ok(reads.every(key => key.includes(`:full:${lang}:`)));
+      assert.equal(unservedReads().length, 5, `${lang}: unserved headlines are searched for 24 hours on every route`);
       const expected = [`Budget vote today ${lang}`];
       if (hours >= 72) expected.push(`Budget vote two days ago ${lang}`);
       if (hours >= 168) expected.push(`Budget vote six days ago ${lang}`);
@@ -443,7 +450,7 @@ describe('headline search', () => {
     const { payload } = await search(freeRoute, 'strike');
     assert.deepEqual(titles(payload), ['Late evening strike'], 'yesterday 23:50 is inside 24 hours; 00:10 is not');
     assert.deepEqual(
-      commands.filter(command => command[0] === 'HVALS').map(command => command[1]),
+      servedReads().map(command => command[1]),
       ['news:headline-history:v1:full:en:2026-11-17', 'news:headline-history:v1:full:en:2026-11-18'],
     );
   });
@@ -488,6 +495,7 @@ describe('headline search', () => {
       link: url,
       publishedAt: NOW - 6 * HOUR,
       lastServedAt: NOW - 5 * HOUR,
+      otherSources: [],
     }], 'the words of an alert sent before the retitle still find the article');
     assert.deepEqual(titles((await search(freeRoute, 'quits')).payload), ['Minister quits: what happens next']);
 
@@ -559,14 +567,14 @@ describe('headline search', () => {
   });
 
   it('applies the window on every request, also to an index it already holds', async () => {
-    await served(NOW - 24 * HOUR + 10_000, [item('Dock strike begins', 'https://www.reuters.com/begins')]);
-    await served(NOW, [item('Dock strike spreads', 'https://www.reuters.com/spreads')]);
+    await served(NOW - 24 * HOUR + 10_000, [item('Hamburg dock strike begins', 'https://www.reuters.com/begins')]);
+    await served(NOW, [item('Rotterdam pilots join dock strike over pay', 'https://www.reuters.com/spreads')]);
     assert.equal((await search(freeRoute, 'dock strike')).payload.headlines.length, 2, '23:59:50 old is inside the window');
 
     commands = [];
     mock.timers.setTime(NOW + 30_000);
     const { payload } = await search(freeRoute, 'dock strike');
-    assert.deepEqual(titles(payload), ['Dock strike spreads'], '24:00:20 old is outside it');
+    assert.deepEqual(titles(payload), ['Rotterdam pilots join dock strike over pay'], '24:00:20 old is outside it');
     assert.equal(payload.searchedHeadlines, 1);
     assert.equal(commands.filter(command => command[0] === 'HVALS').length, 0, 'answered from the index already read');
   });
@@ -577,10 +585,11 @@ describe('headline search', () => {
     await search(freeRoute, 'ra');
     await search(freeRoute, 'rat');
     await search(freeRoute, 'rates');
-    assert.equal(commands.filter(command => command[0] === 'HVALS').length, 2, 'one read of two day buckets');
+    assert.equal(servedReads().length, 2, 'one read of two day buckets');
+    assert.equal(unservedReads().length, 5, 'and of the slots that cover 24 hours');
     mock.timers.setTime(NOW + 61_000);
     await search(freeRoute, 'rates');
-    assert.equal(commands.filter(command => command[0] === 'HVALS').length, 4);
+    assert.equal(servedReads().length, 4);
   });
 });
 
@@ -713,7 +722,7 @@ describe('headline search index-read budget', () => {
   // Eight (edition, language) cells: two more than the isolate memoizes.
   const CELLS = ['full', 'tech', 'finance', 'commodity'].flatMap(variant => ['en', 'fr'].map(lang => ({ variant, lang })));
   const from = (ip: string) => ({ 'x-real-ip': ip });
-  const reads = () => commands.filter(command => command[0] === 'HVALS').length / 2;
+  const reads = () => servedReads().length / 2;
   const searchCell = (cell: typeof CELLS[number], ip: string) =>
     search(freeRoute, 'rates', `&variant=${cell.variant}&lang=${cell.lang}`, from(ip));
 

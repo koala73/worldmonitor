@@ -452,6 +452,7 @@ export interface HeadlineMatch {
   link: string;
   publishedAt: number;
   lastServedAt: number;
+  otherSources: string[];
 }
 
 export interface ListSentAlertsRequest {

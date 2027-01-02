@@ -160,6 +160,28 @@ const press = (key: string) =>
   document.querySelector<HTMLInputElement>('.search-input')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
 
 describe('Cmd+K headline history', () => {
+  it('joins a history copy to the loaded row of the same story and counts publishers', async () => {
+    loadedNews = ["Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat"];
+    serverAnswers.set('abu dhabi', [
+      { ...headline("UAE records 2.4-magnitude earthquake in Abu Dhabi's Ghuwaifat", 'https://gulfnews.com/q', 'Gulf News', 6), otherSources: ['Khaleej Times'] },
+      { ...headline('Abu Dhabi reports one person hurt by falling debris on building', 'https://www.reuters.com/d', 'Reuters World', 1), otherSources: ['Reuters US'] },
+    ]);
+    openModal();
+    modal!.registerSource('news', [{
+      id: 'https://loaded.example/0', title: loadedNews[0]!, subtitle: 'The National · 5h ago', matchSubtitle: 'The National',
+      publishedAt: NOW - 5 * HOUR, data: { link: 'https://loaded.example/0' },
+    }]);
+    type('abu dhabi');
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS + HEADLINE_HISTORY_DEBOUNCE_MS + 10);
+    const rows = [...document.querySelectorAll('.search-result-item')].map((el) => [
+      el.querySelector('.search-result-title')?.textContent, el.querySelector('.search-result-subtitle')?.textContent,
+    ]);
+    expect(rows).toEqual([
+      [loadedNews[0], 'The National · 5h ago · 3 sources'],
+      ['Abu Dhabi reports one person hurt by falling debris on building', 'Reuters World · 1h ago'],
+    ]);
+  });
+
   it('finds a headline that is not loaded, with its publisher and age', async () => {
     loadedNews = ['Rates held at 4.5%'];
     serverAnswers.set('hormuz', [headline('Strait of Hormuz tanker seized by patrol boats', 'https://www.reuters.com/hormuz')]);
