@@ -757,19 +757,27 @@ const SEVERITY_SCORES: Record<ThreatLevel, number> = {
 
 /**
  * Ordinal rank of each threat level, used by the LLM classify-cache
- * upgrade cap (U4). Cap = +2 tiers above the keyword classification.
+ * upgrade cap (U4). Cap = +2 tiers above the keyword classification, except
+ * an LLM `critical` label (#13303).
  *
  * Rationale: keyword=info (no-match fallback at confidence 0.3) jumping
- * straight to high/critical is the static-institutional-page contamination
- * path; capping at info+2=medium blocks it. Cap behavior by keyword:
- *   info(0)+2=medium    — blocks info→{high,critical} (the contamination class)
- *   low(1)+2=high       — preserves low→{medium,high}; caps low→critical at high
+ * straight to high is the static-institutional-page contamination path;
+ * capping at info+2=medium blocks it. Cap behavior by keyword:
+ *   info(0)+2=medium    — blocks info→high (the contamination class);
+ *                         an LLM critical is kept (#13303), because push
+ *                         alerts start from the LLM label and the two
+ *                         blind labellers of tests/fixtures/critical-page-
+ *                         practice.json judged info+critical worth a
+ *                         critical page 110 to 11. info→high stays capped
+ *                         as before. Those page votes say nothing for or
+ *                         against it: they ask whether a headline should
+ *                         page as critical, not whether it deserves `high`
+ *   low(1)+2=high       — preserves low→{medium,high}; an LLM critical is
+ *                         also kept so the cap stays monotonic in keywordLevel
  *   medium(2)+2=critical — preserves medium→{high,critical} (e.g. "Markets crash" → critical)
  *   high(3)+2=critical  — passes through (existing 0.9-confidence guard at
  *                         enrichWithAiCache also skips cache for keyword=critical)
  *
- * The keyword=low → LLM=critical case (capped at high) is the bounded
- * loss; logged on every cap-fire so operators can audit if any are real.
  * See R4 in the plan.
  */
 const LEVEL_RANK: Record<ThreatLevel, number> = {
@@ -784,13 +792,17 @@ const RANK_TO_LEVEL: ThreatLevel[] = ['info', 'low', 'medium', 'high', 'critical
 /**
  * Cap an LLM-classified level to at most +2 tiers above the keyword level.
  * Returns the original `llmLevel` when within the cap, otherwise the
- * level at rank `keywordRank + 2`. Falls back to the keyword level when
- * the LLM level is unrecognized (defensive).
+ * level at rank `keywordRank + 2`. An LLM `critical` label is kept across all
+ * keyword levels (#13303), including `info` and `low`, so the cap stays
+ * monotonic in `keywordLevel` and the dashboard does not contradict a
+ * critical LLM verdict that push alerts start from.
+ * Falls back to the keyword level when the LLM level is unrecognized (defensive).
  */
 function capLlmUpgrade(keywordLevel: ThreatLevel, llmLevel: string): ThreatLevel {
   const keywordRank = LEVEL_RANK[keywordLevel];
   const rawLlmRank = LEVEL_RANK[llmLevel as ThreatLevel];
   if (rawLlmRank == null) return keywordLevel;
+  if (llmLevel === 'critical') return 'critical';
   const cappedRank = Math.min(rawLlmRank, keywordRank + 2);
   return RANK_TO_LEVEL[cappedRank] ?? keywordLevel;
 }
@@ -2711,13 +2723,13 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en', variant?: str
       // should never ship at any non-info level.
       //
       // Why before the cap (P1 fix on PR #3429 round 3): when keyword=info
-      // and hit=critical, capLlmUpgrade returns medium (info+2=medium).
-      // A post-cap check on `cappedLevel === 'critical' || === 'high'`
-      // would miss this — `medium` doesn't match — so the brief 2026-04-
-      // 26-1302 Chernobyl-style title would have shipped at MEDIUM (which
-      // still passes 'all' sensitivity briefs). Running the marker check
-      // on the original hit and forcing info — not on cappedLevel — closes
-      // that gap.
+      // and hit=critical, historical markers must win before any cap or
+      // promotion acts on the LLM level. A post-cap check on
+      // `cappedLevel === 'critical' || === 'high'` would miss a cap-lowered
+      // hit — so the 2026-04-26-1302 Chernobyl-style title could still ship
+      // at MEDIUM (which passes 'all' sensitivity briefs). Running the
+      // marker check on the original hit and forcing info — not on
+      // cappedLevel — closes that gap.
       //
       // Why force info unconditionally (not just critical/high): retro-
       // spective markers should suppress the LLM verdict at every non-info
@@ -2771,8 +2783,9 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en', variant?: str
       // so a poisoned cache entry (e.g., "About Section 508" → high) can't
       // promote an info-keyword item past medium (info+2=medium). Legitimate
       // medium→critical upgrades (medium+2=critical) remain reachable.
-      // capLlmUpgrade is a Math.min so downgrades pass through freely.
-      // See LEVEL_RANK doc + R4 for the full per-keyword cap table.
+      // An LLM critical is kept across keyword levels (#13303), as push alerts
+      // start from the LLM label. Cap is a Math.min so downgrades pass
+      // through freely. See LEVEL_RANK doc + R4 for the per-keyword cap table.
       const cappedLevel = capLlmUpgrade(item.level, hit.level);
       if (cappedLevel !== hit.level) {
         console.warn(
