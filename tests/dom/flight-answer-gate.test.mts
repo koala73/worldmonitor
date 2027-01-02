@@ -118,6 +118,87 @@ describe('flight answers in the search palette', () => {
     expect(container.textContent).toContain('+25m delay');
   });
 
+  it('shows in flight, hours+minutes delay, and tomorrow arrival for a delayed overnight flight in the air', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = new Date(2027, 0, 2, 22, 36, 0);
+      vi.setSystemTime(now);
+      premium.value = true;
+      fetchFlightStatus.mockResolvedValue([{
+        flightNumber: 'EY63',
+        carrier: { iata: 'EY', name: 'etihad airways' },
+        origin: { iata: 'AUH' },
+        destination: { iata: 'LHR' },
+        status: 'scheduled',
+        scheduledDeparture: new Date(2027, 0, 2, 8, 20, 0),
+        estimatedDeparture: new Date(2027, 0, 2, 8, 20, 0),
+        estimatedArrival: new Date(2027, 0, 3, 0, 4, 0),
+        gate: 'B11',
+        terminal: 'PIER',
+        aircraftType: '',
+        delayMinutes: 491,
+      }]);
+
+      mountFlightAnswer(container, { kind: 'status', flightNumber: 'EY63' });
+
+      await vi.waitFor(() => expect(container.textContent).toContain('AUH → LHR'));
+      expect(container.querySelector('.flight-answer-status--airborne')?.textContent).toBe('in flight');
+      expect(container.textContent).toContain('Dep 16:31');
+      expect(container.textContent).toContain('Arr 00:04 tomorrow');
+      expect(container.textContent).toContain('+8h 11m delay');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('marks next-day fare arrivals with +1d, shows legible airline names without truncating to 5 rows, and formats airport delays over 60m', async () => {
+    fetchGoogleFlights.mockResolvedValue({
+      flights: [
+        { price: 1413, stops: 0, durationMinutes: 190, legs: [{ airlineCode: 'FZ', flightNumber: '158', departureDatetime: '2027-01-03T09:45:00', arrivalDatetime: '2027-01-03T14:55:00' }] },
+        { price: 1427, stops: 0, durationMinutes: 190, legs: [{ airlineCode: 'FZ', flightNumber: '160', departureDatetime: '2027-01-03T21:40:00', arrivalDatetime: '2027-01-04T02:50:00' }] },
+        { price: 210, stops: 0, durationMinutes: 190, legs: [{ airlineCode: 'G9', flightNumber: '312', departureDatetime: '2027-01-03T11:00:00', arrivalDatetime: '2027-01-03T16:10:00' }] },
+        { price: 212, stops: 0, durationMinutes: 200, legs: [{ airlineCode: 'ME', flightNumber: '426', departureDatetime: '2027-01-03T07:10:00', arrivalDatetime: '2027-01-03T12:30:00' }] },
+        { price: 308, stops: 0, durationMinutes: 190, legs: [{ airlineCode: 'EK', flightNumber: '958', departureDatetime: '2027-01-03T11:50:00', arrivalDatetime: '2027-01-03T17:00:00' }] },
+        { price: 541, stops: 1, durationMinutes: 565, legs: [{ airlineCode: 'J9', flightNumber: '262', departureDatetime: '2027-01-03T22:40:00', arrivalDatetime: '2027-01-04T10:05:00' }] },
+        { price: 758, stops: 1, durationMinutes: 1665, legs: [{ airlineCode: 'MS', flightNumber: '710', departureDatetime: '2027-01-03T09:15:00', arrivalDatetime: '2027-01-04T15:00:00' }] },
+      ],
+      degraded: false,
+    });
+
+    mountFlightAnswer(container, { kind: 'route', origin: 'BEY', destination: 'DXB', date: '2027-01-03' });
+    await vi.waitFor(() => expect(container.querySelectorAll('.flight-answer-fare')).toHaveLength(7));
+    expect(container.textContent).toContain('Air Arabia G9 312');
+    expect(container.textContent).toContain('Fly Dubai FZ 160');
+    expect(container.textContent).toContain('21:40–02:50 +1d');
+    expect(container.textContent).toContain('EgyptAir MS 710');
+
+    fetchAirportOpsSummary.mockResolvedValue([
+      { iata: 'AUH', severity: 'major', avgDelayMinutes: 95, source: 'aviationstack', closureStatus: false },
+    ]);
+    mountFlightAnswer(container, { kind: 'airport', airports: ['AUH'] });
+    await vi.waitFor(() => expect(container.textContent).toContain('+1h 35m delay'));
+  });
+
+  it('maps TravelPayouts fallback carrier codes to legible airline names even when carrierName repeats the IATA code', async () => {
+    fetchGoogleFlights.mockResolvedValue({ flights: [], degraded: false });
+    fetchFlightPrices.mockResolvedValue({
+      quotes: [
+        { carrierIata: 'FZ', carrierName: 'FZ', stops: 0, priceAmount: 210 },
+        { carrierIata: 'G9', carrierName: '', stops: 0, priceAmount: 158 },
+      ],
+      isDemoMode: false,
+      isIndicative: false,
+      provider: 'travelpayouts_data',
+      degraded: false,
+      error: '',
+    });
+
+    mountFlightAnswer(container, { kind: 'route', origin: 'BEY', destination: 'DXB', date: '2027-01-15' });
+    await vi.waitFor(() => expect(container.querySelectorAll('.flight-answer-fare')).toHaveLength(2));
+    expect(container.textContent).toContain('Air Arabia G9');
+    expect(container.textContent).toContain('Fly Dubai FZ');
+  });
+
   it('lists fares for a free user, nonstop first, and reruns on a date chip', async () => {
     fetchGoogleFlights.mockResolvedValue({ flights: [fare(480, 1, 'TK'), fare(520, 0, 'EK')], degraded: false });
 

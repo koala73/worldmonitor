@@ -4,6 +4,16 @@
  * selection so the palette does not carry the aviation client.
  */
 import { fetchAirportOpsSummary, fetchFlightPrices, fetchFlightStatus, fetchGoogleFlights } from '@/services/aviation';
+import {
+  effectiveArrival,
+  effectiveDeparture,
+  formatDelayMinutes,
+  formatFlightCarrier,
+  formatFlightClock,
+  formatFlightStatusLabel,
+  formatIsoDayOffset,
+  resolveFlightStatus,
+} from '@/services/aviation/flight-display';
 import type { FlightLookup } from '@/services/aviation/flight-intent';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { onEntitlementChange } from '@/services/entitlements';
@@ -50,9 +60,10 @@ async function renderAirportStatus(airports: string[]): Promise<string> {
     const sev = s.severity === 'unknown' || s.severity === 'normal' || s.severity === 'minor' ? s.severity : 'major';
     const sevLabel = s.severity === 'unknown' ? 'NO DATA' : escapeHtml(s.severity.toUpperCase());
     // A NOTAM-sourced row only knows the airport is open, not its delays.
+    const delayLabel = formatDelayMinutes(s.avgDelayMinutes);
     const detail = s.severity === 'unknown'
       ? ''
-      : `<span>${s.avgDelayMinutes > 0 ? `+${Math.round(s.avgDelayMinutes)}m delay` : s.source === 'notam' ? 'Open' : 'Normal ops'}</span>`;
+      : `<span>${delayLabel ? `${delayLabel} delay` : s.source === 'notam' ? 'Open' : 'Normal ops'}</span>`;
     return `
       <div class="flight-answer-row">
         <strong>${escapeHtml(s.iata)}</strong>
@@ -68,9 +79,14 @@ async function renderFlightStatus(flightNumber: string, date?: string): Promise<
   const flights = await fetchFlightStatus(flightNumber, date);
   if (!flights.length) return empty(`No results for ${escapeHtml(flightNumber)}.`);
   const f = flights[0]!;
-  const time = (value: Date): string => value.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
-  const depStr = f.estimatedDeparture ? `Dep ${time(f.estimatedDeparture)}` : '';
-  const arrStr = f.estimatedArrival ? ` · Arr ${time(f.estimatedArrival)}` : '';
+  const now = new Date();
+  const status = resolveFlightStatus(f, now.getTime());
+  const statusLabel = formatFlightStatusLabel(status);
+  const statusClass = status === 'airborne' || status === 'cancelled' || status === 'diverted'
+    ? ` class="flight-answer-status--${status}"`
+    : '';
+  const { depStr, arrStr } = formatFlightClock(effectiveDeparture(f), effectiveArrival(f), getLocale(), now);
+  const delayLabel = formatDelayMinutes(f.delayMinutes);
   const carrierLabel = f.carrier.name || f.carrier.iata;
   const gateLine = (f.gate || f.terminal)
     ? `<div class="flight-answer-meta">Gate ${escapeHtml(f.gate || '—')}${f.terminal ? ` · Terminal ${escapeHtml(f.terminal)}` : ''}</div>`
@@ -78,9 +94,9 @@ async function renderFlightStatus(flightNumber: string, date?: string): Promise<
   const acLine = f.aircraftType ? `<div class="flight-answer-meta">${escapeHtml(f.aircraftType)}</div>` : '';
   return `<div class="flight-answer-section">
       <div><strong>${escapeHtml(f.flightNumber)}</strong>${carrierLabel ? ` <span class="flight-answer-meta">(${escapeHtml(carrierLabel)})</span>` : ''}</div>
-      <div>${escapeHtml(f.origin.iata)} → ${escapeHtml(f.destination.iata)} · ${escapeHtml(String(f.status))}${depStr ? ` · ${escapeHtml(depStr)}` : ''}${escapeHtml(arrStr)}</div>
+      <div>${escapeHtml(f.origin.iata)} → ${escapeHtml(f.destination.iata)} · <span${statusClass}>${escapeHtml(statusLabel)}</span>${depStr ? ` · ${escapeHtml(depStr)}` : ''}${arrStr ? ` · ${escapeHtml(arrStr)}` : ''}</div>
       ${acLine}${gateLine}
-      ${f.delayMinutes > 0 ? `<div class="flight-answer-delay">+${Math.round(f.delayMinutes)}m delay</div>` : ''}
+      ${delayLabel ? `<div class="flight-answer-delay">${escapeHtml(delayLabel)} delay</div>` : ''}
     </div>`;
 }
 
@@ -99,14 +115,19 @@ async function renderFares(origin: string, destination: string, requestedDate?: 
   const gfResult = await fetchGoogleFlights({ origin, destination, departureDate: date });
   if (gfResult.flights.length) {
     const sorted = [...gfResult.flights].sort((a, b) => a.stops !== b.stops ? a.stops - b.stops : a.price - b.price);
-    const rows = sorted.slice(0, 5).map((f) => {
+    const rows = sorted.map((f) => {
       const leg = f.legs[0];
-      const carrier = leg ? `${escapeHtml(leg.airlineCode)} ${escapeHtml(leg.flightNumber)}` : '';
+      const { name: airlineName, callsign } = formatFlightCarrier(leg?.airlineCode, leg?.flightNumber);
+      const carrier = airlineName
+        ? `${escapeHtml(airlineName)} <span class="flight-answer-meta">${escapeHtml(callsign)}</span>`
+        : escapeHtml(callsign);
       const depTime = escapeHtml(leg?.departureDatetime?.slice(11, 16) ?? '');
-      const arrTime = escapeHtml(f.legs[f.legs.length - 1]?.arrivalDatetime?.slice(11, 16) ?? '');
+      const lastLeg = f.legs[f.legs.length - 1];
+      const arrTime = escapeHtml(lastLeg?.arrivalDatetime?.slice(11, 16) ?? '');
+      const dayOffset = escapeHtml(formatIsoDayOffset(leg?.departureDatetime, lastLeg?.arrivalDatetime));
       return `<a class="flight-answer-row flight-answer-fare" href="${gflLink}" target="_blank" rel="noopener">
           <span class="flight-answer-fare-carrier">${carrier}<span class="flight-answer-stops${f.stops === 0 ? ' flight-answer-stops--nonstop' : ''}">${stopLabel(f.stops)}</span></span>
-          <span class="flight-answer-meta">${depTime}${arrTime ? `–${arrTime}` : ''} · ${escapeHtml(fmtDur(f.durationMinutes))}</span>
+          <span class="flight-answer-meta">${depTime}${arrTime ? `–${arrTime}${dayOffset}` : ''} · ${escapeHtml(fmtDur(f.durationMinutes))}</span>
           <span class="flight-answer-price">$${escapeHtml(Math.round(f.price).toLocaleString(getLocale()))}</span>
         </a>`;
     }).join('');
@@ -134,12 +155,21 @@ async function renderFares(origin: string, destination: string, requestedDate?: 
     }
     return `<div class="flight-answer-section">${header}${empty(msg)}</div>`;
   }
-  const rows = [...quotes].sort((a, b) => a.stops !== b.stops ? a.stops - b.stops : a.priceAmount - b.priceAmount).slice(0, 5).map((q) => (
-    `<a class="flight-answer-row flight-answer-fare" href="${gflLink}" target="_blank" rel="noopener">
-        <span class="flight-answer-fare-carrier">${escapeHtml(q.carrierName || q.carrierIata)}<span class="flight-answer-stops${q.stops === 0 ? ' flight-answer-stops--nonstop' : ''}">${stopLabel(q.stops)}</span></span>
+  const rows = [...quotes].sort((a, b) => a.stops !== b.stops ? a.stops - b.stops : a.priceAmount - b.priceAmount).map((q) => {
+    const code = q.carrierIata.trim();
+    const rawName = q.carrierName.trim();
+    const { name: mappedName } = formatFlightCarrier(code, '');
+    const displayName = rawName && (!code || rawName.toUpperCase() !== code.toUpperCase())
+      ? rawName
+      : (mappedName || rawName);
+    const carrierLabel = displayName && code && displayName.toUpperCase() !== code.toUpperCase()
+      ? `${escapeHtml(displayName)} <span class="flight-answer-meta">${escapeHtml(code)}</span>`
+      : escapeHtml(displayName || code);
+    return `<a class="flight-answer-row flight-answer-fare" href="${gflLink}" target="_blank" rel="noopener">
+        <span class="flight-answer-fare-carrier">${carrierLabel}<span class="flight-answer-stops${q.stops === 0 ? ' flight-answer-stops--nonstop' : ''}">${stopLabel(q.stops)}</span></span>
         <span class="flight-answer-price">$${escapeHtml(Math.round(q.priceAmount).toLocaleString(getLocale()))}</span>
-      </a>`
-  )).join('');
+      </a>`;
+  }).join('');
   // Demo mode is opt-in only. When it fires, show an unmistakable banner
   // above the result set, not a small footnote.
   const demoBanner = isDemoMode
