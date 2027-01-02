@@ -61,6 +61,24 @@ test('local feeds recognize Census aliases and reject conflicting or internation
     assert.equal(site.adminCodes.admin1, state);
   }
   assert.equal(usLocality('Seattle shooting suspect arrested in Portland', 'kgw.com'), undefined);
+  // A municipal agency naming a distant same-state city must not pin a homonymous neighborhood to another town (e.g. Louisville's Germantown vs Germantown, KY 162 km away).
+  assert.equal(usLocality('Louisville Fire crews respond to house fire in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville Metro police investigate shooting in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville firefighters battle blaze in Germantown', 'whas11.com'), undefined);
+  assert.equal(usLocality('Louisville Metropolitan Police investigate shooting in Germantown', 'whas11.com'), undefined);
+  assert.equal(usLocality('Louisville police officers respond to shooting in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville firefighters request mutual aid during house fire in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville firefighters receive mutual aid during house fire in Germantown', 'wlky.com'), undefined);
+  assert.equal(usLocality('Louisville Fire crews respond to house fire in St. Matthews', 'wlky.com')?.label, 'St. Matthews');
+  assert.equal(usLocality('Louisville firefighters provide mutual aid during house fire in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville police officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville police officers survive shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville Police Department officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville Police Dept. officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Storm Lake police investigate robbery in Storm Lake', 'kcci.com')?.label, 'Storm Lake');
+  assert.equal(usLocality('North Bend police investigate shooting in North Bend', 'kgw.com')?.label, 'North Bend');
+  assert.equal(usLocality('West Chicago police investigate shooting in West Chicago', 'nbcchicago.com')?.label, 'West Chicago');
+  assert.equal(usLocality('Santa Anna police investigate shooting in Coleman', 'kxxv.com')?.label, 'Coleman');
   for (const [name, source, state] of [['Mexico', 'kmbc.com', 'MO'], ['Brazil', 'wndu.com', 'IN']]) {
     assert.equal(usLocality('Flooding in ' + name, source), undefined);
     assert.equal(usLocality('Flooding in ' + name + ', ' + state, source)?.label, name);

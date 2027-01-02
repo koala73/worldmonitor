@@ -627,6 +627,16 @@ describe('incident geolocation with explicit precision and uncertainty (#12535)'
     assert.equal(noLocation.provenance, 'missing');
     assert.equal(noLocation.eligibleForPreciseMapQuery, false);
     assert.equal('coordinates' in noLocation, false);
+
+    const timezoneOnly = geolocateReport(
+      makeReport({
+        reportId: 'geo-timezone',
+        language: 'fr',
+        title: 'Réunion d’urgence à l’ONU sur Cuba',
+        summary: 'La séance débute à 16 heures, heure de Paris.',
+      }),
+    );
+    assert.equal(timezoneOnly.precision, 'unknown');
   });
 
   it('removes street-first addresses from text and suppresses numbered provider pins', () => {

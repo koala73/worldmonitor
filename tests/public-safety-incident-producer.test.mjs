@@ -1266,3 +1266,252 @@ test('French headline communes yield to an incident site stated in the summary',
     ['born-date', 'Un homme né le 3 mai à Granville blessé par balle'],
   ]) assert.equal((await locate(id, title, summary)).precision, 'unknown', title);
 });
+
+test('French geolocation fixes non-site mentions, corridor headings, ligatures, train stations, and same-sentence department confirmation', async () => {
+  const locate = async (id, title, permittedSnippet = '') => {
+    const { store } = await produceIncidents(reader([{
+      ...report,
+      reportId: 'fr-geo-fix:' + id,
+      canonicalUrl: report.canonicalUrl + '-' + id,
+      title,
+      permittedSnippet,
+      rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+    }]), now);
+    assert.equal(store.incidents.length, 1, title);
+    return store.incidents[0].location;
+  };
+
+  // Positive locality fixes from live production reports.
+  for (const [id, title, summary, expectedLabel, expectedInsee] of [
+    [
+      'ostheim',
+      'Ostheim. Accident sur la RD83 entre Strasbourg et Colmar, des perturbations sur la route',
+      'Un accident entre quatre véhicules s’est produit sur la RD83 à hauteur de l’échangeur d’Ostheim, dans le sens Strasbourg-Colmar.',
+      'Ostheim', '68252',
+    ],
+    [
+      'verdun-sur-garonne',
+      'Accident de la route en Tarn-et-Garonne : un jeune homme évacué par hélicoptère vers Toulouse après une sortie de route',
+      'Un accident de la route s’est produit tôt ce matin sur la route départementale 26, à Verdun-sur-Garonne (Tarn-et-Garonne).',
+      'Verdun-sur-Garonne', '82190',
+    ],
+    [
+      'cannes-not-nice',
+      'Mort de Joseph Menconi à Cannes : Johann Carta, le passager blessé par balles a été opéré dans la nuit à Nice, la PJ poursuit ses investigations',
+      'Alors que la PJ de Nice débute une enquête, l’homme blessé a été opéré dans la nuit à l’hôpital Pasteur de Nice.',
+      'Cannes', '06029',
+    ],
+    [
+      'hoenheim-ligature',
+      'Bas-Rhin. Un homme mortellement percuté par un TER à Hoenheim, la circulation des trains a été perturbée',
+      'Un TER a percuté un homme âgé de 74 ans à environ un km de la gare de Hoenheim.',
+      'Hœnheim', '67204',
+    ],
+    [
+      'gare-du-mans',
+      'Tempête Éric : suppressions de trains, retards… De nombreuses perturbations en gare du Mans ce vendredi matin',
+      'Plusieurs TGV et Ouigo sont supprimés en gare du Mans.',
+      'Le Mans', '72181',
+    ],
+    [
+      'gare-de-rennes',
+      'Trafic ferroviaire interrompu en gare de Rennes après un colis suspect',
+      '',
+      'Rennes', '35238',
+    ],
+    [
+      'laval-same-sentence-dept',
+      'VIDÉO - Tempête Éric : des blocs d’isolation tombent d’un toit d’immeuble à Laval',
+      'Lors du passage de la tempête Éric en Mayenne, des blocs d’isolation sont tombés du toit d’un immeuble à Laval.',
+      'Laval', '53130',
+    ],
+    [
+      'evacue-incident-site',
+      'Un immeuble évacué à Paris après une fuite de gaz',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'evacue-hospital-transfer',
+      'Incendie dans un immeuble à Granville',
+      'Un blessé a été évacué à l’hôpital de Nantes.',
+      'Granville', '50218',
+    ],
+    [
+      'non-corridor-entre-yields',
+      'Granville. Collision entre une voiture et un vélo, 3 blessés',
+      'L’accident a eu lieu à Paris.',
+      'Paris', '75056',
+    ],
+    [
+      'non-place-entre-yields',
+      'Granville. Rixe entre Français et Britanniques, 3 blessés',
+      'La rixe a eu lieu à Paris.',
+      'Paris', '75056',
+    ],
+    [
+      'heading-route-explicit-summary-site-wins',
+      'Ostheim. Accident sur la RD83 entre Sélestat et Colmar, des perturbations sur la route',
+      'L’accident a eu lieu à Strasbourg.',
+      'Strasbourg', '67482',
+    ],
+    [
+      'heading-route-explicit-headline-site-wins',
+      'Ostheim. Accident à Strasbourg : trafic interrompu entre Sélestat et Colmar, 3 blessés',
+      '',
+      'Strasbourg', '67482',
+    ],
+    [
+      'heading-route-trailing-headline-site-wins',
+      'Ostheim. Trafic interrompu sur la route entre Sélestat et Colmar après un accident à Strasbourg',
+      '',
+      'Strasbourg', '67482',
+    ],
+    [
+      'hospitalise-apres-explosion-keeps-paris',
+      'Un homme hospitalisé après une explosion d’usine à Paris',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'transporte-hopital-apres-agression-keeps-venissieux',
+      'Un homme transporté à l’hôpital après une agression à Vénissieux, 1 blessé',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'heliporte-hopital-apres-accident-keeps-venissieux',
+      'Un motard héliporté à l’hôpital après un accident à Vénissieux, 2 blessés',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'opere-apres-fusillade-keeps-venissieux',
+      'Opéré après une fusillade à Vénissieux, il témoigne',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'juge-dangereux-keeps-venissieux',
+      'Un homme jugé dangereux ouvre le feu à Vénissieux',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'juge-apres-fusillade-keeps-paris',
+      'Un suspect jugé après une fusillade à Paris',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'crans-montana-reference-keeps-french-site',
+      'Incendie dans un immeuble à Granville après le drame de Crans-Montana',
+      '',
+      'Granville', '50218',
+    ],
+    [
+      'crans-montana-background-keeps-summary-site',
+      'Après l’incendie de Crans-Montana, un bar évacué par précaution',
+      'Un bar a été évacué à Paris après un départ de feu.',
+      'Paris', '75056',
+    ],
+    [
+      'hospital-active-shooting-keeps-paris',
+      'Un homme hospitalisé à Paris ouvre le feu sur les soignants',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'court-active-shooting-keeps-paris',
+      'Un homme jugé à Paris ouvre le feu au tribunal',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'gare-site-deraillement-keeps-granville',
+      'Déraillement en gare de Granville : 3 blessés',
+      '',
+      'Granville', '50218',
+    ],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.label, expectedLabel, id);
+    assert.equal(loc.adminCodes.inseeCode, expectedInsee, id);
+  }
+
+  // Negative multi-region scope ("plusieurs régions [sont] épargnées") must keep the summary-derived region.
+  for (const [id, title] of [
+    ['spared-regions-keeps-bretagne', 'Inondation : plusieurs régions épargnées'],
+    ['spared-regions-verb-keeps-bretagne', 'Inondation : plusieurs régions sont épargnées'],
+  ]) {
+    const sparedRegions = await locate(
+      id,
+      title,
+      'Les inondations touchent uniquement la Bretagne. Des maisons sont inondées.',
+    );
+    assert.equal(sparedRegions.precision, 'region', id);
+    assert.equal(sparedRegions.label, 'Bretagne', id);
+  }
+
+  // Non-site mentions (road direction, tollbooth, court venue, timezone, foreign resort, nationwide storm) must not manufacture wrong pins.
+  for (const [id, title, summary] of [
+    [
+      'frejus-not-marseille',
+      'Deux personnes gravement blessées dans un accident survenu sur l’A8 du côté de Fréjus, la circulation fortement ralentie',
+      'Un poids lourd accidenté du côté de Fréjus en direction de Marseille ralentit la circulation sur l’A8.',
+    ],
+    [
+      'saint-alban-not-toulouse',
+      'Au nord de Toulouse, un véhicule en feu sur la bande d’urgence à l’origine de plusieurs kilomètres de bouchons',
+      'Un véhicule a pris feu sur la bande d’arrêt d’urgence de l’A62, au niveau de la commune de Saint-Alban, avant la barrière de péage de Toulouse-Nord.',
+    ],
+    [
+      'perpignan-not-paris',
+      'Soupçonné d’être lié à une cyberattaque contre l’hôpital de Perpignan, un hacker présumé de 22 ans bientôt jugé à Paris',
+      '',
+    ],
+    [
+      'cuba-heure-de-paris',
+      'Opposant arrêté, réunion d’urgence à l’ONU : la situation à Cuba menacée de nouvelles frappes américaines',
+      'Au lendemain du bombardement du port de La Havane, le Conseil de sécurité de l’ONU doit se réunir en urgence à 16 heures, heure de Paris.',
+    ],
+    [
+      'crans-montana-not-isere',
+      'Incendie de Crans-Montana : on avait dit plus jamais ça',
+      'Les flammes de Crans Montana ont ravivé le drame du Cinq-Sept à Saint-Laurent-du-Pont en Isère.',
+    ],
+    [
+      'crans-montana-testimony-not-isere',
+      'Après l’incendie de Crans-Montana, trois blessés témoignent',
+      'Les flammes de Crans Montana ont ravivé le drame du Cinq-Sept à Saint-Laurent-du-Pont en Isère.',
+    ],
+    [
+      'nationwide-storm-not-bretagne',
+      'Tempête Éric : jusqu’à 120 mm de pluie par endroits dans le Sud-Ouest, 63 départements en vigilance orange',
+      'La tempête Éric traverse la France. Les rafales les plus fortes sont attendues entre la Bretagne et le Cotentin.',
+    ],
+    [
+      'gare-de-saint-jean-not-haute-garonne',
+      'Trafic ferroviaire interrompu en gare de Saint-Jean après un colis suspect',
+      '',
+    ],
+    [
+      'gare-de-lyon-not-lyon',
+      'Trafic ferroviaire interrompu en gare de Lyon après un colis suspect',
+      '',
+    ],
+    [
+      'gare-departure-not-site',
+      'Déraillement : un train parti de la gare de Granville, 3 blessés',
+      '',
+    ],
+    [
+      'gare-destination-not-site',
+      'Déraillement : un train à destination de la gare de Granville, 3 blessés',
+      '',
+    ],
+  ]) {
+    const loc = await locate(id, title, summary);
+    assert.equal(loc.precision, 'unknown', id + ' -> ' + loc.label);
+  }
+});
