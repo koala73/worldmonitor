@@ -1837,7 +1837,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     await recordAlertAnchor(alert(A1, 'full'), ['user-1'], { now: t0, pipeline });
     const canonicalId = `full:${newsPublisherCoverageKey(A1).split(':').pop()}`;
     await recordAlertAnchor(alert(A2, 'full'), ['user-2'], {
-      now: t46h, pipeline, foldTargets: [{ id: canonicalId, title: A1 }],
+      now: t46h, pipeline, foldPlan: { targets: [{ id: canonicalId, title: A1 }], ownAnchor: false },
     });
     // At t49h (> 48h after t0, 3h after t46h), canonical anchor is still retrievable
     // for user-2 while user-1's t0 receipt has expired past REWRITE_WINDOW_MS.
@@ -2475,6 +2475,9 @@ describe('folding a repeat into the earlier alerts it matched', () => {
       h.state.verdict = namingVotes([STRIKES, MOAB]);
       await relay.processEvent(alert(COMPOUND));
       assert.deepEqual(h.sentTo(), ['chat-user-late']);
+      for (const [member, at] of h.zsets.get('news:alert-anchors:v1:full')) {
+        assert.ok(Date.now() - at < HOUR, `refreshed: ${JSON.parse(member).title}`);
+      }
 
       age(2);
       h.calls.sends.length = 0;
@@ -2504,5 +2507,191 @@ describe('folding a repeat into the earlier alerts it matched', () => {
       await relay.processEvent(alert(LATER_JALILI));
       assert.deepEqual(h.sentTo(), []);
     } finally { h.restore(); }
+  });
+
+  // 2027-01-02 02:14Z: 75 subscribers first had the strikes in "UAE issues
+  // missile alert as US, Israel launch fresh strikes on Iran".
+  it('folds into the one-story alert and becomes an anchor itself when the other alert may tell two', async () => {
+    const TWO = 'Riyadh hit, Assad flees';
+    const BOTH = 'US, Israel keep up strikes on Iran as Houthi missiles hit Riyadh again';
+    const LATER_STRIKES = 'American and Israeli jets in new wave of strikes on Iran';
+    const ASSAD = 'Assad has left Damascus, officials say';
+    const h = installHarness({ users: ['user-old'], verdict: '{"same": 0}', vector: topicVector(/strikes against iran|strikes on iran/i, /riyadh|assad/i) });
+    try {
+      await relay.processEvent(alert(STRIKES));
+      await relay.processEvent(alert(TWO));
+      h.calls.sends.length = 0;
+      h.state.users = ['user-old', 'user-new'];
+      h.state.verdict = namingVotes([STRIKES, TWO]);
+      await relay.processEvent(alert(BOTH));
+      assert.deepEqual(h.sentTo(), ['chat-user-new']);
+      assert.equal(h.record().anchored, true);
+      assert.deepEqual([...recipientsOf(h, BOTH).keys()].sort(), ['user-new', 'user-old'], 'the new anchor knows everyone who had the headline');
+      assert.equal([STRIKES, TWO, BOTH].filter(t => deliveriesOf(h, t).has('user-new')).length, 1, 'one alert is one delivery');
+
+      h.calls.sends.length = 0;
+      h.state.verdict = namingVotes(STRIKES);
+      await relay.processEvent(alert(LATER_STRIKES));
+      assert.deepEqual(h.sentTo(), [], 'user-new has had the strikes');
+
+      h.state.verdict = namingVotes(TWO);
+      await relay.processEvent(alert(ASSAD));
+      assert.deepEqual(h.sentTo(), ['chat-user-new'], 'user-new never saw that Assad fled');
+    } finally { h.restore(); }
+  });
+
+  it('becomes an anchor instead of folding when one of the two votes called it new', async () => {
+    const h = installHarness({ users: ['user-old'], vector: moabVector });
+    try {
+      await withBothStories(h);
+      h.state.users = ['user-old', 'user-fresh'];
+      h.state.verdict = namingVotes([STRIKES, MOAB], [], [STRIKES, MOAB]);
+      await relay.processEvent(alert(COMPOUND));
+      assert.deepEqual(h.sentTo(), ['chat-user-fresh']);
+      assert.equal(h.record().tieBroken, true);
+      assert.equal(h.record().anchored, true);
+      assert.deepEqual(h.record().foldedAnchors, []);
+      for (const story of [STRIKES, MOAB]) assert.equal(recipientsOf(h, story).has('user-fresh'), false, story);
+    } finally { h.restore(); }
+  });
+
+  it('logs the alerts a repeat was folded into and whether its recipients were saved', async () => {
+    const h = installHarness({ users: ['user-old'], vector: moabVector });
+    try {
+      await withBothStories(h);
+      h.state.users = ['user-old', 'user-fresh'];
+      h.state.verdict = namingVotes([STRIKES, MOAB]);
+      await relay.processEvent(alert(COMPOUND));
+      assert.deepEqual(h.record().foldedAnchors.sort(), [anchorId(STRIKES), anchorId(MOAB)].sort());
+      assert.equal(h.record().receiptsRecorded, true);
+
+      await relay.processEvent(alert(COMPOUND));
+      assert.equal(h.record().reachedUsers, 0);
+      assert.deepEqual(h.record().foldedAnchors, [], 'nobody new was added to them');
+
+      h.state.users = ['user-late'];
+      h.state.verdict = namingVotes(MOAB);
+      h.state.refusePipeline = cmds => cmds.some(([verb, key]) => verb === 'ZADD' && key.startsWith('news:alert-anchor-recipients:'));
+      await relay.processEvent(alert(LATER_MOAB));
+      assert.deepEqual(h.record().foldedAnchors, [anchorId(MOAB)]);
+      assert.equal(h.record().reachedUsers, 1);
+      assert.equal(h.record().receiptsRecorded, false);
+    } finally { h.restore(); }
+  });
+
+  // Counting someone as having had an alert hides every later wording of it
+  // from them. When the alert told two stories and they saw only one, that
+  // hides news, so a headline is folded only into alerts that plainly tell one.
+  describe('which earlier alerts a compound repeat is folded into', () => {
+    const QUAKE = { id: 'full:quake', title: 'Earthquake of magnitude 7.1 strikes central Turkey' };
+    let foldPlanFor;
+    before(async () => { ({ foldPlanFor } = await import('../scripts/lib/news-alert-coverage.mjs')); });
+    const planFor = (title, id = 'full:a') => {
+      const anchors = [{ id, title }, QUAKE];
+      return foldPlanFor({ anchor: anchors[0], anchorIds: anchors.map(a => a.id), anchors, unanimousCompound: true }, 'full');
+    };
+    const WITHOUT = { targets: [QUAKE], ownAnchor: true };
+    const foldsInto = title => planFor(title).targets.some(t => t.title === title);
+
+    const TWO_STORIES = [
+      // Alerts sent in late December 2026 and early January 2027.
+      'US, Israel launch new airstrikes against Iran; Tehran retaliates',
+      'Debris, projectiles hit Oman sites as IRGC claims radar facilities destroyed - Middle East Eye',
+      'Tanker hit in Gulf of Oman after renewed U.S.-Israeli strikes on Iran - Xinhua',
+      'US and Israel Strike Iran, Syria Issues Warnings in South',
+      'US/Israel Strikes in Iran Continue, Iran Threatens Gulf Oil Terminals, More - Bloomberg',
+      // Each way a headline joins a second story.
+      'Riyadh hit as officials report US jet down',
+      'Houthis strike Riyadh as Pentagon says US fighter jet shot down near Iran',
+      'Houthis strike Riyadh while Iran claims US fighter jet shot down',
+      'Houthis strike Riyadh after US jet downed',
+      'Riyadh struck amid US jet crash',
+      'Riyadh Hit And US Jet Down',
+      'Riyadh hit & US jet down',
+      'Riyadh hit &amp; US jet down',
+      'Riyadh hit - US jet down',
+      'Riyadh hit. US jet down',
+      'Riyadh hit: US jet down',
+      'Riyadh Struck, US Jet Crashes',
+      'Riyadh struck \u2014 US Jet Crashes',
+      'Riyadh struck\u2014US jet crashes',
+      'Israel Strikes Tehran \u2013 US Jet Downed',
+      'Houthi Missiles Strike Riyadh | US Fighter Jet Crashes Near Iran',
+      // A second story in words no list of event words would hold.
+      'Houthis strike Riyadh, US jet lost over Gulf',
+      'Riyadh Struck \u2014 Assad Resigns',
+      'Riyadh Struck - Assad Resigns',
+      'Khamenei assassinated, Israel strikes Tehran',
+      'Houthis strike Riyadh; Assad flees Damascus',
+      'Riyadh hit; Iran arrests UK ambassador',
+      'Hamas leader assassinated as Israel invades Rafah',
+      'Maduro captured, US strikes hit Caracas',
+      'Putin resigns as Ukrainian drones hit Moscow',
+      'Israel strikes Tehran; Supreme Leader assassinated',
+      'Missile strike hits Riyadh, Assad resigns',
+      'Riyadh hit, Assad resignation reported',
+      // A count, a weapon, a country or a source that belongs to another story.
+      'Israel strikes Beirut, 12 killed in Gaza',
+      'Khamenei killed, 12 wounded in Gaza',
+      'Child killed in Gaza, 5 injured in Kharkiv',
+      'Child killed, 2 injured in Kharkiv, Tehran struck',
+      'Child killed, 12 killed in US strike on Tehran',
+      'Child killed, 12 killed in Tehran strike',
+      'Israeli strike kills 3, 2 injured in blast at Kabul airport',
+      'Child killed; 2 injured in blast at Kabul airport',
+      'Child killed, 5 injured in Kharkiv; 2 injured in blast at Kabul airport',
+      'Ukraine fires missiles, drones hit Moscow',
+      'Riyadh hit by missiles and drones strike Jeddah',
+      'Israel strikes Iran and Syria',
+      'Riyadh hit, sparking US strikes on Iran',
+      'Riyadh hit, Assad flees, officials say',
+      'Riyadh hit, officials say US jet down',
+      'Riyadh hit as drone strikes Jeddah, officials say',
+      'Riyadh hit as drone strikes Jeddah officials say',
+      'Riyadh hit as Assad flees Damascus officials say',
+      'Riyadh hit; Putin resigns Kremlin says',
+      'Riyadh hit, says Assad fled',
+    ];
+    for (const title of TWO_STORIES) {
+      it(`not into: ${title}`, () => assert.deepEqual(planFor(title), WITHOUT));
+    }
+
+    const ONE_STORY = [
+      'U.S. and Israel launch major strikes against Iran',
+      'U.S. drops "Mother of All Bombs" on Iran, official says',
+      'Top hardliner Jalili killed with family in strike on Tehran, Iranian media says - The Times of Israel',
+      'Iran war live: Yemen\u2019s Houthis target Riyadh for third consecutive night',
+      'Iran reportedly launches missiles toward Cyprus, triggering alerts at British airbase - The Times of Israel',
+      'Two vessels struck by projectiles in Strait of Hormuz, UKMTO says - Reuters',
+      'UAE intercepts missiles, issues emergency alerts',
+      'Iran state-run broadcaster: Missiles have been fired at \'enemy targets\'',
+      'US-Israeli strikes hit major oil refinery in Iran\u2019s southwest, Iranian media reports',
+      'Israel tried to assassinate Iran supreme leader Mojtaba Khamenei, Axios reports - Reuters',
+      'US strikes Iran nuclear site, 12 dead',
+      'Earthquake kills 200, dozens injured',
+      'Missile attack on Kyiv kills 10, injures 40',
+      'Israeli strike kills 3, wounds 5 in Gaza',
+      'Palestinian killed, several others injured in Israeli strike on Gaza - Middle East Eye',
+      'At least 42 killed and 165 injured in wave of attacks across Iraq',
+      'Missile attack hits tanker, sparking fire',
+      'Russian drones and missiles strike Kyiv',
+      'Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea',
+      'UAE engages 27 missiles and 75 drones launched by Iran',
+      'Saeed Jalili killed in US, Israeli strikes',
+    ];
+    for (const title of ONE_STORY) {
+      it(`into: ${title}`, () => assert.equal(foldsInto(title), true));
+    }
+
+    // Measured on production alerts: an anchor of its own would have alerted
+    // 269 people again in 70 sampled later headlines (#13352).
+    it('still folds a repeat of a single alert, even one that tells two stories', () => {
+      const anchor = { id: 'full:a', title: 'Riyadh hit, Assad flees' };
+      assert.deepEqual(foldPlanFor({ anchor, anchorIds: [anchor.id] }, 'full'), { targets: [anchor], ownAnchor: false });
+    });
+
+    it('not into an alert on another edition', () => {
+      assert.deepEqual(planFor('Houthis strike Riyadh', 'finance:a'), WITHOUT);
+    });
   });
 });

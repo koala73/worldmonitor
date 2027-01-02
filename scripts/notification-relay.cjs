@@ -2845,7 +2845,7 @@ const NO_REWRITE = {
   applies: false,
   decision: null,
   matchedAnchor: null,
-  foldTargets: [],
+  foldPlan: { targets: [], ownAnchor: true },
   alreadyAlerted: new Set(),
   primaryRepeatAlerted: new Map(),
   crossEditionRepeatAlerted: new Map(),
@@ -3010,7 +3010,7 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
     const deadlineAt = checkStartedAt + lib.REWRITE_CHECK_DEADLINE_MS;
     const decision = await lib.findRewriteAnchor(event);
     const matchedAnchor = lib.matchedAnchorId(decision, event.variant);
-    const foldTargets = lib.foldTargetsFor(decision, event.variant);
+    const foldPlan = lib.foldPlanFor(decision, event.variant);
     const mergePromise = matchedAnchor ? lib.mergeStoryCoverage(event, matchedAnchor) : Promise.resolve(false);
     const primaryAlerted = await alertedUsersForDecision(lib, decision, userIds);
     const primaryRepeatAlerted = decision.cooldown ? new Map() : primaryAlerted;
@@ -3034,7 +3034,7 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
       applies: true,
       decision,
       matchedAnchor,
-      foldTargets,
+      foldPlan,
       alreadyAlerted,
       primaryRepeatAlerted,
       crossEditionRepeatAlerted,
@@ -3055,14 +3055,14 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
 
 async function finishAlertRewrite(event, rewrite, { reachedUsers, skippedUsers, dedupedUsers, primarySkippedUsers }) {
   if (!rewrite.applies) return;
-  const { matchedAnchor, foldTargets } = rewrite;
+  const { matchedAnchor, foldPlan } = rewrite;
   const received = reachedUsers.size > 0 || dedupedUsers.size > 0;
   const shouldRecord = received || primarySkippedUsers.size > 0;
   const shouldAlias = Boolean(matchedAnchor && (skippedUsers > 0 || shouldRecord));
   const [recorded, aliasRecorded] = await Promise.all([
     shouldRecord
       ? rewrite.lib.recordAlertAnchor(event, [...reachedUsers], {
-        foldTargets,
+        foldPlan,
         dedupedUserTimestamps: dedupedUsers,
         exactOnlyUserTimestamps: primarySkippedUsers,
       })
@@ -3071,7 +3071,7 @@ async function finishAlertRewrite(event, rewrite, { reachedUsers, skippedUsers, 
       ? rewrite.lib.recordSuppressedAlias(event, matchedAnchor)
       : Promise.resolve(false),
   ]);
-  const anchored = Boolean(recorded && received && !foldTargets.length);
+  const anchored = Boolean(recorded && received && foldPlan.ownAnchor);
   const { decision } = rewrite;
   console.info('[news-alert-rewrite]', JSON.stringify({
     at: Date.now(),
@@ -3109,6 +3109,10 @@ async function finishAlertRewrite(event, rewrite, { reachedUsers, skippedUsers, 
     skippedUsers,
     reachedUsers: reachedUsers.size,
     anchored,
+    // The earlier alerts whoever received this headline was added to, and
+    // whether the receipts were written: null when there was nobody to record.
+    foldedAnchors: received ? foldPlan.targets.map(a => a.id) : [],
+    receiptsRecorded: shouldRecord ? recorded : null,
     aliasRecorded,
   }));
 }
