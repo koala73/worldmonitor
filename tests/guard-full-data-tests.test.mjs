@@ -24,6 +24,11 @@ describe('the full data-test guard', () => {
     assert.equal(guard({ WM_FULL_TESTS: '1' }).status, 0);
   });
 
+  it('does not take CI=false or CI=0 for CI', () => {
+    assert.equal(guard({ CI: 'false' }).status, 1);
+    assert.equal(guard({ CI: '0' }).status, 1);
+  });
+
   it('runs before the docs-date step, so a refused run rewrites nothing', () => {
     const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     assert.equal(scripts['pretest:data'], 'node scripts/guard-full-data-tests.mjs && npm run docs:dates');

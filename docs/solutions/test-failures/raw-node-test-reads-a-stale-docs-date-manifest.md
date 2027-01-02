@@ -40,7 +40,7 @@ Treating the red as a regression from the branch under test. The failure reprodu
 
 ## Solution
 
-Prefer `npm run test:data`, which runs the `docs:dates` pre-step itself. For a direct run, first check that the manifest has no local edits, then regenerate it, run the test, and restore only the regenerated copy so it does not ride along in an unrelated commit:
+Prefer `npm run test:related`, which runs the `docs:dates` pre-step itself. For a direct run, first check that the manifest has no local edits, then regenerate it, run the test, and restore only the regenerated copy so it does not ride along in an unrelated commit:
 
 ```bash
 git diff --quiet -- src/config/docs-page-dates.generated.ts || echo "manifest has local edits: commit or stash them first"
@@ -49,7 +49,7 @@ npx tsx --test tests/docs-locale-seo.test.mts   # 37 pass, 0 fail
 git restore -- src/config/docs-page-dates.generated.ts   # only if the first command printed nothing
 ```
 
-Or run through the npm script, which triggers the hook: `npm run test:data`.
+Or run the full suite, which triggers the hook: `WM_FULL_TESTS=1 npm run test:data`.
 
 ## Why This Works
 
