@@ -210,6 +210,7 @@ describe('source trust', () => {
     assert.equal(strikes.channelTrust('tasnimnewsen').cls, 'propaganda');
     assert.equal(strikes.channelTrust('IDFofficial').cls, 'propaganda');
     assert.equal(strikes.channelTrust('RezistanceTrench1').cls, 'propaganda', 'tier 4 needs corroboration');
+    assert.equal(strikes.channelTrust('marketfeed').cls, 'propaganda', 'a headline relay needs corroboration');
     assert.equal(strikes.channelTrust('some_new_channel').cls, 'propaganda', 'unknown channels fail closed');
     assert.equal(strikes.channelTrust('sepah').group, strikes.channelTrust('tasnimnewsen').group, 'one state, one voice');
     assert.equal(strikes.channelTrust('GeneralStaffZSU').cls, 'propaganda');
@@ -242,6 +243,15 @@ describe('corroboration rule', () => {
     assert.equal(confirmed[0].locationName, 'Riyadh');
     assert.equal(events([sepah, candidate('ClashReport', cls({ place: 'Jeddah' }))]).filter((e) => e.locationName === 'Riyadh').length, 0,
       'agreement must be about the same place');
+  });
+
+  it('never counts a headline relay as the second source', () => {
+    const sepah = candidate('sepah', cls({ place: 'Riyadh' }));
+    const relay = candidate('marketfeed', cls({ place: 'Riyadh' }), 5 * MIN);
+    assert.equal(events([relay]).length, 0, 'relay alone');
+    assert.equal(events([sepah, relay]).length, 0, 'a paraphrased state claim is not corroboration');
+    assert.equal(events([sepah, relay, candidate('IDFofficial', cls({ place: 'Riyadh' }))]).length, 1,
+      'a real second source still publishes');
   });
 
   it('requires the agreeing report inside the corroboration window', () => {
