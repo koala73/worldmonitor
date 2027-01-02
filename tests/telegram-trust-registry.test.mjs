@@ -178,6 +178,18 @@ describe('Telegram trust registry (#6600)', () => {
     }
   });
 
+  it('rates the Market News Feed headline relay as a tier-4 aggregator, not a wire', () => {
+    const name = 'Market News Feed';
+    const channel = telegramChannels.channels.full.find((entry) => entry.handle === 'marketfeed');
+    assert.equal(channel?.enabled, true);
+    assert.equal(channel.label, name);
+    assert.equal(resolveTelegramSourceName('Mutable channel title', 'marketfeed'), name);
+    assert.equal(getSourceTier(name), 4);
+    assert.equal(getSourceType(name), 'market');
+    assert.equal(getSourcePropagandaRisk(name).risk, 'medium');
+    assert.equal(isExplicitTierFourSource(name, createExplicitTierFourSourceSet(SOURCE_TIERS)), true);
+  });
+
   it('keeps the Bellingcat RSS masthead and shared X-overlay ratings after dead Telegram channels leave', () => {
     assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.handle === 'bellingcat'), undefined);
     assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.name === 'Bellingcat'), undefined);

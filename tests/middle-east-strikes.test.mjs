@@ -210,6 +210,7 @@ describe('source trust', () => {
     assert.equal(strikes.channelTrust('tasnimnewsen').cls, 'propaganda');
     assert.equal(strikes.channelTrust('IDFofficial').cls, 'propaganda');
     assert.equal(strikes.channelTrust('RezistanceTrench1').cls, 'propaganda', 'tier 4 needs corroboration');
+    assert.equal(strikes.channelTrust('marketfeed').cls, 'propaganda', 'a headline relay needs corroboration');
     assert.equal(strikes.channelTrust('some_new_channel').cls, 'propaganda', 'unknown channels fail closed');
     assert.equal(strikes.channelTrust('sepah').group, strikes.channelTrust('tasnimnewsen').group, 'one state, one voice');
     assert.equal(strikes.channelTrust('GeneralStaffZSU').cls, 'propaganda');

@@ -94,6 +94,7 @@ const TELEGRAM_STRIKE_TRUST = {
   Osintlatestnews: [4, 'medium', null],
   osintlive: [4, 'medium', null],
   wfwitness: [3, 'medium', null],
+  marketfeed: [4, 'medium', null],
   war_monitor: [3, 'medium', null],
   nayaforiraq: [3, 'medium', null],
   yediotnews25: [2, 'low', null],
