@@ -179,6 +179,26 @@ describe('flight answers in the search palette', () => {
     await vi.waitFor(() => expect(container.textContent).toContain('+1h 35m delay'));
   });
 
+  it('maps TravelPayouts fallback carrier codes to legible airline names even when carrierName repeats the IATA code', async () => {
+    fetchGoogleFlights.mockResolvedValue({ flights: [], degraded: false });
+    fetchFlightPrices.mockResolvedValue({
+      quotes: [
+        { carrierIata: 'FZ', carrierName: 'FZ', stops: 0, priceAmount: 210 },
+        { carrierIata: 'G9', carrierName: '', stops: 0, priceAmount: 158 },
+      ],
+      isDemoMode: false,
+      isIndicative: false,
+      provider: 'travelpayouts_data',
+      degraded: false,
+      error: '',
+    });
+
+    mountFlightAnswer(container, { kind: 'route', origin: 'BEY', destination: 'DXB', date: '2027-01-15' });
+    await vi.waitFor(() => expect(container.querySelectorAll('.flight-answer-fare')).toHaveLength(2));
+    expect(container.textContent).toContain('Air Arabia G9');
+    expect(container.textContent).toContain('Fly Dubai FZ');
+  });
+
   it('lists fares for a free user, nonstop first, and reruns on a date chip', async () => {
     fetchGoogleFlights.mockResolvedValue({ flights: [fare(480, 1, 'TK'), fare(520, 0, 'EK')], degraded: false });
 

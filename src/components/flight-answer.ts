@@ -156,11 +156,15 @@ async function renderFares(origin: string, destination: string, requestedDate?: 
     return `<div class="flight-answer-section">${header}${empty(msg)}</div>`;
   }
   const rows = [...quotes].sort((a, b) => a.stops !== b.stops ? a.stops - b.stops : a.priceAmount - b.priceAmount).map((q) => {
-    const { name: mappedName } = formatFlightCarrier(q.carrierIata, '');
-    const displayName = q.carrierName || mappedName;
-    const carrierLabel = displayName && q.carrierIata && displayName.toUpperCase() !== q.carrierIata.toUpperCase()
-      ? `${escapeHtml(displayName)} <span class="flight-answer-meta">${escapeHtml(q.carrierIata)}</span>`
-      : escapeHtml(displayName || q.carrierIata);
+    const code = q.carrierIata.trim();
+    const rawName = q.carrierName.trim();
+    const { name: mappedName } = formatFlightCarrier(code, '');
+    const displayName = rawName && (!code || rawName.toUpperCase() !== code.toUpperCase())
+      ? rawName
+      : (mappedName || rawName);
+    const carrierLabel = displayName && code && displayName.toUpperCase() !== code.toUpperCase()
+      ? `${escapeHtml(displayName)} <span class="flight-answer-meta">${escapeHtml(code)}</span>`
+      : escapeHtml(displayName || code);
     return `<a class="flight-answer-row flight-answer-fare" href="${gflLink}" target="_blank" rel="noopener">
         <span class="flight-answer-fare-carrier">${carrierLabel}<span class="flight-answer-stops${q.stops === 0 ? ' flight-answer-stops--nonstop' : ''}">${stopLabel(q.stops)}</span></span>
         <span class="flight-answer-price">$${escapeHtml(Math.round(q.priceAmount).toLocaleString(getLocale()))}</span>
