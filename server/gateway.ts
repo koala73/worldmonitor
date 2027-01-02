@@ -1791,6 +1791,7 @@ export function createDomainGateway(
     // happens before this function sees them; the public URL must therefore
     // have one response contract for every caller.
     const isCountryHistoryRpc = pathname === '/api/intelligence/v1/get-country-history';
+    const isOptionalAuthFlightSearchRpc = pathname === '/api/aviation/v1/search-google-flights';
     const isPublicNoAuthRpc = PUBLIC_NO_AUTH_RPC_PATHS.has(pathname)
       || isPublicSharedRpcRequest(request.url, request.method);
     // The sidecar verifies its native transport token before dispatch. Local
@@ -1851,7 +1852,7 @@ export function createDomainGateway(
     let sessionRole: 'free' | 'pro' | null = null;
     let quotaEntitlements: CachedEntitlements | null = null;
     let directLlmDailyLimit: number | null | undefined;
-    if (isTierGated || requiresDirectLlmQuota || needsProFreshnessResolution || (isCountryHistoryRpc && !internalMcpVerified && request.headers.has('Authorization'))) {
+    if (isTierGated || requiresDirectLlmQuota || needsProFreshnessResolution || ((isCountryHistoryRpc || isOptionalAuthFlightSearchRpc) && !internalMcpVerified && request.headers.has('Authorization'))) {
       const session = await resolveClerkSession(request);
       if (session && 'reason' in session) {
         emitRequest(503, 'billing_verification_503', null);
@@ -2119,7 +2120,7 @@ export function createDomainGateway(
     // Never for a legacy Pro bearer route: a session proves identity, not Pro,
     // and skipping that gate would hand a free account the premium handler.
     if (
-      (isTierGated || requiresDirectLlmQuota || needsProFreshnessResolution || isCountryHistoryRpc) &&
+      (isTierGated || requiresDirectLlmQuota || needsProFreshnessResolution || isCountryHistoryRpc || isOptionalAuthFlightSearchRpc) &&
       !needsLegacyProBearerGate &&
       sessionUserId &&
       keyCheck.required &&

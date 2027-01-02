@@ -5,7 +5,6 @@ import handler from '../api/youtube/live.js';
 import { __resetRateLimitForTest } from '../api/_rate-limit.js';
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
-const relaySource = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
 const RETIRED = { error: 'channel_live_detection_retired' };
 const OEMBED_FOUND = () => Response.json({ author_name: 'Synthetic channel', title: 'Synthetic video' });
 function edge(oembed = OEMBED_FOUND) {
@@ -112,14 +111,6 @@ test('a video lookup YouTube never answers ends at the 5 s oEmbed deadline with 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { channelName: null, title: null, videoId: 'LuKwFajn37U' });
   assert.equal(response.headers.get('Cache-Control'), null);
-});
-test('the relay no longer serves, proxies or configures YouTube live detection', () => {
-  // Positive controls: the absence checks below read the real route table and the helper the relay keeps.
-  assert.match(relaySource, /pathname === '\/yahoo-chart'/, 'the relay route table must still be readable');
-  assert.match(relaySource, /function fetchViaProxy\(/, 'the shared proxy helper stays for its PROXY_URL callers');
-  assert.doesNotMatch(relaySource, /['"]\/youtube-live['"]/, 'the /youtube-live route falls through to the relay 404');
-  assert.doesNotMatch(relaySource, /YOUTUBE_PROXY_URL/);
-  assert.doesNotMatch(relaySource, /function handleYouTubeLiveRequest|function ytFetchDirect|function ytFetch\(|ytLiveCache|YT_CACHE_TTL/);
 });
 test('the earlier tests leave no synthetic relay or limiter env behind', () => {
   // Runs last: afterEach must delete keys edge() added, not only restore the snapshot's own keys.

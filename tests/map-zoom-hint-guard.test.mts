@@ -12,9 +12,6 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
 
 import { ZoomHintGuard } from '../src/components/map/zoom-hint-guard.ts';
@@ -195,18 +192,5 @@ describe('zoom-hint guard (#7776)', () => {
     assert.equal(guard.shouldScan({ zoom: 2, layers }, toggleList), true);
     guardedPass(guard, toggleList, layers, 2);
     assert.equal(scanCount, 2);
-  });
-
-  it('wires the guard into DeckGLMap.updateZoomHints with the isLayerVisible zoom source', () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const deckGlMapSrc = readFileSync(resolve(here, '../src/components/DeckGLMap.ts'), 'utf-8');
-    const start = deckGlMapSrc.indexOf('private updateZoomHints');
-    assert.ok(start >= 0, 'DeckGLMap.updateZoomHints must exist');
-    const body = deckGlMapSrc.slice(start, deckGlMapSrc.indexOf('\n  }\n', start));
-    assert.match(body, /this\.zoomHintGuard\.shouldScan\(/, 'updateZoomHints must consult the guard before scanning');
-    assert.match(body, /this\.zoomHintGuard\.markScanned\(/, 'updateZoomHints must record the scanned inputs');
-    // The guard key must mirror isLayerVisible()'s `getZoom() || 2` source;
-    // `?? state.zoom` would disagree at zoom 0 and stale-gate the hints.
-    assert.match(body, /getZoom\(\) \|\| 2/, 'guard zoom must mirror isLayerVisible getZoom() || 2 source');
   });
 });

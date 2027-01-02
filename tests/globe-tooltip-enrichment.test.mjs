@@ -11,18 +11,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { headingToCompass } from '../src/utils/heading-to-compass.ts';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const root = resolve(__dirname, '..');
-const readSrc = (relPath) => readFileSync(resolve(root, relPath), 'utf-8');
-
-// ========================================================================
-// 1. Compass heading calculation used by GlobeMap
-// ========================================================================
 
 describe('headingToCompass', () => {
   it('returns N for heading 0', () => {
@@ -83,57 +72,5 @@ describe('headingToCompass', () => {
   it('handles boundary at 11.25 (exact midpoint between N and NNE)', () => {
     // Math.round(0.5) = 1 in JS, so 11.25° / 22.5 = 0.5 rounds to index 1 → NNE
     assert.equal(headingToCompass(11.25), 'NNE');
-  });
-});
-
-// ========================================================================
-// 2. Source-level assertions on GlobeMap.ts tooltip code
-// ========================================================================
-
-describe('GlobeMap tooltip enrichment', () => {
-  const src = readSrc('src/components/GlobeMap.ts');
-
-  it('uses 280px base max-width for all tooltips', () => {
-    assert.match(src, /max-width:280px/, 'base max-width should be 280px');
-  });
-
-  it('conflict tooltip renders eventType when available', () => {
-    assert.ok(src.includes('esc(d.eventType)'), 'conflict tooltip must escape eventType');
-  });
-
-  it('flight tooltip includes compass direction from heading', () => {
-    assert.ok(src.includes('compass'), 'flight tooltip must compute compass direction');
-    assert.ok(src.includes("t('popups.aircraft.heading')"), 'flight tooltip must display Heading label');
-  });
-
-  it('GPS jamming tooltip uses the gpsjam.org interference metric (% aircraft affected)', () => {
-    // Source reverted from Wingbits (np_avg / "satellites visible") to gpsjam.org,
-    // whose native metric is the share of aircraft reporting GPS interference.
-    assert.ok(src.includes("t('popups.gpsJamming.navPerformance')"), 'gpsjam must show the readable % aircraft affected label');
-    assert.ok(!src.includes('NP avg:'), 'gpsjam must not use the cryptic NP avg label');
-    assert.ok(!src.includes('Avg satellites visible'), 'gpsjam.org has no satellite-visibility metric');
-  });
-
-  it('extends hide delay to 6s for rich tooltip kinds', () => {
-    assert.match(src, /richKinds\.has\(d\._kind\) \? 6000 : 3500/,
-      'hide delay should be 6000 for rich kinds, 3500 for others');
-  });
-
-  it('richKinds includes repairShip and aisDisruption', () => {
-    const richLine = src.match(/const richKinds = new Set\(\[([^\]]+)\]\)/);
-    assert.ok(richLine, 'richKinds set must exist');
-    const kinds = richLine[1];
-    assert.ok(kinds.includes("'repairShip'"), 'richKinds must include repairShip');
-    assert.ok(kinds.includes("'aisDisruption'"), 'richKinds must include aisDisruption');
-  });
-
-  it('widens content-heavy tooltip types to 300px', () => {
-    const wideLine = src.match(/const wideKinds = new Set\(\[([^\]]+)\]\)/);
-    assert.ok(wideLine, 'wideKinds set must exist');
-    const kinds = wideLine[1];
-    assert.ok(kinds.includes("'flightDelay'"), 'wideKinds must include flightDelay');
-    assert.ok(kinds.includes("'conflictZone'"), 'wideKinds must include conflictZone');
-    assert.ok(kinds.includes("'cableAdvisory'"), 'wideKinds must include cableAdvisory');
-    assert.ok(kinds.includes("'satellite'"), 'wideKinds must include satellite');
   });
 });

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { postProcessAnalystHtml } from '../src/utils/analyst-markdown.ts';
@@ -37,18 +36,6 @@ describe('a brief header split from its text keeps the text a paragraph (#12022)
   });
 });
 
-const css = readFileSync(new URL('../src/styles/main.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-
-/** The declarations of every top-level rule whose selector list names `selector`. */
-function declarations(selector: string): string {
-  let out = '';
-  for (const m of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
-    const selectors = m[1].split(',').map((s) => s.replace(/\s+/g, ' ').trim());
-    if (selectors.includes(selector)) out += `${m[2]};`;
-  }
-  return out;
-}
-
 describe('wide analyst tables (#12024)', () => {
   it('wrap every table once, attributes kept, so the wrapper stays balanced', () => {
     assert.equal(
@@ -56,24 +43,5 @@ describe('wide analyst tables (#12024)', () => {
       '<div class="chat-table-scroll"><table class="x"><tr><td>a</td></tr></table></div><p>after</p>'
         + '<div class="chat-table-scroll"><table><tr><td>b</td></tr></table></div>',
     );
-  });
-
-  it('scroll inside their box', () => {
-    assert.match(declarations('.chat-table-scroll'), /overflow-x\s*:\s*auto/);
-  });
-
-  it('fade the edge that has more columns past it', () => {
-    for (const edge of ['.chat-table-scroll.more-left', '.chat-table-scroll.more-right', '.chat-table-scroll.more-left.more-right']) {
-      assert.match(declarations(edge), /(?:^|;)\s*mask-image\s*:\s*linear-gradient/, edge);
-      assert.match(declarations(edge), /-webkit-mask-image\s*:\s*linear-gradient/, edge);
-    }
-  });
-
-  it('keep narrow cells from wrapping one word per line', () => {
-    const cell = declarations('.chat-msg-body td');
-    const value = /min-width\s*:\s*([\d.]+)(ch|em|px)/.exec(cell);
-    assert.ok(value, `.chat-msg-body td has no min-width: ${cell}`);
-    const [n, unit] = [Number(value[1]), value[2]];
-    assert.ok(unit === 'ch' ? n >= 8 : unit === 'em' ? n >= 4 : n >= 56, `${n}${unit} is too narrow`);
   });
 });

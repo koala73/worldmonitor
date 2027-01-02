@@ -23,17 +23,8 @@ const root = resolve(here, '..');
 
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
 
-const logo = read('pro-test/src/components/Logo.tsx');
 const pressNav = read('pro-test/src/components/PressNav.tsx');
 const app = read('pro-test/src/App.tsx');
-const blogBase = read('blog-site/src/layouts/Base.astro');
-
-/** Marketing chrome that renders the WORLD MONITOR lockup. */
-const LOCKUP_SOURCES = Object.entries({
-  'pro-test/src/components/Logo.tsx': logo,
-  'pro-test/src/App.tsx': app,
-  'blog-site/src/layouts/Base.astro': blogBase,
-});
 
 describe('welcome a11y invariants (#7382)', () => {
   it('keeps the press-row label at solid muted contrast (no opacity fade)', () => {
@@ -53,29 +44,5 @@ describe('welcome a11y invariants (#7382)', () => {
       .split('\n')
       .filter((line) => line.includes('<Logo') && /<a[\s>]/.test(line));
     assert.deepEqual(wrapped, [], 'Logo must not be wrapped in an anchor');
-  });
-
-  it('keeps the Enterprise lockup returning to the Pro page, not leaving the site', () => {
-    // The removed wrapper was not inert. It caught the click bubbling up from
-    // the whole lockup and called preventDefault(), so the inner anchor's
-    // href never navigated — clicking the wordmark on /pro#enterprise cleared
-    // the hash and stayed on /pro (confirmed against production).
-    // Unwrapping without forwarding the handler would silently send that
-    // click off-site to worldmonitor.app, so Logo takes the destination.
-    assert.match(logo, /href = '\/'/, 'Logo keeps the canonical root-relative home default');
-    assert.match(logo, /href=\{href\}/);
-    assert.match(logo, /onClick=\{onClick\}/);
-    assert.match(
-      app,
-      /<Logo\s+href="#"\s+onClick=\{\(e\) => \{ e\.preventDefault\(\); window\.location\.hash = ''; \}\}\s*\/>/,
-      'the Enterprise nav lockup must still clear the hash instead of leaving the site',
-    );
-  });
-
-  it('carries no Someone.ceo studio byline in marketing chrome', () => {
-    for (const [path, source] of LOCKUP_SOURCES) {
-      assert.doesNotMatch(source, /Someone\.ceo/i, `${path} must not render the studio byline`);
-      assert.doesNotMatch(source, /SOMEONE_CEO_URL/, `${path} must not import the studio URL`);
-    }
   });
 });

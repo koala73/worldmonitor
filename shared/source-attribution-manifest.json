@@ -15519,6 +15519,20 @@
       ]
     },
     {
+      "host": "treg.to",
+      "provider": "Treg (Parallel flight search)",
+      "kind": "structured",
+      "observed": true,
+      "license": "Treg pay-per-call gateway terms (Parallel flight search API); review commercial resale and attribution requirements",
+      "attribution": "Treg / Parallel; link to the returned airline booking URL.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "server/worldmonitor/aviation/v1/_providers/treg_flights.ts"
+        }
+      ]
+    },
+    {
       "host": "tribune.com.pk",
       "provider": "tribune.com.pk",
       "kind": "feed",

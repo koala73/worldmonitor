@@ -49,7 +49,7 @@ Merge, auto-merge, and deployment require explicit authorization in the current 
 | Desktop and sidecar | `src-tauri/`; [architecture](ARCHITECTURE.md) | Focused Rust checks or `npm run test:sidecar` |
 | CI workflows | `.github/workflows/`; [CI/CD table](ARCHITECTURE.md#11-cicd) | Add or update each workflow's table entry. Run `npm run docs:check` and validate the changed workflow before pushing. The pre-push hook enforces the documentation check for workflow changes |
 | Committed derived files (product facts, llms, AI search, catalogs) | `scripts/generate-derived.mjs`; [derived files](CONTRIBUTING.md#derived-files) | `npm run generate`, then commit what it rewrote |
-| Tests and documentation | `tests/`, `e2e/`, `docs/`; [verification guide](CONTRIBUTING.md#verify-the-changed-path) | Relevant existing test or docs check, `git diff --check` |
+| Tests and documentation | `tests/`, `e2e/`, `docs/`; [writing tests](TESTS.md), [verification guide](CONTRIBUTING.md#verify-the-changed-path) | Relevant existing test or docs check, `git diff --check` |
 
 For public documents and API collections, use `https://www.worldmonitor.app` for website and documentation links. Keep MCP and OAuth endpoint identities on the apex host. Run `node --test tests/agent-corpus-canonical-host.test.mjs` after changing published URLs.
 
@@ -94,6 +94,7 @@ The browser import direction is `types -> config -> services -> components -> ap
 
 ## Load guidance when relevant
 
+- Whenever creating, modifying, or reviewing tests, read and follow [TESTS.md](TESTS.md).
 - For browser behavior, load [verify-worldmonitor](.agents/skills/verify-worldmonitor/SKILL.md). Start with an existing strict feature test. Use manual driving for the interaction being changed.
 - For Sentry events, load [sentry-triage](.agents/skills/sentry-triage/SKILL.md). Its default is read-only triage.
 - For a new or changed news feed, load [add-rss-feed](.agents/skills/add-rss-feed/SKILL.md). For a JSON API endpoint, load [add-rpc-endpoint](.agents/skills/add-rpc-endpoint/SKILL.md). For a new dataset, seeder, or map layer, load [add-data-source](.agents/skills/add-data-source/SKILL.md).

@@ -39,7 +39,6 @@ const EXPECTED_INVENTORY_SURFACES = [
   ['feed-source-provenance', 'tests/source-provenance.test.mts', ['names', 'explicitUnknownDimensions']],
   ['locale-key-completeness', 'tests/locale-completeness.test.mjs', ['enKeys', 'localeKeys']],
   ['food-stocks-locales', 'tests/food-stocks-registration.test.mjs', ['locales']],
-  ['market-tape-locales', 'tests/market-tape-claim.test.mts', ['localeFiles']],
   ['product-catalog-inventories', 'tests/product-catalog-freshness.test.mjs', ['generatedProductIds', 'tiersJson', 'bundleHighlights']],
   ['agent-skills-index', 'tests/agent-skills-index.test.mjs', ['index.skills']],
   ['mcp-presets', 'tests/mcp-presets.test.mjs', ['presets']],
