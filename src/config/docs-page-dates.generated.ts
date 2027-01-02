@@ -183,6 +183,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "api-reference/marketservice/getcotpositioning": {"datePublished":"2026-02-20","dateModified":"2026-12-06"},
   "api-reference/marketservice/getcountrystockindex": {"datePublished":"2026-02-20","dateModified":"2026-12-06"},
   "api-reference/marketservice/getfeargreedindex": {"datePublished":"2026-02-20","dateModified":"2026-12-06"},
+  "api-reference/marketservice/getgmxopeninterest": {"datePublished":"2026-02-20","dateModified":"2026-12-06"},
   "api-reference/marketservice/getgoldintelligence": {"datePublished":"2026-02-20","dateModified":"2026-12-06"},
   "api-reference/marketservice/gethyperliquidflow": {"datePublished":"2026-02-20","dateModified":"2026-12-06"},
   "api-reference/marketservice/getinsidertransactions": {"datePublished":"2026-02-20","dateModified":"2026-12-06"},

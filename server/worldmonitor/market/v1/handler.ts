@@ -38,6 +38,7 @@ import { getInsiderTransactions } from './get-insider-transactions';
 import { getMarketBreadthHistory } from './get-market-breadth-history';
 import { getGoldIntelligence } from './get-gold-intelligence';
 import { getHyperliquidFlow } from './get-hyperliquid-flow';
+import { getGmxOpenInterest } from './get-gmx-open-interest';
 import { getPhysicalPremiums } from './get-physical-premiums';
 import { getPhysicalDivergenceIndex } from './get-physical-divergence-index';
 
@@ -68,4 +69,5 @@ export const marketHandler: MarketServiceHandler = {
   getMarketBreadthHistory,
   getGoldIntelligence,
   getHyperliquidFlow,
+  getGmxOpenInterest,
 };

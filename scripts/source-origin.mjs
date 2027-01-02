@@ -534,6 +534,7 @@ const HOST_ORIGINS = Object.freeze({
   'api.gdeltproject.org': 'US',
   'api.github.com': null,
   'api.hyperliquid.xyz': 'US',
+  'www.bitpont.com': null,
   'api.openaq.org': 'US',
   'api.opensanctions.org': 'DE',
   'api.planespotters.net': 'DE',

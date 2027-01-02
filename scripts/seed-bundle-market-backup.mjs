@@ -4,6 +4,7 @@ import { runBundle, MIN } from './_bundle-runner.mjs';
 await runBundle('market-backup', [
   { label: 'Crypto-Quotes', script: 'seed-crypto-quotes.mjs', seedMetaKey: 'market:crypto', canonicalKey: 'market:crypto:v1', intervalMs: 5 * MIN, timeoutMs: 120_000 },
   { label: 'Hyperliquid-Flow', script: 'seed-hyperliquid-flow.mjs', seedMetaKey: 'market:hyperliquid-flow', canonicalKey: 'market:hyperliquid:flow:v1', completionMetaKey: 'seed-completion:market:hyperliquid-flow', intervalMs: 5 * MIN, timeoutMs: 60_000 },
+  { label: 'GMX-Open-Interest', script: 'seed-gmx-open-interest.mjs', seedMetaKey: 'market:gmx-open-interest', canonicalKey: 'market:gmx-open-interest:v1', completionMetaKey: 'seed-completion:market:gmx-open-interest', intervalMs: 5 * MIN, timeoutMs: 60_000 },
   { label: 'Stablecoin-Markets', script: 'seed-stablecoin-markets.mjs', seedMetaKey: 'market:stablecoins', canonicalKey: 'market:stablecoins:v1', intervalMs: 10 * MIN, timeoutMs: 120_000 },
   { label: 'ETF-Flows', script: 'seed-etf-flows.mjs', seedMetaKey: 'market:etf-flows', canonicalKey: 'market:etf-flows:v1', intervalMs: 15 * MIN, timeoutMs: 120_000 },
   { label: 'Market-Correlation-Series', script: 'seed-market-correlation-series.mjs', seedMetaKey: 'market:correlation-series', canonicalKey: 'market:correlation-series:v1', intervalMs: 15 * MIN, timeoutMs: 210_000 },

@@ -152,6 +152,7 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['B.C. Evacuation Orders and Alerts', 'environment'],
   ['SaskAlert', 'environment'],
   ['Hyperliquid', 'finance'],
+  ['Bitpont', 'finance'],
   ['Barchart', 'finance'],
   // ICESat-2 ATL13 granule search and subsetting for Strategic Water Levels.
   ['NASA Earthdata CMR', 'environment'],

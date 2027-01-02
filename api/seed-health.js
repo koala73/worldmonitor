@@ -93,6 +93,10 @@ const SEED_DOMAINS = {
   'cyber:threats':            { key: 'seed-meta:cyber:threats',            intervalMin: 240 },
   'market:crypto':            { key: 'seed-meta:market:crypto',            intervalMin: 15 },
   'market:hyperliquid-flow':  { key: 'seed-meta:market:hyperliquid-flow',  intervalMin: 5 }, // Railway cron 5min via seed-bundle-market-backup
+  // 5min member; intervalMin*2 = api/health.js maxStaleMin 30. minRecordCount = the two
+  // markets (BTC, ETH): a rejected all-unavailable publish writes recordCount 0, which
+  // must read coverage_partial instead of ok before the activation marker exists.
+  'market:gmx-open-interest': { key: 'seed-meta:market:gmx-open-interest', intervalMin: 15, minRecordCount: 2, activationKey: 'seed-activated:market:gmx-open-interest' },
   'market:etf-flows':         { key: 'seed-meta:market:etf-flows',         intervalMin: 30 },
   // The bundle polls every 30min, but seed-health classifies at intervalMin*2.
   // Use half of /api/health's 180min alarm budget so both operator surfaces agree.

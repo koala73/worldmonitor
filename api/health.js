@@ -486,6 +486,9 @@ const STANDALONE_KEYS = {
   // Seeded by seed-cyber-incidents (#12333); read by the Cyber Incidents map
   // layer through the on-demand bootstrap URL.
   cyberIncidents: BOOTSTRAP_CACHE_KEYS.cyberIncidents,
+  // Seeded by seed-gmx-open-interest (#12720); read by the 24/7 Positioning
+  // panel through the on-demand bootstrap URL.
+  gmxOpenInterest: BOOTSTRAP_CACHE_KEYS.gmxOpenInterest,
   euPublicSafetyReports: 'news:report-retention:v1:last-run',
   canadaAlertsAbSource: 'alerts:canada:alberta-aea:v1',
   canadaAlertsBcSource: 'alerts:canada:bc-evacuation:v1',
@@ -2206,6 +2209,20 @@ const SEED_META = {
   econCalendar:      { key: 'seed-meta:economic:econ-calendar',       maxStaleMin: 1440 }, // 12h cron; 1440min = 24h = 2x interval
   cotPositioning:    { key: 'seed-meta:market:cot',                   maxStaleMin: 14400 }, // weekly CFTC release; 14400min = 10d = 1.4x interval (weekend + delay buffer)
   hyperliquidFlow:   { key: 'seed-meta:market:hyperliquid-flow',      maxStaleMin: 30 }, // 5min cron (bundled in seed-bundle-market-backup); 30min = 6× interval. Was 15 (3× = gold-standard floor with zero safety margin) — same exposure as correlationCards. Pre-fix comment said "Railway cron" but it's bundle-driven, so subject to the 80% skip-gate that produced 9-19min jitter under load.
+  // seed-bundle-market-backup member on the same 5-minute cadence as Hyperliquid.
+  // Activation-marker cutover: pending until the first readable publish.
+  gmxOpenInterest: {
+    key: 'seed-meta:market:gmx-open-interest',
+    maxStaleMin: 30,
+    minRecordCount: 2,
+    activationKey: 'seed-activated:market:gmx-open-interest',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 12720,
+      activationKey: 'seed-activated:market:gmx-open-interest',
+    },
+  },
   crudeInventories:  { key: 'seed-meta:economic:crude-inventories',   maxStaleMin: 20160 }, // weekly EIA data; 20160min = 14 days = 2x weekly cadence
   natGasStorage:     { key: 'seed-meta:economic:nat-gas-storage',     maxStaleMin: 20160 }, // weekly EIA data; 20160min = 14 days = 2x weekly cadence
   spr:               { key: 'seed-meta:economic:spr',                 maxStaleMin: 20160 }, // weekly EIA data; 20160min = 14 days = 2x weekly cadence
@@ -3332,6 +3349,8 @@ const ON_DEMAND_KEYS = new Set([
   'publicSafetyIncidents',
   'ukmtoIncidents',
   'cyberIncidents',
+  // Pending until the first readable GMX publish sets its activation marker.
+  'gmxOpenInterest',
   'euPublicSafetyReports',
   'hormuzMonitor',
   'openDataChokepoints',
@@ -3606,6 +3625,7 @@ const ACTIVATION_MARKERS = {
   publicSafetyIncidents: SEED_META.publicSafetyIncidents.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
   cyberIncidents: SEED_META.cyberIncidents.activationKey,
+  gmxOpenInterest: SEED_META.gmxOpenInterest.activationKey,
   euPublicSafetyReports: SEED_META.euPublicSafetyReports.activationKey,
   hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
   openDataChokepoints: SEED_META.openDataChokepoints.activationKey,

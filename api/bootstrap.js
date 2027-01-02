@@ -184,6 +184,11 @@ const ON_DEMAND_CACHE_PROFILES = {
     browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=900',
     cdn: 'public, s-maxage=300, stale-while-revalidate=120, stale-if-error=900',
   },
+  // Same 5-minute publisher cadence and 30-minute health budget as Hyperliquid.
+  gmxOpenInterest: {
+    browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=900',
+    cdn: 'public, s-maxage=300, stale-while-revalidate=120, stale-if-error=900',
+  },
   // seed-live-video-resolved publishes every 6h against an 18h health budget
   // (#8545). A 30-minute shield keeps a fresh video id reaching players within
   // the hour after a refresh; the default 2h shield would hold a rotated id.

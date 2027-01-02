@@ -9294,6 +9294,24 @@ body.playback-mode .status-dot {
   text-align: right;
 }
 
+.pos-gmx__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 6px;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.pos-gmx__symbol {
+  font-weight: var(--fw-strong);
+  color: var(--text-dim);
+}
+
+.pos-gmx__split {
+  color: var(--text);
+}
+
 @media (max-width: 600px) {
   .pos-grid {
     grid-template-columns: repeat(2, 1fr);

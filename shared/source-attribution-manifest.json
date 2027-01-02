@@ -17696,6 +17696,20 @@
       ]
     },
     {
+      "host": "www.bitpont.com",
+      "provider": "Bitpont",
+      "kind": "structured",
+      "observed": true,
+      "license": "Bitpont public API free-access terms: shared market cache up to 15 seconds, 30 request units per minute per client IP; verify redistribution terms before relying on it commercially.",
+      "attribution": "Credit Bitpont (bitpont.com) and link to the GMX Arbitrum markets read; derived shares are WorldMonitor calculations.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/seed-gmx-open-interest.mjs"
+        }
+      ]
+    },
+    {
       "host": "www.bleepingcomputer.com",
       "provider": "www.bleepingcomputer.com",
       "kind": "feed",

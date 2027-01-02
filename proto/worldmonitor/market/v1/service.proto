@@ -27,6 +27,7 @@ import "worldmonitor/market/v1/get_insider_transactions.proto";
 import "worldmonitor/market/v1/get_market_breadth_history.proto";
 import "worldmonitor/market/v1/get_gold_intelligence.proto";
 import "worldmonitor/market/v1/get_hyperliquid_flow.proto";
+import "worldmonitor/market/v1/get_gmx_open_interest.proto";
 import "worldmonitor/market/v1/get_physical_premiums.proto";
 import "worldmonitor/market/v1/get_physical_divergence_index.proto";
 
@@ -166,5 +167,10 @@ service MarketService {
   // GetHyperliquidFlow returns funding, open interest, 24h volume, basis and flow scores for Hyperliquid perps on crypto, metals, oil, gas and FX, every 5 min.
   rpc GetHyperliquidFlow(GetHyperliquidFlowRequest) returns (GetHyperliquidFlowResponse) {
     option (sebuf.http.config) = {path: "/get-hyperliquid-flow", method: HTTP_METHOD_GET};
+  }
+
+  // GetGmxOpenInterest returns GMX Arbitrum BTC and ETH open interest split by long and short side, every 5 min.
+  rpc GetGmxOpenInterest(GetGmxOpenInterestRequest) returns (GetGmxOpenInterestResponse) {
+    option (sebuf.http.config) = {path: "/get-gmx-open-interest", method: HTTP_METHOD_GET};
   }
 }

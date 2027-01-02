@@ -837,6 +837,29 @@ export interface HyperliquidAssetFlow {
   alerts: string[];
 }
 
+export interface GetGmxOpenInterestRequest {
+}
+
+export interface GetGmxOpenInterestResponse {
+  ts: number;
+  fetchedAt: string;
+  network: string;
+  markets: GmxOpenInterestMarket[];
+  unavailable: boolean;
+}
+
+export interface GmxOpenInterestMarket {
+  symbol: string;
+  display: string;
+  address: string;
+  longInterest: string;
+  shortInterest: string;
+  longShare?: number;
+  updatedAt: number;
+  stale: boolean;
+  unavailable: boolean;
+}
+
 export type HeadlineAlignmentRule = "HEADLINE_ALIGNMENT_RULE_UNSPECIFIED" | "HEADLINE_ALIGNMENT_RULE_REGULAR_SESSION_SAME_TRADING_DAY" | "HEADLINE_ALIGNMENT_RULE_PREMARKET_SAME_TRADING_DAY" | "HEADLINE_ALIGNMENT_RULE_AFTER_HOURS_NEXT_TRADING_DAY" | "HEADLINE_ALIGNMENT_RULE_NON_SESSION_NEXT_TRADING_DAY" | "HEADLINE_ALIGNMENT_RULE_OVERNIGHT_SAME_TRADING_DAY";
 
 export type MarketQuoteUnavailableReason = "MARKET_QUOTE_UNAVAILABLE_REASON_UNSPECIFIED" | "MARKET_QUOTE_UNAVAILABLE_REASON_NOT_FOUND" | "MARKET_QUOTE_UNAVAILABLE_REASON_PROVIDER_ERROR" | "MARKET_QUOTE_UNAVAILABLE_REASON_PROVIDER_RATE_LIMITED" | "MARKET_QUOTE_UNAVAILABLE_REASON_PROVIDER_NOT_CONFIGURED" | "MARKET_QUOTE_UNAVAILABLE_REASON_REQUEST_LIMIT_EXCEEDED" | "MARKET_QUOTE_UNAVAILABLE_REASON_UPSTREAM_BUDGET_EXHAUSTED" | "MARKET_QUOTE_UNAVAILABLE_REASON_SEED_UNAVAILABLE";
@@ -1530,6 +1553,29 @@ export class MarketServiceClient {
     }
 
     return await resp.json() as GetHyperliquidFlowResponse;
+  }
+
+  async getGmxOpenInterest(_req: GetGmxOpenInterestRequest, options?: MarketServiceCallOptions): Promise<GetGmxOpenInterestResponse> {
+    let path = "/api/market/v1/get-gmx-open-interest";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as GetGmxOpenInterestResponse;
   }
 
   private async handleError(resp: Response): Promise<never> {

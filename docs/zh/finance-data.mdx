@@ -44,6 +44,7 @@ description: "World Monitor 金融变体中的市场雷达、海湾国家 FDI �
 | 市场广度历史 | `GET /api/market/v1/get-market-breadth-history` | 市场广度面板；bootstrap 优先经由 `breadthHistory`。 |
 | 黄金情报 | `GET /api/market/v1/get-gold-intelligence` | 黄金情报面板直接 REST 抓取。 |
 | Hyperliquid 资金流 | `GET /api/market/v1/get-hyperliquid-flow` | 24/7 持仓面板；bootstrap 优先经由 `hyperliquidFlow`。 |
+| GMX 多空未平仓量 | `GET /api/market/v1/get-gmx-open-interest` | 通过 Bitpont 公开的 `gmx.markets` 读取 Arbitrum 上 BTC 与 ETH 按多空拆分的未平仓量；24/7 持仓面板，bootstrap 优先经由 `gmxOpenInterest`。 |
 
 ### EconomicService 路由
 

@@ -451,6 +451,8 @@ const EXCLUDED_FROM_MCP = new Map([
     'deferred: vaccine-preventable disease tracker (historical); pair with health:vpd-tracker:realtime:v1.'],
   ['market:hyperliquid:flow:v1',
     'deferred to a future expanded crypto/DEX tool. Hyperliquid flow is a single-venue signal; broader crypto coverage via market:crypto:v1 (in get_market_data).'],
+  ['market:gmx-open-interest:v1',
+    'deferred to a future expanded crypto/DEX tool. GMX open interest by side is a single-venue Arbitrum signal; broader crypto coverage via market:crypto:v1 (in get_market_data).'],
   ['market:stablecoins:v1',
     'deferred to a future expanded crypto tool. Stablecoin issuance is a specialised slice on top of market:crypto:v1 (already exposed via get_market_data).'],
   ['market:defi-tokens:v1',

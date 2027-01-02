@@ -532,6 +532,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/market/v1/get-cot-positioning': 'slow',
   '/api/market/v1/get-gold-intelligence': 'slow',
   '/api/market/v1/get-hyperliquid-flow': 'medium',
+  '/api/market/v1/get-gmx-open-interest': 'medium',
   '/api/market/v1/get-insider-transactions': 'slow',
   '/api/economic/v1/get-economic-calendar': 'slow',
   '/api/economic/v1/get-china-macro-snapshot': 'slow',

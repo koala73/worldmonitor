@@ -1,4 +1,5 @@
 import type { HyperliquidAssetFlow } from '@/generated/client/worldmonitor/market/v1/service_client';
+import { applyGmxFreshness, GMX_MARKETS } from '../../shared/gmx-open-interest.js';
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
@@ -20,11 +21,22 @@ interface AssetView {
   stale: boolean;
 }
 
+interface GmxView {
+  symbol: string;
+  /** long / (long + short) as 0-1; null when zero total, unavailable or stale. */
+  longShare: number | null;
+  stale: boolean;
+  unavailable: boolean;
+  updatedAt: number;
+  snapshotTs: number;
+}
+
 interface FlowSnapshot {
   warmup: boolean;
   commodityAssets: AssetView[];
   cryptoAssets: AssetView[];
   fxAssets: AssetView[];
+  gmxMarkets: GmxView[];
   unavailable: boolean;
 }
 
@@ -74,7 +86,55 @@ function mapResponse(assets: Array<HyperliquidAssetFlow | Record<string, unknown
     else if (group === 'crypto') cryptoAssets.push(view);
     else commodityAssets.push(view);
   }
-  return { warmup: false, commodityAssets, cryptoAssets, fxAssets, unavailable: false };
+  return { warmup: false, commodityAssets, cryptoAssets, fxAssets, gmxMarkets: [], unavailable: false };
+}
+
+function mapGmxMarkets(raw: unknown, now = Date.now()): GmxView[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const markets = (raw as { markets?: unknown }).markets;
+  if (!Array.isArray(markets) || markets.length === 0) return [];
+  const fresh = applyGmxFreshness(raw as { ts?: number; markets: Array<{ symbol?: string; longShare?: number | null; updatedAt?: number; stale?: boolean; unavailable?: boolean }> }, now);
+  const snapshotTs = Number((raw as { ts?: unknown }).ts);
+  const out: GmxView[] = [];
+  for (const meta of GMX_MARKETS) {
+    const market = fresh.markets?.find((entry) => entry?.symbol === meta.symbol);
+    if (!market) continue;
+    const share = typeof market.longShare === 'number' && Number.isFinite(market.longShare)
+      ? market.longShare
+      : null;
+    out.push({
+      symbol: meta.symbol,
+      longShare: market.stale || market.unavailable ? null : share,
+      stale: Boolean(market.stale),
+      unavailable: Boolean(market.unavailable),
+      updatedAt: Number.isFinite(market.updatedAt) ? Number(market.updatedAt) : 0,
+      snapshotTs: Number.isFinite(snapshotTs) ? snapshotTs : 0,
+    });
+  }
+  return out;
+}
+
+function renderGmxSection(markets: GmxView[], now = Date.now()): string {
+  if (markets.length === 0) return '';
+  const rows = markets.map((retained) => {
+    // Retained rows can outlive the 15-minute freshness window, so re-check
+    // each row's snapshot and market clocks at render time.
+    const market = applyGmxFreshness({ ts: retained.snapshotTs, markets: [retained] }, now).markets?.[0] ?? retained;
+    const longPct = market.longShare == null ? null : displayedPercent(market.longShare, 2);
+    const shortPct = longPct == null || market.longShare == null ? null : displayedPercent(1 - market.longShare, 2);
+    const split = longPct == null || shortPct == null
+      ? '--'
+      : t('components.liquidityShifts.longShort', { long: `${longPct.toFixed(2)}%`, short: `${shortPct.toFixed(2)}%` });
+    const staleBadge = market.stale ? ' <span class="pos-badge pos-badge--stale">stale</span>' : '';
+    return `<div class="pos-gmx__row" title="${escapeHtml(`${market.symbol} · GMX · Arbitrum`)}">
+      <span class="pos-gmx__symbol">${escapeHtml(market.symbol)}${staleBadge}</span>
+      <span class="pos-gmx__split">${escapeHtml(split)}</span>
+    </div>`;
+  }).join('');
+  return `<div class="pos-section pos-gmx">
+    <div class="pos-section__header">GMX · ARBITRUM</div>
+    ${rows}
+  </div>`;
 }
 
 /** The gauge's tone: severity by direction of funding, neutral when quiet. */
@@ -182,7 +242,7 @@ function renderSection(header: string, assets: AssetView[]): string {
 
 export class PositioningPanel extends Panel {
   private _flow: FlowSnapshot | null = null;
-  private _loading = false;
+  private _inflight: { hyperliquid?: Promise<boolean>; gmx?: Promise<boolean> } = {};
 
   constructor() {
     super({
@@ -205,47 +265,128 @@ export class PositioningPanel extends Panel {
     });
   }
 
-  public async fetchData(): Promise<boolean> {
-    if (this._loading) return false;
-    this._loading = true;
-    try {
-      const hydrated = (await ensureHydrated('hyperliquidFlow', this.signal)) as Record<string, unknown> | undefined;
-      if (!this.element?.isConnected) return false;
-      if (hydrated && !hydrated.unavailable && Array.isArray(hydrated.assets) && hydrated.assets.length > 0) {
-        this._flow = {
-          ...mapResponse(hydrated.assets as Array<Record<string, unknown>>, true),
-          warmup: Boolean(hydrated.warmup),
-        };
-        this._render();
-        return true;
-      }
+  private _priorGmx(): GmxView[] {
+    return this._flow && !this._flow.unavailable ? this._flow.gmxMarkets : [];
+  }
 
-      const client = getMarketClient();
-      const resp = await client.getHyperliquidFlow({});
-      if (!this.element?.isConnected) return false;
-      if (resp.unavailable || !resp.assets || resp.assets.length === 0) {
-        if (!this._flow) {
-          this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], unavailable: true };
-        }
-      } else {
-        this._flow = {
-          ...mapResponse(resp.assets as HyperliquidAssetFlow[], false),
-          warmup: Boolean(resp.warmup),
-        };
-      }
+  private _hasPriorCards(): boolean {
+    const prior = this._flow;
+    return Boolean(prior && !prior.unavailable
+      && (prior.commodityAssets.length + prior.cryptoAssets.length + prior.fxAssets.length) > 0);
+  }
+
+  private _commitHyperliquid(flow: FlowSnapshot | null): void {
+    const priorGmx = this._priorGmx();
+    if (flow) {
+      this._flow = { ...flow, gmxMarkets: priorGmx, unavailable: false };
       this._render();
-      return true;
+      return;
+    }
+    // Hyperliquid had no usable data. Keep already-loaded cards (and any GMX
+    // rows) rather than downgrading the panel to an unavailable warmup.
+    if (this._hasPriorCards()) {
+      this._render();
+      return;
+    }
+    if (priorGmx.length > 0) {
+      this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], gmxMarkets: priorGmx, unavailable: false };
+    } else if (!this._flow) {
+      this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], gmxMarkets: [], unavailable: true };
+    }
+    this._render();
+  }
+
+  private _commitGmx(next: GmxView[]): void {
+    // When a refresh returns no GMX snapshot, keep the rows already on screen;
+    // renderGmxSection rechecks their freshness so expired splits stay stale.
+    const gmxMarkets = next.length > 0 ? next : this._priorGmx();
+    const prior = this._flow;
+    if (prior && !prior.unavailable) {
+      this._flow = { ...prior, gmxMarkets };
+    } else if (gmxMarkets.length > 0) {
+      this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], gmxMarkets, unavailable: false };
+    } else if (!prior) {
+      this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], gmxMarkets: [], unavailable: true };
+    }
+    this._render();
+  }
+
+  private async _loadHyperliquid(): Promise<boolean> {
+    let flow: FlowSnapshot | null = null;
+    try {
+      const hydrated = await ensureHydrated('hyperliquidFlow', this.signal);
+      if (!this.element?.isConnected) return false;
+      const hydratedFlow = hydrated as Record<string, unknown> | undefined;
+      if (hydratedFlow && !hydratedFlow.unavailable && Array.isArray(hydratedFlow.assets) && hydratedFlow.assets.length > 0) {
+        flow = {
+          ...mapResponse(hydratedFlow.assets as Array<Record<string, unknown>>, true),
+          warmup: Boolean(hydratedFlow.warmup),
+          gmxMarkets: [],
+        };
+      } else {
+        const resp = await getMarketClient().getHyperliquidFlow({});
+        if (!this.element?.isConnected) return false;
+        if (!resp.unavailable && resp.assets && resp.assets.length > 0) {
+          flow = {
+            ...mapResponse(resp.assets as HyperliquidAssetFlow[], false),
+            warmup: Boolean(resp.warmup),
+            gmxMarkets: [],
+          };
+        }
+      }
     } catch (err) {
       console.error('[PositioningPanel] RPC failed:', err instanceof Error ? err.message : err);
       if (!this.element?.isConnected) return false;
-      if (!this._flow) {
-        this._flow = { warmup: true, commodityAssets: [], cryptoAssets: [], fxAssets: [], unavailable: true };
-      }
-      this._render();
-      return false;
-    } finally {
-      this._loading = false;
     }
+    this._commitHyperliquid(flow);
+    return Boolean(flow);
+  }
+
+  private async _loadGmx(): Promise<boolean> {
+    let gmxMarkets: GmxView[] = [];
+    try {
+      const hydratedGmx = await ensureHydrated('gmxOpenInterest', this.signal);
+      if (!this.element?.isConnected) return false;
+      gmxMarkets = mapGmxMarkets(hydratedGmx);
+      if (gmxMarkets.length === 0) {
+        const gmxResp = await getMarketClient().getGmxOpenInterest({});
+        if (!this.element?.isConnected) return false;
+        gmxMarkets = gmxResp.unavailable ? [] : mapGmxMarkets(gmxResp);
+      }
+    } catch (err) {
+      console.error('[PositioningPanel] GMX RPC failed:', err instanceof Error ? err.message : err);
+      if (!this.element?.isConnected) return false;
+    }
+    this._commitGmx(gmxMarkets);
+    return gmxMarkets.length > 0;
+  }
+
+  private _chain(venue: 'hyperliquid' | 'gmx'): Promise<boolean> {
+    const existing = this._inflight[venue];
+    if (existing) return existing;
+    const load = venue === 'hyperliquid' ? this._loadHyperliquid() : this._loadGmx();
+    const promise = load
+      .catch((err) => {
+        console.error('[PositioningPanel] RPC failed:', err instanceof Error ? err.message : err);
+        return false;
+      })
+      .finally(() => {
+        if (this._inflight[venue] === promise) this._inflight[venue] = undefined;
+      });
+    this._inflight[venue] = promise;
+    return promise;
+  }
+
+  public async fetchData(): Promise<boolean> {
+    // Each venue runs its own bootstrap -> RPC chain and commits as it
+    // settles, so a slow or stalled GMX request never delays Hyperliquid
+    // cards (and vice versa), and neither leaves the panel stuck busy.
+    const tasks: Promise<boolean>[] = [];
+    if (!this._inflight.hyperliquid) tasks.push(this._chain('hyperliquid'));
+    if (!this._inflight.gmx) tasks.push(this._chain('gmx'));
+    if (tasks.length === 0) return false;
+    const results = await Promise.all(tasks);
+    return results.some(Boolean);
   }
 
   private _render(): void {
@@ -269,6 +410,7 @@ export class PositioningPanel extends Panel {
     sections.push(renderSection(t('components.positioning247.commodities'), this._flow.commodityAssets));
     sections.push(renderSection(t('components.positioning247.crypto'), this._flow.cryptoAssets));
     sections.push(renderSection(t('components.positioning247.fx'), this._flow.fxAssets));
+    sections.push(renderGmxSection(this._flow.gmxMarkets));
 
     sections.push(`<div class="pos-footer">${escapeHtml(t('components.positioning247.footer'))}</div>`);
 

@@ -26972,6 +26972,136 @@ paths:
                                 oneOf:
                                     - $ref: '#/components/schemas/Error'
                                     - $ref: '#/components/schemas/GatewayError'
+    /api/market/v1/get-gmx-open-interest:
+        get:
+            tags:
+                - MarketService
+            summary: GetGmxOpenInterest
+            description: GetGmxOpenInterest returns GMX Arbitrum BTC and ETH open interest split by long and short side, every 5 min.
+            operationId: GetGmxOpenInterest
+            parameters:
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "fetchedAt": "2027-01-01T17:26:02.223Z"
+                                "markets":
+                                    - "address": "0x47c031236e19d024b42f8ae6780e44a573170703"
+                                      "display": "BTC"
+                                      "longInterest": "6259841754507497084211082570680378050"
+                                      "longShare": 0.509646
+                                      "shortInterest": "6022868877696855888109554573081412505"
+                                      "stale": false
+                                      "symbol": "BTC"
+                                      "unavailable": false
+                                      "updatedAt": 1798824359792
+                                    - "address": "0x70d95587d40a2caf56bd97485ab3eec10bee6336"
+                                      "display": "ETH"
+                                      "longInterest": "2869141545638634788100552781257789783"
+                                      "longShare": 0.40842
+                                      "shortInterest": "4155830677023954612320232609276858461"
+                                      "stale": false
+                                      "symbol": "ETH"
+                                      "unavailable": false
+                                      "updatedAt": 1798824359792
+                                "network": "arbitrum"
+                                "ts": 1798824362223
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_market_v1_GetGmxOpenInterestResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: API access requires an active subscription (the API key's subscription is inactive or expired).
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
     /api/military/v1/list-military-flights:
         get:
             tags:
@@ -61242,6 +61372,59 @@ components:
                     type: array
                     items:
                         type: string
+        worldmonitor_market_v1_GetGmxOpenInterestRequest:
+            type: object
+        worldmonitor_market_v1_GetGmxOpenInterestResponse:
+            type: object
+            properties:
+                ts:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                fetchedAt:
+                    type: string
+                network:
+                    type: string
+                markets:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_market_v1_GmxOpenInterestMarket'
+                unavailable:
+                    type: boolean
+                    description: |-
+                        True when the seed-backed snapshot is unavailable; empty markets are
+                         graceful degradation, not confirmed zero data.
+        worldmonitor_market_v1_GmxOpenInterestMarket:
+            type: object
+            properties:
+                symbol:
+                    type: string
+                display:
+                    type: string
+                address:
+                    type: string
+                longInterest:
+                    type: string
+                    description: Raw token-unit side totals as decimal integer strings; "" = unavailable.
+                shortInterest:
+                    type: string
+                longShare:
+                    type: number
+                    format: double
+                    description: |-
+                        Long share of total open interest as a 0-1 fraction. Absent when total is
+                         zero, the market is unavailable, or the snapshot is stale.
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                stale:
+                    type: boolean
+                unavailable:
+                    type: boolean
+                    description: |-
+                        True when this market is unavailable; missing or unreadable upstream data
+                         leaves no share and empty side strings.
         worldmonitor_military_v1_ListMilitaryFlightsRequest:
             type: object
             properties:
