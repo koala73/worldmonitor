@@ -118,8 +118,9 @@ function conflictsWithMunicipalAgency(prefix, state, place, index) {
     for (let i = 0; i < words.length; i++) {
       const candidate = words.slice(i).join(' ');
       const agencyPlace = index.get(state + ':' + candidate);
-      if (agencyPlace && agencyPlace.lon !== undefined && agencyPlace.label !== place.label) {
-        if (distanceKm(agencyPlace.lat, agencyPlace.lon, place.lat, place.lon) > MAX_MUNICIPAL_MUTUAL_AID_KM) {
+      if (agencyPlace && agencyPlace.lon !== undefined) {
+        if (agencyPlace.label !== place.label
+          && distanceKm(agencyPlace.lat, agencyPlace.lon, place.lat, place.lon) > MAX_MUNICIPAL_MUTUAL_AID_KM) {
           return true;
         }
         break;

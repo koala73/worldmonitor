@@ -19,7 +19,7 @@ const domestic = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT']);
 const foreignNames = Object.keys(centroids).filter(code => !domestic.has(code))
   .map(code => normalize(regionNames.of(code)).replace(/[^a-z'-]+/g, ' ').trim());
 // Local desks also qualify namesakes with a parenthetical country or region.
-const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane', 'valais', 'new jersey', 'crans-montana', 'crans montana'];
+const foreignPlaces = [...foreignNames, 'belarus', 'quebec', 'ontario', 'californie', 'texas', 'floride', 'louisiane', 'valais', 'new jersey'];
 const foreignContext = new RegExp('(?:\\b(?:en|au|aux|du|des|de|de la|dans le|dans la) |\\(\\s*|^|,\\s+)(?:' + foreignPlaces.join('|') + ')(?=$|[\\s),.:;])');
 const departmentNames = new Set(departments.map(d => d.name.toLowerCase()));
 const administrativeNames = new Set(departments.flatMap(d => [normalize(d.name), normalize(d.region)]));
@@ -120,13 +120,15 @@ const TOLL_OR_EXIT_REFERENCE = new RegExp(
   `(?<!\\p{L})(?:[Aa]vant|[Aa]près) (?:la barrière de péage|le péage|la sortie|l['’]échangeur) (?:de |d['’]|du |des )${ROUTE_ENDPOINT}`,
   'gu',
 );
-const HOSPITAL_PHRASE = String.raw`(?:l['’]hôpital|la clinique|(?:le )?CHU|(?:le )?centre hospitalier)(?: [^\s,;:.]+){0,3} (?:de |d['’]|à |au |aux )`;
+const TRANSFER_MODIFIER = String.raw`(?:en urgence|d['’]urgence|dans la nuit|par hélicoptère|en hélicoptère|par ambulance|par le SMUR|par les secours|par avion|au petit matin|tôt ce matin|ce matin|ce soir|cet après-midi|cette nuit|hier|en fin de journée)`;
+const HOSPITAL_PHRASE = String.raw`(?:l['’]hôpital|la clinique|(?:le )?CHU|(?:le )?centre hospitalier)(?: \p{Lu}[\p{L}’'-]+){0,3} (?:de |d['’]|à |au |aux )`;
 const MEDICAL_TRANSFER = new RegExp(
-  `(?<!\\p{L})(?:(?:[Éé]vacué|[Hh]éliporté)e?s?(?: [^\\s,;:.]+){0,4} (?:vers (?:${HOSPITAL_PHRASE})?|(?:à|au|aux) ${HOSPITAL_PHRASE})|(?:[Tt]ransporté|[Tt]ransféré|[Hh]ospitalisé|[Oo]péré|[Ss]oigné|[Aa]dmis)e?s?(?: [^\\s,;:.]+){0,4} (?:(?:à|au|aux|vers) ${HOSPITAL_PHRASE}|(?:à|au|aux|vers) ))${ROUTE_ENDPOINT}`,
+  `(?<!\\p{L})(?:(?:[Éé]vacué|[Hh]éliporté)e?s?(?: ${TRANSFER_MODIFIER}){0,2} (?:vers (?:${HOSPITAL_PHRASE})?|(?:à|au|aux) ${HOSPITAL_PHRASE})|(?:[Tt]ransporté|[Tt]ransféré|[Hh]ospitalisé|[Oo]péré|[Ss]oigné|[Aa]dmis)e?s?(?: ${TRANSFER_MODIFIER}){0,2} (?:(?:à|au|aux|vers) ${HOSPITAL_PHRASE}|(?:à|au|aux|vers) ))${ROUTE_ENDPOINT}`,
   'gu',
 );
+const COURT_MODIFIER = String.raw`(?:en comparution immédiate|ce (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)|(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche))`;
 const COURT_VENUE = new RegExp(
-  `(?<!\\p{L})(?:(?:bientôt|prochainement|sera|seront)\\s+)?(?:jugé|condamné|rejugé)e?s?(?: [^\\s,;:.]+){0,4} (?:(?:devant le tribunal|à la cour d['’]appel)(?: [^\\s,;:.]+){0,2} (?:de |d['’])|(?:à|au|aux) )${ROUTE_ENDPOINT}`,
+  `(?<!\\p{L})(?:(?:bientôt|prochainement|sera|seront)\\s+)?(?:jugé|condamné|rejugé)e?s?(?: ${COURT_MODIFIER})? (?:(?:devant le tribunal(?: correctionnel| judiciaire| administratif)?|à la cour d['’]appel|aux assises) (?:de |d['’])|(?:à|au|aux) )${ROUTE_ENDPOINT}`,
   'gu',
 );
 

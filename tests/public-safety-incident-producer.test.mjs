@@ -1343,11 +1343,74 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
       'L’accident a eu lieu à Paris.',
       'Paris', '75056',
     ],
+    [
+      'non-place-entre-yields',
+      'Granville. Rixe entre Français et Britanniques, 3 blessés',
+      'La rixe a eu lieu à Paris.',
+      'Paris', '75056',
+    ],
+    [
+      'heading-route-explicit-summary-site-wins',
+      'Ostheim. Accident sur la RD83 entre Sélestat et Colmar, des perturbations sur la route',
+      'L’accident a eu lieu à Strasbourg.',
+      'Strasbourg', '67482',
+    ],
+    [
+      'hospitalise-apres-explosion-keeps-paris',
+      'Un homme hospitalisé après une explosion d’usine à Paris',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'transporte-hopital-apres-agression-keeps-venissieux',
+      'Un homme transporté à l’hôpital après une agression à Vénissieux, 1 blessé',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'heliporte-hopital-apres-accident-keeps-venissieux',
+      'Un motard héliporté à l’hôpital après un accident à Vénissieux, 2 blessés',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'opere-apres-fusillade-keeps-venissieux',
+      'Opéré après une fusillade à Vénissieux, il témoigne',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'juge-dangereux-keeps-venissieux',
+      'Un homme jugé dangereux ouvre le feu à Vénissieux',
+      '',
+      'Vénissieux', '69259',
+    ],
+    [
+      'juge-apres-fusillade-keeps-paris',
+      'Un suspect jugé après une fusillade à Paris',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'crans-montana-reference-keeps-french-site',
+      'Incendie dans un immeuble à Granville après le drame de Crans-Montana',
+      '',
+      'Granville', '50218',
+    ],
   ]) {
     const loc = await locate(id, title, summary);
     assert.equal(loc.label, expectedLabel, id);
     assert.equal(loc.adminCodes.inseeCode, expectedInsee, id);
   }
+
+  // Negative multi-region scope ("plusieurs régions épargnées") must keep the summary-derived region.
+  const sparedRegions = await locate(
+    'spared-regions-keeps-bretagne',
+    'Inondation : plusieurs régions épargnées',
+    'Les inondations touchent uniquement la Bretagne. Des maisons sont inondées.',
+  );
+  assert.equal(sparedRegions.precision, 'region');
+  assert.equal(sparedRegions.label, 'Bretagne');
 
   // Non-site mentions (road direction, tollbooth, court venue, timezone, foreign resort, nationwide storm) must not manufacture wrong pins.
   for (const [id, title, summary] of [
