@@ -284,6 +284,30 @@ describe('PositioningPanel', () => {
     await pending;
   });
 
+  it('renders Hyperliquid RPC cards while a GMX request never settles', async () => {
+    rpcState.hyperliquid = {
+      unavailable: false,
+      warmup: false,
+      assets: [{ symbol: 'BTC', display: 'BTC', group: 'crypto', funding: 0.0001, composite: 10, sparkOi: [] }],
+    };
+    rpcState.gmx = new Promise(() => {});
+    const panel = new PositioningPanel();
+    document.body.appendChild(panel.getElement());
+    const pending = panel.fetchData();
+    await vi.advanceTimersByTimeAsync(CONTENT_DEBOUNCE_MS);
+
+    expect(rpcCalls).toContain('getHyperliquidFlow');
+    expect(panel.getElement().querySelectorAll('.pos-card').length).toBeGreaterThan(0);
+
+    // A second refresh is not blocked by the still-pending GMX chain, and the
+    // rendered Hyperliquid cards remain.
+    const second = panel.fetchData();
+    await vi.advanceTimersByTimeAsync(CONTENT_DEBOUNCE_MS);
+    expect(panel.getElement().querySelectorAll('.pos-card').length).toBeGreaterThan(0);
+    void pending;
+    void second;
+  });
+
   it('rechecks retained GMX rows at render time and suppresses an expired split', async () => {
     const now = Date.now();
     hydrated.set('hyperliquidFlow', {
