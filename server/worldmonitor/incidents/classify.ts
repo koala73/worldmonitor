@@ -59,11 +59,13 @@ const FRENCH_TRIAL_MONTH_RE = new RegExp(
   String.raw`\b(?:ser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)|bientot jugee?s?|va comparaitre|doit comparaitre|comparait(?:ra|ront)? (?:devant|au tribunal|en correctionnelle)|confrontee?s? a ses manquements au tribunal)\b`,
 );
 const FRENCH_COURTHOUSE_EMERGENCY_RE =
-  /\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|(?:ouvre|ouvrent|ouvert) le feu|coups? de feu|coups? de couteau|poignardee?s?|incendie)\b.{0,25}\b(?:au|du|dans le|devant le) tribunal\b/;
+  /\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|(?:ouvre|ouvrent|ouvert) le feu|coups? de feu|coups? de couteau|poignardee?s?|incendie)\b.{0,25}\b(?:au|du|dans le|devant le) tribunal\b|\btribunal\b.{0,35}\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|incendie|en flammes|fusillade|coups? de feu|attaque)\b/;
 const FRENCH_MONTHS_AFTER_RE =
   /\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|[2-9]|\d{2,})\s+mois(?:\s+a la rue)?\s+apres\b/;
 const FRENCH_NEW_INCIDENT_AFTER_PAST_RE =
   /\b(?:nouve(?:au|lle)|autre|deuxieme|seconde?)\s+(?:incendie|feu|fusillade|attaque|agression|explosion|accident|evacuation|braquage|alerte)\b/;
+const FRENCH_ONGOING_EMERGENCY_RE =
+  /\b(?:fuite de gaz|fuite chimique|evacuation|evacuee?s?|alerte a la bombe|colis suspect|effondrement|incendie|en flammes|fusillade|coups? de feu|explosion|panne|coupure d[' ]?electricite|coupure de courant)\b.{0,40}\b(?:en cours|ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui)\b|\b(?:en cours|ce matin|ce soir|cet apres-midi|cette nuit|aujourd'hui)\b.{0,40}\b(?:fuite de gaz|fuite chimique|evacuation|evacuee?s?|alerte a la bombe|colis suspect|effondrement|incendie|en flammes|fusillade|coups? de feu|explosion)\b/;
 // Editorial quizzes, opinion columns, cartoons, daily faits-divers roundups, reader callouts,
 // and theater tribute reviews are not live incidents.
 const FRENCH_NON_INCIDENT_TITLE_RE =
@@ -111,45 +113,50 @@ function isFrenchTrialFollowup(title: string): boolean {
 function isFrenchMultiMonthRetrospective(title: string): boolean {
   return FRENCH_MONTHS_AFTER_RE.test(title) &&
     !RECENT_EVENT_RE.test(title) &&
+    !FRENCH_ONGOING_EMERGENCY_RE.test(title) &&
     !FRENCH_NEW_INCIDENT_AFTER_PAST_RE.test(title);
 }
 
 const FRENCH_MONTH_YEAR_RE = new RegExp(
-  String.raw`\b(?:(\d{1,2}|1er)\s+)?(${FRENCH_MONTH.source})(?:\s+(20\d{2}))?\b`,
+  String.raw`\b(?:(?:du|entre le)\s+(\d{1,2}|1er)\s+(?:au|et le|et)\s+(?:\d{1,2}|1er)\s+|(\d{1,2}|1er)\s+)?(${FRENCH_MONTH.source})(?:\s+(20\d{2}))?\b`,
   'g',
 );
 const FRENCH_MAINTENANCE_ACTIVE_RE =
-  /\b(?:incendie|effondrement|eboulement|deraillement|accident|collision|inondation|tempete|greve|alerte|vigilance|evacuation|evacuee?s?|fuite|panne|coupure|en cours|ce matin|ce soir|cet apres-midi|cette nuit|aujourd'hui|hier|demain|cette semaine|ce week-end|interrompue?s? depuis|fermee?s? depuis|coupee?s? depuis|bloquee?s? depuis|perturbee?s?)\b/;
+  /\b(?:incendie|effondrement|eboulement|deraillement|accident|collision|inondation|tempete|greve|alerte|vigilance|evacuation|evacuee?s?|fuite|panne|coupure|en cours|ce matin|ce soir|cet apres-midi|cette nuit|aujourd'hui|hier|demain|cette semaine|ce week-end|interrompt(?:\s+deja)?|interrompue?s? depuis|fermee?s? depuis|coupee?s? depuis|bloquee?s? depuis|perturbee?s?)\b/;
 
 // Exclude scheduled maintenance announcements whose earliest mentioned window is >30 days away.
-function isFarFutureFrenchMaintenance(normText: string, title: string, nowMs: number, hasHuman: boolean): boolean {
+function isFarFutureFrenchMaintenance(normText: string, nowMs: number, hasHuman: boolean): boolean {
   if (hasHuman) return false;
   if (!/\btravaux\b/.test(normText)) return false;
   if (!/\b(?:sera|seront|annonce l'interruption|interruption prevue|fermeture prevue)\b/.test(normText)) return false;
-  if (FRENCH_MAINTENANCE_ACTIVE_RE.test(title)) return false;
-  if (/\b(?:route|autoroute|ligne|trafic|pont|tunnel|gare)\b.{0,20}\b(?<!sera |seront |etre )(?:coupee?s?|bloquee?s?|fermee?s?|interrompue?s?|suspendue?s?)\b/.test(title)) {
+  if (FRENCH_MAINTENANCE_ACTIVE_RE.test(normText)) return false;
+  if (/\b(?:route|autoroute|ligne|trafic|pont|tunnel|gare)\b.{0,20}\b(?<!sera |seront |etre )(?:coupee?s?|bloquee?s?|fermee?s?|interrompue?s?|suspendue?s?)\b/.test(normText)) {
     return false;
   }
   const nowDate = new Date(nowMs);
   const nowYear = nowDate.getUTCFullYear();
   const nowMonth = nowDate.getUTCMonth();
-  const matches = [...title.matchAll(FRENCH_MONTH_YEAR_RE)];
-  if (matches.length === 0 || !matches.some(m => Boolean(m[3]))) return false;
+  const matches = [...normText.matchAll(FRENCH_MONTH_YEAR_RE)];
+  if (matches.length === 0 || !matches.some(m => Boolean(m[4]))) return false;
   let earliestMs = Infinity;
   for (let i = 0; i < matches.length; i++) {
     const m = matches[i]!;
-    const monthIdx = FRENCH_MONTH_NAMES.indexOf(m[2] as typeof FRENCH_MONTH_NAMES[number]);
+    const monthIdx = FRENCH_MONTH_NAMES.indexOf(m[3] as typeof FRENCH_MONTH_NAMES[number]);
     if (monthIdx < 0) continue;
-    const day = m[1] ? Number.parseInt(m[1], 10) || 1 : 1;
+    const rawDay = m[1] ?? m[2];
+    const day = rawDay ? Number.parseInt(rawDay, 10) || 1 : 1;
     let year: number;
-    if (m[3]) {
-      year = Number.parseInt(m[3], 10);
+    if (m[4]) {
+      year = Number.parseInt(m[4], 10);
     } else {
-      // Propagate the year from a paired range ("entre février et mars 2028").
+      // Propagate the year from a paired range ("entre février et mars 2028",
+      // "de décembre à janvier 2027" -> December belongs to 2026).
       const next = matches[i + 1];
-      const between = next ? title.slice((m.index ?? 0) + m[0].length, next.index ?? 0) : '';
-      if (next?.[3] && /^\s+(?:et|a|au)\s+$/.test(between)) {
-        year = Number.parseInt(next[3], 10);
+      const between = next ? normText.slice((m.index ?? 0) + m[0].length, next.index ?? 0) : '';
+      const nextMonthIdx = next ? FRENCH_MONTH_NAMES.indexOf(next[3] as typeof FRENCH_MONTH_NAMES[number]) : -1;
+      if (next?.[4] && /^\s+(?:et|a|au)\s+$/.test(between)) {
+        const nextYear = Number.parseInt(next[4], 10);
+        year = nextMonthIdx >= 0 && monthIdx > nextMonthIdx ? nextYear - 1 : nextYear;
       } else {
         year = monthIdx < nowMonth ? nowYear + 1 : nowYear;
       }
@@ -495,10 +502,11 @@ function extractClosureArea(normText: string): ClosureArea {
 const DISRUPTION_CONTEXT_RE =
   /\b(?:outage|suspended|halted|closed|closure|evacuat|strike|fire|flood|flooding|inondation|crue|leak|fuite|threat|attack|attentat|disrupt|interrompu|ferme|fermeture|coupure|panne|greve|alerte|bloque|blocage|deraillement|derailment|accident|urgence|emergency|vigilance|warning|riot|emeute|clashes|affrontements|colis suspect|perimetre de securite|incendie)\b/;
 
-// Accent folding turns "fermé" (closed) into "ferme", colliding with "la ferme" (farm)
-// and idioms like "prison ferme" / "terre ferme". Strip those before checking disruption.
+// Accent folding turns "fermé" (closed) into "ferme", colliding with farm nouns
+// ("cette ferme", "ferme expérimentale") and idioms ("prison ferme", "terre ferme").
+// Do not strip bare "la ferme", where "la" can be an object pronoun ("la mairie la ferme").
 const FRENCH_NON_CLOSURE_FERME_RE =
-  /\b(?:(?:une|la|cette|sa|ma|ta|notre|votre|leur|de la|a la|en|dans (?:une|la|cette|sa)) ferme(?! (?:ses portes|le |la |les |l'|des |un |une |pour |jusqu|suite|apres|en raison|demain|ce |toute))|fermes? (?:experimentales?|agricoles?|laitieres?|pedagogiques?|biologiques?|bio|familiales?|avicoles?|porcines?|bovines?|urbaines?|solaires?|eoliennes?|photovoltaiques?|aquacoles?|equestres?|marines?|d'elevage)|prison ferme|main ferme|terre ferme|pied ferme)\b/g;
+  /\b(?:(?:une|cette|sa|ma|ta|notre|votre|leur|de la|a la|en|dans (?:une|la|cette|sa)) ferme(?! (?:ses portes|le |la |les |l'|des |un |une |pour |jusqu|suite|apres|en raison|demain|ce |toute))|fermes? (?:experimentales?|agricoles?|laitieres?|pedagogiques?|biologiques?|bio|familiales?|avicoles?|porcines?|bovines?|urbaines?|solaires?|eoliennes?|photovoltaiques?|aquacoles?|equestres?|marines?|d'elevage)|prison ferme|main ferme|terre ferme|pied ferme)\b/g;
 
 function extractObservableImpact(report: RawIncidentReport, normText: string, transport: boolean): ObservableImpact {
   const disruptionText = normText.replace(/\bfrole la fermeture\b/g, '').replace(FRENCH_NON_CLOSURE_FERME_RE, ' ');
@@ -735,9 +743,12 @@ export function classifyReport(
   // Only the recovery may be forecast. A forecast closure is not an observed impact.
   const resolutionText = normText.replace(FORECAST_RECOVERY_RE, ' ');
   const recovery = title.search(FORECAST_RECOVERY_RE);
-  const beforeRecovery = recovery >= 0 ? title.slice(0, recovery) : '';
+  const beforeRecovery = recovery >= 0
+    ? title.slice(0, recovery)
+    : title.split(/\b(?:a quoi s'attendre|previsions? meteo|envisagee?s?|prevue?s?|pour demain|semaine prochaine)\b/, 1)[0]!;
   const observedWeatherImpact = incidentClass === 'hazard_weather' &&
-    (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?|prives? de courant)\b/.test(title) ||
+    (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?)\b/.test(title) ||
+      FRENCH_OUTAGE_RE.test(title) ||
       (impact.disruptedServices.length > 0 && !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
         /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
   // A proposed opening can mention a venue and a district without disrupting either.
@@ -755,9 +766,9 @@ export function classifyReport(
   const businessClosure = !targetedLifecycle && /\b(?:fermeture|fermee?s?)\b/.test(normText) &&
     (/\b(?:liquidation judiciaire|plan social|emplois? (?:(?:seront|sera) )?supprimes?|fermeture definitive d(?:e |').{0,35}\bassociation|offre de reprise|loyers impayes|deficitaires?|crise du modele des grands magasins|se refait une beaute|en train de renover|travaux de renovation)\b/.test(normText)) &&
     !hasHumanImpact(impact) && !FRENCH_OUTAGE_RE.test(normText) && !SERVICE_CLOSURE_RE.test(normText) &&
-    !/\b(?:hopital|hopitaux|urgences|maternite|reanimation|fermeture (?:de la |du |des |d')?(?:gare|ligne|route|autoroute|tunnel|pont|aeroport|ecole|lycee|college))\b/.test(normText) &&
+    !/\b(?:hopital|hopitaux|urgences|maternite|reanimation|services? (?:municipaux|publics?) (?:sont |est |seront )?(?:suspendue?s?|fermee?s?|interrompue?s?)|(?:fermeture (?:de la |du |des |d')?|ferme(?:nt|e?s?)? (?:une?|le|la|les|l'|son|sa|ses) )(?:mairie|gares?|lignes?|routes?|autoroutes?|tunnels?|ponts?|aeroports?|ecoles?|lycees?|colleges?))\b/.test(normText) &&
     !/\b(?:incendie|accident|alerte|fuite|evacuation|greve|blocage|effondrement|intoxication|inondation|tempete)\b/.test(normText);
-  const farFutureMaintenance = !targetedLifecycle && isFarFutureFrenchMaintenance(normText, title, nowMs, hasHumanImpact(impact));
+  const farFutureMaintenance = !targetedLifecycle && isFarFutureFrenchMaintenance(normText, nowMs, hasHumanImpact(impact));
   let inclusion: InclusionDecision;
   if (!validTitle) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Missing or invalid headline.' };
@@ -801,9 +812,13 @@ export function classifyReport(
   } else if (
     !targetedLifecycle && (
       FRENCH_NON_INCIDENT_TITLE_RE.test(title) ||
-      (FRENCH_TESTIMONY_OR_APPEAL_TITLE_RE.test(title) && !RECENT_EVENT_RE.test(title)) ||
+      (FRENCH_TESTIMONY_OR_APPEAL_TITLE_RE.test(title) &&
+        !RECENT_EVENT_RE.test(title) &&
+        !FRENCH_ONGOING_EMERGENCY_RE.test(title)) ||
       (FRENCH_ADVICE_OR_ENTERTAINMENT_TITLE_RE.test(title) &&
         !hasHumanImpact(impact) &&
+        impact.disruptedServices.length === 0 &&
+        !FRENCH_OUTAGE_RE.test(normText) &&
         !/\b(?:vigilance|alerte|evacuation|evacuee?s?|blesses?|morts?|tuee?s?|incendie|fusillade|coups? de feu|coups? de couteau|poignardee?s?|explosion|effondrement|fuite de gaz|fuite chimique|inondee?s?|fermee?s?|coupee?s?|interrompue?s?)\b/.test(title)) ||
       (FRENCH_CINEMA_RECAP_RE.test(title) &&
         !FRENCH_LIVE_EMERGENCY_TITLE_RE.test(title.replace(FRENCH_FILM_PLOT_RE, ' ')) &&

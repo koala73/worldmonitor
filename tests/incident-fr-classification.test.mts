@@ -442,15 +442,41 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
   // Live emergencies in similar phrasing stay included.
   for (const [title, summary] of [
     ['TÉMOIGNAGE. Incendie ce matin dans un immeuble à Lyon : 20 habitants évacués', ''],
+    ['TÉMOIGNAGE. Fuite de gaz en cours à Lyon : 20 habitants évacués', ''],
     ['Attaque au couteau ce matin à Nantes : le suspect bientôt jugé', ''],
     ['Un homme ouvre le feu au tribunal de Paris', ''],
+    ['Le tribunal de Paris évacué ce matin : un prévenu doit comparaître pour vol', ''],
     ['Six mois après la fusillade, une nouvelle fusillade éclate à Nice', ''],
+    ['Six mois après l’incendie, fuite de gaz en cours à Nice : une école évacuée', ''],
+    ['Six mois après l\'incendie, une école évacuée pour une fuite de gaz ce matin à Lyon', ''],
     ['Vigilance orange tempête Éric : comment protéger sa maison ?', ''],
+    ['Tempête à Lyon : comment protéger sa maison ?', 'La panne électrique interrompt le service des trains depuis ce matin.'],
+    ['Tempête à Nice : pont fermé, à quoi s’attendre pour la suite ?', ''],
+    ['Après une canicule, 2 000 foyers sans électricité à Lyon', ''],
     ['Incendie lors d’une soirée murder party à Lyon : 40 personnes évacuées', ''],
+    ['École insalubre à Lyon : la mairie la ferme', ''],
+    ['Cette école, la mairie la ferme', ''],
     ['Un hôpital déficitaire ferme son service des urgences à Nice', 'L’hôpital de Nice est fermé aux urgences.'],
+    ['À Nice, la mairie ferme une école pour travaux de rénovation', ''],
+    ['Fermeture de la mairie de Nice pour travaux de rénovation', 'Les services municipaux sont suspendus.'],
     ['Effondrement d’un pont à Lyon : route coupée, des travaux de reconstruction seront menés entre octobre et novembre 2027', ''],
     ['La SNCF annonce l’interruption du trafic ferroviaire entre Nice et Monaco en janvier et entre octobre et novembre 2027', 'Pour permettre des travaux de modernisation, le trafic ferroviaire sera interrompu.'],
+    ['Travaux SNCF : le trafic ferroviaire sera interrompu en octobre 2027', 'Une première interruption est prévue demain pour les travaux.'],
+    ['Travaux SNCF : le trafic ferroviaire sera interrompu entre février et mars 2028', 'Une panne de signalisation interrompt déjà le trafic ferroviaire depuis ce matin entre Lyon et Dijon.'],
+    ['Travaux SNCF : le trafic ferroviaire sera interrompu du 10 au 20 janvier 2027', 'Pour permettre des travaux sur la voie.'],
   ] as const) {
     assert.equal(classify(title, summary).inclusion.included, true, title);
+  }
+
+  // Cross-year ranges ("de décembre à janvier 2027") infer December 2026 when published in November 2026.
+  for (const title of [
+    'Travaux SNCF : le trafic ferroviaire sera interrompu de décembre à janvier 2027',
+    'Travaux SNCF : le trafic ferroviaire sera interrompu entre décembre et janvier 2027',
+  ]) {
+    const result = classifyReport({
+      reportId: 'nov-range', language: 'fr', source: 'Presse locale',
+      publishedAt: Date.UTC(2026, 10, 20), title, summary: 'Pour permettre des travaux.',
+    });
+    assert.equal(result.inclusion.included, true, title);
   }
 });
