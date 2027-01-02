@@ -93,6 +93,13 @@ interface Joins {
 }
 
 const joinKey = (title: string) => title.toLowerCase().slice(0, JOIN_KEY_CHARS);
+/**
+ * What a row is counted as. The diplomacy promotion runs after the rules, so it can raise a
+ * headline a rule held back to the level the LLM gave. The rule then changed nothing the reader
+ * saw, and the row is one more headline the promotion raised.
+ */
+const countedAs = (row: DecisionAuditRow): DecisionAuditRow["kind"] =>
+  (row.kind === "cap" || row.kind === "lock" || row.kind === "hist") && row.shownLevel === row.llmLevel ? "promo" : row.kind;
 const belowHigh = (level: string) => level !== "critical" && level !== "high";
 const fmtTime = (ms: number) => (ms > 0 ? `${new Date(ms).toISOString().slice(5, 16).replace("T", " ")} UTC` : "no time");
 const share = (n: number, of: number) => (of > 0 ? `${Math.round((100 * n) / of)}%` : "n/a");
@@ -106,7 +113,7 @@ function voteText(row: DecisionAuditRow, joins: Joins): string {
 
 export function summarizeDay(audit: DecisionAuditDay, joins: Joins): HeadlineDecisionDay {
   const fresh = audit.rows.filter((row) => !row.carriedOver);
-  const of = (kind: DecisionAuditRow["kind"]) => fresh.filter((row) => row.kind === kind);
+  const of = (kind: DecisionAuditRow["kind"]) => fresh.filter((row) => countedAs(row) === kind);
   const cap = of("cap");
   const lock = of("lock");
   const capCritical = cap.filter((row) => row.llmLevel === "critical");
@@ -126,7 +133,8 @@ export function summarizeDay(audit: DecisionAuditDay, joins: Joins): HeadlineDec
     llmAlertLevel: fresh.filter((row) => row.llmLevel === "critical" || row.llmLevel === "high").length,
     cap: cap.length,
     capCritical: capCritical.length,
-    capServed: cap.filter((row) => row.served).length,
+    // Not one the promotion had raised to the LLM's level by the first build that served it.
+    capServed: cap.filter((row) => row.served && row.servedLevel !== row.llmLevel).length,
     capDropped: cap.filter((row) => !row.served && row.servedAtLlmLevel === true).length,
     capJudged: judged.length,
     capJudgedPage: judged.filter((row) => joins.votes?.get(joinKey(row.title))).length,
@@ -290,7 +298,7 @@ export function evaluateHeadlineDecisions(
   }
 
   const rows = audit.rows.filter((row) => !row.carriedOver);
-  const byKind = (kind: DecisionAuditRow["kind"]) => rows.filter((row) => row.kind === kind).sort((a, b) => b.recordedAt - a.recordedAt);
+  const byKind = (kind: DecisionAuditRow["kind"]) => rows.filter((row) => countedAs(row) === kind).sort((a, b) => b.recordedAt - a.recordedAt);
   const sentNote = (row: DecisionAuditRow) => (sent?.has(joinKey(row.title)) ? " · sent as a critical alert" : "");
   const where = (row: DecisionAuditRow) =>
     row.served
@@ -324,7 +332,7 @@ export function evaluateHeadlineDecisions(
         },
         { label: "Digest builds", value: String(today.builds) },
       ],
-      note: "Headlines, each counted once, on the day it was first recorded. Held by the cap: the LLM gave a higher level than the cap allowed. Badges with no label: shown critical or high more than 6 hours after publication on the keyword level alone. Sent critical, shown lower: delivered as a critical alert while the keyword cap or the retrospective rule held it below high on the dashboard; not shown means the rule held it below high and it was left out of its category. A headline the LLM itself lowered after the alert is not counted. Under 15 min: served headlines with no LLM label yet. Counts compare deciders; they do not say which was right.",
+      note: "Headlines, each counted once, on the day it was first recorded. Held by the cap: the LLM gave a higher level than the cap allowed. A headline a rule held that the diplomacy rule then raised back to the LLM's level is counted under Raised by diplomacy, not under the rule. Badges with no label: shown critical or high more than 6 hours after publication on the keyword level alone. Sent critical, shown lower: delivered as a critical alert while the keyword cap or the retrospective rule held it below high on the dashboard; not shown means the rule held it below high and it was left out of its category. A headline the LLM itself lowered after the alert is not counted. Under 15 min: served headlines with no LLM label yet. Counts compare deciders; they do not say which was right.",
     },
     {
       kind: "table",
