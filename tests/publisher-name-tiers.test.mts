@@ -166,3 +166,41 @@ describe('a leading "The" is one publisher family (#10977)', () => {
     }
   });
 });
+
+describe('named English catalog feeds declare explicit source tiers', () => {
+  it('assigns an explicit tier in SOURCE_TIERS to every direct or site-scoped English catalog feed', () => {
+    const catalog = JSON.parse(
+      readFileSync(path.join(scriptsDir, 'shared', 'news-catalog.json'), 'utf8'),
+    ) as { feeds: Array<{ name: string; url: string; lang?: string }> };
+
+    const missing = new Set<string>();
+    for (const feed of catalog.feeds) {
+      const url = feed.url ?? '';
+      const isEn = !feed.lang || feed.lang === 'en' || /^https:\/\/news\.google\.com\/.*[?&]hl=en\b/.test(url);
+      if (!isEn) continue;
+      // Generic Google News keyword topic feeds are scored by <source> originPublisher, not feed label.
+      const isKeywordTopicSearch = /^https:\/\/news\.google\.com\/rss\/search/.test(url) && !/site(?:%3A|:)/i.test(url);
+      if (isKeywordTopicSearch) continue;
+      if (!Object.prototype.hasOwnProperty.call(SOURCE_TIERS, feed.name)) {
+        missing.add(feed.name);
+      }
+    }
+
+    assert.deepEqual([...missing].sort(), [], 'named English catalog feeds missing explicit tiers in SOURCE_TIERS');
+  });
+
+  it('scores major direct regional and wire desk feeds above the Tier-4 fallback in ais-relay', () => {
+    assert.equal(relay.tier('Reuters Asia'), 1);
+    assert.equal(relay.tier('Reuters Energy'), 1);
+    assert.equal(relay.tier('Arab News'), 2);
+    assert.equal(relay.tier('The Hindu'), 2);
+    assert.equal(relay.tier('BBC Africa'), 2);
+    assert.equal(relay.tier('New York Times'), 2);
+    assert.equal(declaredSourceTier('The New York Times'), 2);
+    // Arab News lone critical copy must clear LOCAL_CRITICAL_IMPORTANCE_SCORE (78) and corroborated must clear 85.
+    const now = Date.now();
+    assert.equal(relay.score('critical', 'Arab News', 1, now, { title: TITLE, classSource: 'llm', entityCorroborationCount: 0 }), 83);
+    assert.equal(relay.score('critical', 'Arab News', 2, now, { title: TITLE, classSource: 'llm', entityCorroborationCount: 0 }), 86);
+    assert.equal(relay.score('critical', 'The Hindu', 2, now, { title: TITLE, classSource: 'llm', entityCorroborationCount: 0 }), 86);
+  });
+});

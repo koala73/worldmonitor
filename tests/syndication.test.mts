@@ -230,7 +230,7 @@ describe('every surface that counts publishers applies it', () => {
     // The published story keeps both labels; its groups make every reader count them once.
     const story = { sources: cluster.sources, corroborationCount: 1, sameCopy: cluster.sameCopy };
     assert.deepEqual(assessCorroboration(evidenceFromStory(story)), { state: 'single-publisher', publishers: 1 });
-    assert.deepEqual(publisherRoster(evidenceFromStory(story)).map((p) => [p.labels, p.sameCopy]), [[['EuroNews', 'Africanews'], true]]);
+    assert.deepEqual(publisherRoster(evidenceFromStory(story)).map((p) => [p.labels, p.sameCopy]), [[['Africanews', 'EuroNews'], true]]);
     const seeder = readFileSync(new URL('../scripts/seed-insights.mjs', import.meta.url), 'utf8');
     assert.match(seeder, /\{ sameCopy: story\.sameCopy \}/);
   });
