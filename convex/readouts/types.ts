@@ -14,6 +14,7 @@ export const ADAPTER_KINDS = [
   "gsc-snapshot",
   "convex-table",
   "axiom",
+  "openrouter",
 ] as const;
 export type AdapterKind = (typeof ADAPTER_KINDS)[number];
 
