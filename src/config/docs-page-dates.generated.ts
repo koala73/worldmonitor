@@ -339,7 +339,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "embed-live-map": {"datePublished":"2026-06-12","dateModified":"2026-12-08"},
   "enterprise-managed-auth": {"datePublished":"2026-12-02","dateModified":"2026-12-09"},
   "eula": {"datePublished":"2026-08-20","dateModified":"2026-12-04"},
-  "features": {"datePublished":"2026-03-12","dateModified":"2026-12-30"},
+  "features": {"datePublished":"2026-03-12","dateModified":"2027-01-02"},
   "finance-data": {"datePublished":"2026-03-11","dateModified":"2026-12-30"},
   "gemini-antigravity": {"datePublished":"2026-11-01","dateModified":"2026-12-01"},
   "geographic-convergence": {"datePublished":"2026-03-12","dateModified":"2026-06-07"},

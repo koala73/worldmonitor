@@ -827,3 +827,99 @@ export async function fetchXSourceSnapshot(params: {
     return errorAdapterResult("redis-shadow", toAdapterError(err, "redis-shadow"));
   }
 }
+
+/** Written by `scripts/store-live-video-audit.mjs` after each daily run; the failure record never replaces the result. */
+export const LIVE_VIDEO_AUDIT_KEY = "shadow:live-video-audit:v1";
+export const LIVE_VIDEO_AUDIT_FAILURE_KEY = "shadow:live-video-audit-failure:v1";
+
+export interface LiveVideoFinding {
+  slot: string;
+  surface: string;
+  status: string;
+  /** Shown by default with nothing playing in its place. */
+  dark: boolean;
+  why: string;
+}
+
+export interface LiveVideoAuditSnapshot {
+  /** The last run that could judge the streams. Null when none is stored or it is unreadable. */
+  result: {
+    checkedAt: number;
+    slots: number;
+    unverifiable: number;
+    findings: LiveVideoFinding[];
+    runUrl: string | null;
+  } | null;
+  /** The last run that could not. It may be older than `result`. */
+  failure: { failedAt: number; reason: string; runUrl: string | null } | null;
+}
+
+function parseJsonObject(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const githubRunUrl = (v: unknown): string | null =>
+  typeof v === "string" && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/.test(v) ? v : null;
+
+function parseLiveVideoResult(raw: unknown): LiveVideoAuditSnapshot["result"] {
+  const r = parseJsonObject(raw);
+  if (!r || !isCount(r.checkedAt) || !isCount(r.slots) || !isCount(r.unverifiable) || !Array.isArray(r.findings)) return null;
+  const findings: LiveVideoFinding[] = [];
+  for (const f of r.findings as Array<Record<string, unknown> | null>) {
+    const [slot, surface, status, why] = [f?.slot, f?.surface, f?.status, f?.why].map(normalizeFeedText);
+    // One unreadable finding voids the record: a shorter list would read as a repair.
+    if (!slot || !surface || !status || !why || typeof f?.dark !== "boolean") return null;
+    findings.push({ slot, surface, status, why, dark: f.dark });
+  }
+  return { checkedAt: r.checkedAt, slots: r.slots, unverifiable: r.unverifiable, findings, runUrl: githubRunUrl(r.runUrl) };
+}
+
+function parseLiveVideoFailure(raw: unknown): LiveVideoAuditSnapshot["failure"] {
+  const r = parseJsonObject(raw);
+  if (!r || !isCount(r.failedAt)) return null;
+  return { failedAt: r.failedAt, reason: normalizeFeedText(r.reason) || "no reason recorded", runUrl: githubRunUrl(r.runUrl) };
+}
+
+/** Reads the last result and the last failure of the daily live video source audit. */
+export async function fetchLiveVideoAudit(params: {
+  redisUrl?: string;
+  redisToken?: string;
+  fetchImpl?: FetchLike;
+  budgetMs?: number;
+}): Promise<AdapterResult<LiveVideoAuditSnapshot>> {
+  const redisUrl = params.redisUrl ?? process.env.UPSTASH_REDIS_REST_URL;
+  const redisToken = params.redisToken ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!redisUrl || !redisToken) {
+    return errorAdapterResult("redis-shadow", {
+      code: "missing_credentials",
+      message: "redis credentials missing (UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)",
+      retryable: false,
+    });
+  }
+  try {
+    const [values] = await runRedisPipeline({
+      commands: [["MGET", LIVE_VIDEO_AUDIT_KEY, LIVE_VIDEO_AUDIT_FAILURE_KEY]],
+      label: "redis live-video-audit",
+      redisUrl,
+      redisToken,
+      fetchImpl: params.fetchImpl,
+      deadlineMs: Date.now() + (params.budgetMs ?? 60_000),
+    });
+    if (!Array.isArray(values) || values.length !== 2) {
+      throw new AdapterFetchError("unexpected_shape", "redis live-video-audit returned an unexpected MGET reply", false);
+    }
+    return okAdapterResult("redis-shadow", {
+      result: parseLiveVideoResult(values[0]),
+      failure: parseLiveVideoFailure(values[1]),
+    });
+  } catch (err) {
+    return errorAdapterResult("redis-shadow", toAdapterError(err, "redis-shadow"));
+  }
+}

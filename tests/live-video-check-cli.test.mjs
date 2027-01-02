@@ -1429,6 +1429,26 @@ describe('audit report (--all --report)', () => {
       assert.match(lines.join('\n'), /Channel pages: 0 of 2 resolved to a live video\./);
     });
 
+    it('reads a refused channel embed as unverifiable when the channel page could not be read, and as dead when the page was read (#8545)', async () => {
+      const refused = (candidate) => (candidate.videoId ? deadOr(candidate) : { verdict: { verdict: 'failed', outcome: { kind: 'player-error', code: 150 } }, durationSeconds: null, verdictAtMs: 900 });
+      const statusWith = async (entries, answer) => {
+        const { resolveChannels } = fakeResolver({ [CHANNEL_ID]: answer, [CANARY_ID]: liveResult(CANARY_ID, 'gCNeDWCI0vo') });
+        const { writes: [{ report }] } = await audit(['--all', '--report', 'audit.json'], { catalog: newsCatalog(entries), probeYouTube: recordingProbe(refused).probeYouTube, resolveChannels });
+        return report.slots[0].status;
+      };
+      const notLive = { status: 'not-live', reason: 'not-live', videoId: null, channelId: CHANNEL_ID, title: null };
+      assert.equal(await statusWith([CHANNEL], unreadableResult(CHANNEL_ID, 'bot-wall')), 'unverifiable-from-runner');
+      assert.equal(await statusWith([watch(DEAD), CHANNEL], unreadableResult(CHANNEL_ID, 'bot-wall')), 'degraded', 'a dead pinned video is still reported');
+      assert.equal(await statusWith([CHANNEL], notLive), 'needs-replacement');
+    });
+
+    it('prints the first page error, which the report leaves out, so a proxy outage names its cause', async () => {
+      const { resolveChannels } = fakeResolver({ [CHANNEL_ID]: { ...unreadableResult(CHANNEL_ID, 'fetch-error'), detail: 'Proxy CONNECT: HTTP/1.1 503' } });
+      const { lines, writes: [{ report }] } = await audit(['--all', '--report', 'audit.json'], { catalog: newsCatalog([CHANNEL]), probeYouTube: recordingProbe(deadOr).probeYouTube, resolveChannels });
+      assert.ok(lines.includes('First channel page error: fetch-error: Proxy CONNECT: HTTP/1.1 503'));
+      assert.doesNotMatch(JSON.stringify(report), /CONNECT/);
+    });
+
     it('never probes a resolved "live" result whose id is not an 11-character video id', async () => {
       const { resolveChannels } = fakeResolver({ [CHANNEL_ID]: liveResult(CHANNEL_ID, 'https://evil/x.m3u8') });
       const { calls, probeYouTube } = recordingProbe(deadOr);

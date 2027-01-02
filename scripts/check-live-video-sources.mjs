@@ -727,7 +727,7 @@ function rowResolution(result) {
  * still map to entries; any other channel is probed as its embed. Without a resolver every channel is an embed.
  * Returns the counts for the report, or null when nothing was resolved.
  */
-async function resolveChannelRows(rows, resolveChannels, { budgetMs, channelIds }) {
+async function resolveChannelRows(rows, resolveChannels, { budgetMs, channelIds, write }) {
   const channelRows = rows.filter((row) => row.parsed.ok && row.parsed.candidate.kind === 'channel');
   for (const row of channelRows) {
     row.resolution = null;
@@ -743,6 +743,8 @@ async function resolveChannelRows(rows, resolveChannels, { budgetMs, channelIds 
     else if (status === 'not-live') counts.notLive++;
     else counts.unreadable++;
   }
+  const unread = ids.map((id) => results.get(id)).find((result) => result?.status === 'unreadable' && result.detail);
+  if (unread) write(`First channel page error: ${unread.reason}: ${unread.detail}`);
   for (const row of channelRows) {
     row.resolution = byChannel.get(row.parsed.candidate.channelId) ?? rowResolution(null);
     if (row.resolution.status === 'live') row.probedAs = 'resolved-video';
@@ -781,6 +783,10 @@ async function probeRows(rows, { probeYouTube, probeHls }) {
   }
 }
 
+/** YouTube player errors that mean "not playable here": the owner refuses embeds, or a region block. */
+const REFUSED_EMBED_ERRORS = new Set([101, 150]);
+const refusedEmbed = (outcome) => outcome?.kind === 'player-error' && REFUSED_EMBED_ERRORS.has(outcome.code);
+
 // HLS answers that can depend on where the check runs rather than on the stream: a region block or rate limit,
 // an origin error, a slow, dropped or unreachable connection (fetch reports these as error codes, not as the
 // probe's own deadline), and a certificate chain Node cannot complete without fetching an intermediate, which
@@ -793,6 +799,15 @@ const RUNNER_DEPENDENT_HLS_ERRORS = new Set([
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'SELF_SIGNED_CERT_IN_CHAIN',
 ]);
 
+/**
+ * A channel embed refused with player error 101 or 150 after its /live page could not be read. Several channels refuse
+ * the embed while their live video plays, so without the page the refusal says nothing about the channel: on
+ * 2027-01-01 a bot wall on every page reported 8 such channels as dead (#8545).
+ */
+function refusedEmbedOfUnreadChannel(row) {
+  return row.probedAs === 'channel-embed' && row.resolution?.status === 'unreadable' && refusedEmbed(row.verdict.outcome);
+}
+
 function unverifiableFromRunner(row) {
   if (!row.parsed.ok) return false;
   const { verdict } = row;
@@ -800,6 +815,7 @@ function unverifiableFromRunner(row) {
   // ALONE_RECHECKS checks alone while a canary played (recheckStalledAlone): on a busy page the stall can be the page.
   if (stalledLikeThePage(row)) return !(row.aloneChecks >= ALONE_RECHECKS);
   if (verdict.verdict === 'unverifiable') return true;
+  if (refusedEmbedOfUnreadChannel(row)) return true;
   if (verdict.verdict !== 'failed' || row.parsed.candidate.kind !== 'hls') return false;
   // One run cannot tell a frozen stream from an edge cache that kept its copy for the whole probe window (#8545).
   if (row.playlistUnchanged === true) return true;
@@ -809,9 +825,6 @@ function unverifiableFromRunner(row) {
     || (outcome.kind === 'hls-fatal' && RUNNER_DEPENDENT_HLS_ERRORS.has(outcome.detail));
 }
 
-/** YouTube player errors that mean "not playable here": what a region block looks like from outside the region. */
-const REGION_BLOCK_PLAYER_ERRORS = new Set([101, 150]);
-
 /**
  * A failure a region-locked channel shows to anyone outside its regions: an HLS 403 or 451, or a YouTube embed
  * "unavailable here". A missing host, a 404 or any other error is not geography, so it still counts as dead.
@@ -820,7 +833,7 @@ function failedByRegion(row) {
   const outcome = row.parsed.ok && row.verdict?.verdict === 'failed' ? row.verdict.outcome : null;
   if (!outcome) return false;
   if (row.parsed.candidate.kind === 'hls') return outcome.kind === 'hls-http' && (outcome.status === 403 || outcome.status === 451);
-  return outcome.kind === 'player-error' && REGION_BLOCK_PLAYER_ERRORS.has(outcome.code);
+  return refusedEmbed(outcome);
 }
 
 /**
@@ -1016,7 +1029,7 @@ export async function runCheck(argv, options = {}) {
   // Canaries included: a canary whose page resolves is probed as its video, so a stalling canary embed no longer
   // decides how the run is read. --all resolves the catalog's channel list, which refreshChannels caps.
   const channelIds = args.mode === 'all' ? refreshChannels(catalog, { includeCanaries: true }).map(({ channelId }) => channelId) : undefined;
-  const resolution = await resolveChannelRows(rows, resolveChannels, { budgetMs: resolveBudgetMs, channelIds });
+  const resolution = await resolveChannelRows(rows, resolveChannels, { budgetMs: resolveBudgetMs, channelIds, write });
   // Canaries first, on their own page: whether one plays decides how a never-ready slot player is read.
   const canaryRows = rows.filter(isCanary);
   const slotRows = rows.filter((row) => !isCanary(row));
