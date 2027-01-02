@@ -386,11 +386,13 @@ function sharesAssaultDetail(a: RawIncidentReport, b: RawIncidentReport, locatio
 }
 
 const FR_CROSS_CLASS_PAIRS: Readonly<Partial<Record<IncidentClass, readonly IncidentClass[]>>> = {
-  hazard_weather: ['transport_disruption'],
-  transport_disruption: ['hazard_weather'],
-  civil_unrest: ['industrial_accident', 'security_threat'],
-  industrial_accident: ['civil_unrest'],
-  security_threat: ['civil_unrest'],
+  hazard_weather: ['transport_disruption', 'traffic_accident'],
+  transport_disruption: ['hazard_weather', 'traffic_accident', 'fire'],
+  traffic_accident: ['transport_disruption', 'hazard_weather', 'fire'],
+  fire: ['industrial_accident', 'civil_unrest', 'security_threat', 'transport_disruption', 'traffic_accident'],
+  civil_unrest: ['fire', 'industrial_accident', 'security_threat'],
+  industrial_accident: ['fire', 'civil_unrest'],
+  security_threat: ['civil_unrest', 'fire'],
 };
 
 const FR_ORDINAL_EVENT_RE =
@@ -1516,6 +1518,8 @@ export class IncidentTracker {
 
           if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown' ||
               classified.incidentClass === 'security_threat' || inc.incidentClass === 'security_threat' ||
+              classified.incidentClass === 'traffic_accident' || inc.incidentClass === 'traffic_accident' ||
+              classified.incidentClass === 'fire' || inc.incidentClass === 'fire' ||
               isCrossClass ||
               isFrRegionalPair) {
             // Time and overlapping places alone cannot establish corroboration. A supporting

@@ -2192,4 +2192,28 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
     { source: 'Ouest-France', title: 'Tempête Éric : la Sarthe en vigilance orange vent, tous les parcs et jardins fermés au Mans', consensus: 'hazard_weather' },
     { source: 'ICI (France Bleu)', title: 'Tempête Éric : plus aucun train ne circule au Mans ce vendredi, tous les TER et TGV supprimés', consensus: 'transport_disruption' },
   ]).length, 2);
+
+  // Unrelated same-city traffic_accident or fire reports stay separate; shared event details merge across compatible classes.
+  assert.equal(runCluster(parisLoc, [
+    { source: 'Ouest-France', title: 'Accident de la route à Paris : un piéton renversé par un camion avenue Gambetta' },
+    { source: 'BFMTV Police-Justice', title: 'Accident de la circulation à Paris : deux voitures entrent en collision porte Maillot' },
+  ]).length, 2);
+  assert.equal(runCluster(lyonLoc, [
+    { source: 'Le Progrès', title: 'Lyon : un incendie ravage un appartement rue Garibaldi' },
+    { source: 'ICI (France Bleu)', title: 'Lyon : une voiture dévorée par les flammes place Bellecour' },
+  ]).length, 2);
+  const rd83Crash = runCluster(mkFrLoc('Ostheim', '68252', 48.159, 7.372, 'Grand Est', 'Haut-Rhin'), [
+    { source: "Dernières Nouvelles d'Alsace", title: 'Ostheim. Accident sur la RD83 entre Strasbourg et Colmar, des perturbations sur la route' },
+    { source: 'ICI (France Bleu)', title: 'Ostheim : jusqu’à 10 km de bouchons sur la RD83 après un accident impliquant quatre véhicules' },
+  ]);
+  assert.equal(rd83Crash.length, 1);
+  assert.equal(rd83Crash[0]!.sources.length, 2);
+  assert.equal(rd83Crash[0]!.confidence, 'corroborated');
+
+  const schoolFire = runCluster(mkFrLoc('Wittenheim', '68376', 47.808, 7.337, 'Grand Est', 'Haut-Rhin'), [
+    { source: "Dernières Nouvelles d'Alsace", title: 'Wittenheim. L’école Louis-Pasteur partiellement incendiée et des affrontements avec les forces de l’ordre pendant la nuit du Nouvel An' },
+    { source: 'Nice-Matin', title: 'Une école maternelle visée par une intrusion et un incendie à Wittenheim', summary: 'Le sinistre a touché le groupe scolaire Louis-Pasteur.' },
+  ]);
+  assert.equal(schoolFire.length, 1);
+  assert.equal(schoolFire[0]!.sources.length, 2);
 });

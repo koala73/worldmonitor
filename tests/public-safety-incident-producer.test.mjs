@@ -111,7 +111,8 @@ test('France consensus adds missed incidents, reuses private decisions and rolls
   assert.equal(live.calls.length, 2);
   assert.equal(new Set(live.calls.map(c => c.model)).size, 2);
   assert.equal(live.calls[0].state, missed.title);
-  assert.doesNotMatch(JSON.stringify(first.store), /franceConsensusV1|fixture/);
+  assert.doesNotMatch(JSON.stringify(first.store), /franceConsensusV[12]|fixture/);
+  assert.ok(first.reconcileState.franceConsensusV2 && !first.reconcileState.franceConsensusV1);
   const again = await produceIncidents(reader([missed], first), now, undefined, live);
   assert.deepEqual(again, first);
   assert.equal(live.calls.length, 2);
