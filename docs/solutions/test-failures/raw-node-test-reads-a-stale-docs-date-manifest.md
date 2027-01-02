@@ -40,7 +40,7 @@ Treating the red as a regression from the branch under test. The failure reprodu
 
 ## Solution
 
-Prefer `npm run test:data`, which runs the `docs:dates` pre-step itself. For a direct run, first check that the manifest has no local edits, then regenerate it, run the test, and restore only the regenerated copy so it does not ride along in an unrelated commit:
+For a direct run, first check that the manifest has no local edits, then regenerate it, run the test, and restore only the regenerated copy so it does not ride along in an unrelated commit:
 
 ```bash
 git diff --quiet -- src/config/docs-page-dates.generated.ts || echo "manifest has local edits: commit or stash them first"
@@ -49,7 +49,7 @@ npx tsx --test tests/docs-locale-seo.test.mts   # 37 pass, 0 fail
 git restore -- src/config/docs-page-dates.generated.ts   # only if the first command printed nothing
 ```
 
-Or run through the npm script, which triggers the hook: `npm run test:data`.
+When your branch changes cause `npm run test:related` to select the failing test, it runs the `docs:dates` pre-step itself (it exits early without regenerating when zero tests are selected). Or run the full suite, which triggers the hook: `WM_FULL_TESTS=1 npm run test:data`.
 
 ## Why This Works
 
@@ -58,5 +58,5 @@ The generator derives dates from git history at the current revision. The `prete
 ## Prevention
 
 - When a docs test names a missing date or slug, run `npm run docs:dates` and rerun before investigating.
-- After `npm run test:data`, check `git status` for a modified `src/config/docs-page-dates.generated.ts` and leave it out of commits unless the change is intended.
+- After `npm run test:related` or `WM_FULL_TESTS=1 npm run test:data`, check `git status` for a modified `src/config/docs-page-dates.generated.ts` and leave it out of commits unless the change is intended.
 - Any test that reads a file a `pre*` npm hook generates has this shape. Read the matching `pre` script in `package.json` before running such a test directly.

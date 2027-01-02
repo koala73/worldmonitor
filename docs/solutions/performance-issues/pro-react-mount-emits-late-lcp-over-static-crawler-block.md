@@ -66,7 +66,7 @@ Two CSS facts decided the mirrors' shape:
 - `e2e/pro-critical-css-cls.spec.ts` checks `/pro` at 1280 as well as 360. A missing mirror for a prerendered class shows up there as a layout shift.
 - When a DebugBear LCP alert fires, split the page views by `lcpSelector`, `windowWidth` and `lcpText` before reading commits. A null selector means the element was detached. A flat median means only the tail moved.
 - Remaining gap: the static hero is English. A localized heading wider than "Noise→Signal", such as "Rauschen→Signal", still emits a late entry. Per-locale static HTML would close it.
-- Any edit to `pro-test/src/App.tsx` needs the full `npm run test:data`. `tests/pro-signal-bars-compositor.test.mjs` regex-matches component source and broke when the `Hero` signature changed.
+- Any edit to `pro-test/src/App.tsx` needs the full `WM_FULL_TESTS=1 npm run test:data`. `tests/pro-signal-bars-compositor.test.mjs` regex-matches component source and broke when the `Hero` signature changed.
 
 ## Related Issues
 

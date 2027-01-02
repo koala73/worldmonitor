@@ -120,7 +120,7 @@ node --import tsx --test --test-concurrency=2 tests/health-verdict-snapshot.test
 Keep `npm run test:data` as the complete-suite command. Reproduce one CI shard with:
 
 ```sh
-WM_EXPECT_BUILT_OUTPUT=1 npm run test:data -- --built-output=exclude --shard=1/3 --concurrency=4 --timings=/tmp/data-test-timings.jsonl
+WM_FULL_TESTS=1 WM_EXPECT_BUILT_OUTPUT=1 npm run test:data -- --built-output=exclude --shard=1/3 --concurrency=4 --timings=/tmp/data-test-timings.jsonl
 ```
 
 and the build job's suites with:
@@ -128,7 +128,7 @@ and the build job's suites with:
 ```sh
 npm run build:pro
 VITE_VARIANT=full ./node_modules/.bin/vite build
-WM_EXPECT_BUILT_OUTPUT=1 npm run test:data -- --built-output=only --concurrency=4
+WM_FULL_TESTS=1 WM_EXPECT_BUILT_OUTPUT=1 npm run test:data -- --built-output=only --concurrency=4
 ```
 
 Use `--list` to inspect selected files without running them. Run heavy local checks sequentially. CI uploads each shard's timing

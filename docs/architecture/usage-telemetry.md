@@ -180,6 +180,10 @@ The daily readout digest includes an `mcp-host-health` section built from `wm_ap
 
 The daily readout digest includes an `x-posts` section. It reads the status records of both X readers from Redis: the curated news List (`seed-meta:intelligence:x-feed:v1`) and the Japan Joint Staff reports (`seed-meta:military:cross-strait-activity:japan-mod`), plus the previous UTC day's post count. It is red, and sends one alert email per outage, when X credits run out, X rejects the token, X refuses the List itself, or no pull has succeeded for two hours. It is also red, without a separate alert email, when the last daily List check found a mismatch, such as a missing, extra or renamed account, while posts still arrive. The relay keeps that count as `listMismatches` in the status record until a later check comes back clean. That record outlives a stopped relay by seven days, so the email can still name the last successful pull. It is amber when pulls are late, when the previous day read fewer than 400 posts, or when the Japan read failed. If Redis cannot be read, the section is BROKEN and says the check failed, not X.
 
+### Live videos readout
+
+The daily readout digest includes a `live-video-sources` section. `live-video-source-audit.yml` checks every webcam and Live News stream at 05:17 UTC and stores the result in Redis (`shadow:live-video-audit:v1`, or `shadow:live-video-audit-failure:v1` when the run could not judge the streams; both expire after 30 days). The section lists each slot that needs a new stream, where it shows and why. It is red when a video shown by default has nothing to play in its place, and amber for other broken slots. It is also amber when the last check failed or has not reported for 30 hours, and then still lists the last known broken slots with their date. After three days without a result, or if Redis cannot be read, it is BROKEN. It sends no separate alert email.
+
 ### Failure modes (deploy-with-Axiom-down is safe)
 
 | Scenario                              | Behavior                                             |

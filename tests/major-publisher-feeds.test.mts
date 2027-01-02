@@ -33,13 +33,13 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tempDir = join(repoRoot, 'tmp-major-publisher-feeds-test');
 const gn = (q: string) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
 
-const EXPECTED: Record<string, { category: string; url: string }> = {
+const EXPECTED: Record<string, { category: string; url: string; browserUrl?: string }> = {
   'New York Times World': { category: 'politics', url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml' },
   'Washington Post World': { category: 'politics', url: 'https://feeds.washingtonpost.com/rss/world' },
   'The Economist': { category: 'politics', url: gn('site:economist.com when:1d') },
   'The Independent': { category: 'politics', url: 'https://www.independent.co.uk/news/world/rss' },
   'Sky News': { category: 'europe', url: 'https://feeds.skynews.com/feeds/rss/home.xml' },
-  'Times of Israel': { category: 'middleeast', url: gn('site:timesofisrael.com when:1d') },
+  'Times of Israel': { category: 'middleeast', url: 'https://www.timesofisrael.com/news-sitemap.xml', browserUrl: gn('site:timesofisrael.com when:1d') },
   'Middle East Eye': { category: 'middleeast', url: gn('site:middleeasteye.net when:1d') },
   'Japan Times': { category: 'asia', url: 'https://www.japantimes.co.jp/feed/' },
 };
@@ -55,11 +55,11 @@ after(() => rmSync(tempDir, { recursive: true, force: true }));
 describe('major publisher feeds', () => {
   it('both catalogs carry each feed in the same category with the same upstream URL', () => {
     assert.deepEqual([...feeds.MAJOR_PUBLISHER_DEFAULT_SOURCES].sort(), [...NAMES].sort());
-    for (const [name, { category, url }] of Object.entries(EXPECTED)) {
+    for (const [name, { category, url, browserUrl }] of Object.entries(EXPECTED)) {
       const server = VARIANT_FEEDS.full![category]!.find((feed) => feed.name === name);
       const client = feeds.FULL_FEEDS[category]!.find((feed) => feed.name === name);
       assert.equal(server?.url, url, `${name}: server URL`);
-      assert.equal(client?.url, url, `${name}: client URL`);
+      assert.equal(client?.url, browserUrl ?? url, `${name}: client URL`);
       assert.equal(server?.lang, undefined, `${name}: reachable from every digest language`);
     }
   });

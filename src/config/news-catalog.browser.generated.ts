@@ -1916,7 +1916,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Mada Masr",
-          "url": "https://news.google.com/rss/search?q=site%3Amadamasr.com%20when%3A30d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.madamasr.com/en/feed/"
         },
         {
           "name": "Times of Israel",
@@ -2306,7 +2306,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Times of Oman",
-          "url": "https://news.google.com/rss/search?q=site%3Atimesofoman.com+when%3A7d&hl=en-US&gl=US&ceid=US%3Aen",
+          "url": "https://timesofoman.com/feed",
           "lang": "en",
           "fetchInAllLanguages": true
         }

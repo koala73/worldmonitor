@@ -25,7 +25,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(`\nRunning ${suite} with TZ=${timezone}`);
       const { command, args, shell } = resolveNpmInvocation(suite);
       const result = spawnSync(command, args, {
-        env: { ...process.env, TZ: timezone },
+        env: { ...process.env, TZ: timezone, WM_FULL_TESTS: '1' },
         stdio: 'inherit',
         shell,
       });

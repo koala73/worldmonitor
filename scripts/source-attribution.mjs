@@ -202,6 +202,24 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     reason: 'The publisher supplies the direct news sitemap and the articles indexed by its Google News fallback and gold queries.',
     reviewReference: 'PR #11525',
   }),
+  'times-of-israel': Object.freeze({
+    provider: 'Times of Israel',
+    memberHosts: Object.freeze(['timesofisrael.com', 'www.timesofisrael.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'Review #20270102 Middle East direct feed migration',
+  }),
+  'arab-times-kuwait': Object.freeze({
+    provider: 'Arab Times Kuwait',
+    memberHosts: Object.freeze(['arabtimesonline.com', 'www.arabtimesonline.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'Review #20270102 Middle East direct feed migration',
+  }),
+  'mada-masr': Object.freeze({
+    provider: 'Mada Masr',
+    memberHosts: Object.freeze(['madamasr.com', 'www.madamasr.com']),
+    reason: 'The publisher direct RSS host replaces the retired Google News search host under one Mada Masr identity.',
+    reviewReference: 'Review #20270102 Middle East direct feed migration',
+  }),
   'world-bank-open-data': Object.freeze({
     provider: 'World Bank Open Data',
     memberHosts: Object.freeze(['api.worldbank.org', 'datacatalogfiles.worldbank.org']),
@@ -710,7 +728,8 @@ const PROVIDER_OVERRIDES = {
   'www.14ymedio.com': publisherMetadataFeed('14ymedio'),
   'libyaherald.com': publisherMetadataFeed('Libya Herald'),
   'www.egyptindependent.com': publisherMetadataFeed('Egypt Independent'),
-  'madamasr.com': publisherMetadataFeed('Mada Masr'),
+  'madamasr.com': { ...publisherMetadataFeed('Mada Masr'), identityGroup: 'mada-masr' },
+  'www.madamasr.com': { ...publisherMetadataFeed('Mada Masr'), identityGroup: 'mada-masr' },
   'thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
   'www.thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
   // PR #11522: deduplicate direct www. feed/sitemap hosts with surviving apex Google News fallback/query hosts; terms-review stays.
@@ -746,7 +765,10 @@ const PROVIDER_OVERRIDES = {
   'feeds.skynews.com': { ...publisherMetadataFeed('Sky News'), identityGroup: 'sky-news' },
   'kyivindependent.com': publisherMetadataFeed('The Kyiv Independent'),
   'english.nv.ua': publisherMetadataFeed('The New Voice of Ukraine'),
-  'timesofisrael.com': publisherMetadataFeed('Times of Israel'),
+  'timesofisrael.com': { ...publisherMetadataFeed('Times of Israel'), identityGroup: 'times-of-israel' },
+  'www.timesofisrael.com': { ...publisherMetadataFeed('Times of Israel'), identityGroup: 'times-of-israel' },
+  'arabtimesonline.com': { provider: 'Arab Times Kuwait', identityGroup: 'arab-times-kuwait' },
+  'www.arabtimesonline.com': { provider: 'Arab Times Kuwait', identityGroup: 'arab-times-kuwait' },
   'middleeasteye.net': publisherMetadataFeed('Middle East Eye'),
   'www.japantimes.co.jp': publisherMetadataFeed('Japan Times'),
   'nation.africa': publisherMetadataFeed('Daily Nation'),
@@ -1566,7 +1588,11 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // 2026-12-21 (#12850): read the US restricted-party lists from the agencies
   // (Federal Register, GovInfo, eCFR, FCC, DHS) instead of the us-restricted-parties
   // release assets, whose GitHub account is offline.
-  sha256: '0f1fe87d0ebaac343d0e16c9f6a759af0510e92c93e2363484c8e0285b8d30ca',
+  // 2027-01-02: migrate 5 Middle East feeds off Google News onto direct RSS / news
+  // sitemaps (Times of Israel, Times of Oman, Mada Masr, Saudi Gazette, Arab Times
+  // Kuwait), grouping surviving apex Google News fallback hosts with their direct
+  // www. hosts for Times of Israel and Arab Times Kuwait (terms review unchanged).
+  sha256: '99461c82d3ff0c70f9954889aa2af24bef1e331988b431036a77af7d14927d65',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as

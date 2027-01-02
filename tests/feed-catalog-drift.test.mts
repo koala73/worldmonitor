@@ -222,7 +222,7 @@ const CRISIS_DESK_PACK = {
   '14ymedio': { category: 'latam', countries: ['CU'], url: 'https://www.14ymedio.com/rss/', lang: 'es', role: 'opt-in' },
   'Libya Herald': { category: 'middleeast', countries: ['LY'], url: 'https://libyaherald.com/rss.xml', role: 'en-default' },
   'Egypt Independent': { category: 'middleeast', countries: ['EG'], url: 'https://www.egyptindependent.com/feed/', role: 'en-default' },
-  'Mada Masr': { category: 'middleeast', countries: ['EG'], url: 'https://news.google.com/rss/search?q=site%3Amadamasr.com%20when%3A30d&hl=en-US&gl=US&ceid=US:en', role: 'opt-in' },
+  'Mada Masr': { category: 'middleeast', countries: ['EG'], url: 'https://www.madamasr.com/en/feed/', role: 'opt-in' },
   'The Daily Star': { category: 'asia', countries: ['BD'], url: 'https://www.thedailystar.net/googlenews.xml', browserUrl: 'https://news.google.com/rss/search?q=site%3Athedailystar.net%20when%3A14d&hl=en-US&gl=US&ceid=US:en', role: 'en-default' },
   'Dhaka Tribune': { category: 'asia', countries: ['BD'], url: 'https://www.dhakatribune.com/feed/', role: 'opt-in' },
   'Daily Nation': { category: 'africa', countries: ['KE'], url: 'https://nation.africa/kenya/rss.xml', role: 'en-default' },
