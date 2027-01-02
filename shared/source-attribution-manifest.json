@@ -13329,7 +13329,7 @@
           "path": "scripts/seed-portwatch.mjs"
         },
         {
-          "path": "scripts/snapshot-wrapped-2026-lenses.mjs"
+          "path": "scripts/snapshot-recap-2026-lenses.mjs"
         }
       ]
     },
@@ -25481,7 +25481,7 @@
           "path": "src/embed/panels/fear-greed.ts"
         },
         {
-          "path": "src/wrapped/dom.ts"
+          "path": "src/recap/dom.ts"
         }
       ]
     },
@@ -26505,6 +26505,9 @@
           "path": "src/plugin-country-main.ts"
         },
         {
+          "path": "src/recap/links.ts"
+        },
+        {
           "path": "src/services/country-brief-host-transport.ts"
         },
         {
@@ -26512,9 +26515,6 @@
         },
         {
           "path": "src/services/orbital/credits.ts"
-        },
-        {
-          "path": "src/wrapped/links.ts"
         }
       ]
     },

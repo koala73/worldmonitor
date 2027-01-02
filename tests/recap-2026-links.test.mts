@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { BEATS } from '../src/wrapped/beats.ts';
-import { buildExplorerHash, buildExplorerUrl, getExplorerConfig } from '../src/wrapped/links.ts';
+import { BEATS } from '../src/recap/beats.ts';
+import { buildExplorerHash, buildExplorerUrl, getExplorerConfig } from '../src/recap/links.ts';
 
-describe('Wrapped 2026 explorer override URL validation', () => {
+describe('WorldMonitor Recap 2026 explorer override URL validation', () => {
   it('disables explorer links by default when no override or env URL is set', () => {
     assert.deepEqual(getExplorerConfig(''), { enabled: false, baseUrl: '' });
     assert.equal(buildExplorerUrl('#tab=Overview', ''), null);
@@ -12,8 +12,8 @@ describe('Wrapped 2026 explorer override URL validation', () => {
 
   it('accepts same-origin relative paths and preserves query parameters', () => {
     assert.deepEqual(
-      getExplorerConfig('?explorer=/wrapped-2026-explorer/index.html'),
-      { enabled: true, baseUrl: '/wrapped-2026-explorer/index.html' },
+      getExplorerConfig('?explorer=/recap-2026-explorer/index.html'),
+      { enabled: true, baseUrl: '/recap-2026-explorer/index.html' },
     );
     assert.deepEqual(
       getExplorerConfig('?explorer=%2Fexplorer%3Fmode%3Dfull%26v%3D2'),

@@ -193,8 +193,6 @@ export const AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES = [
   '/use-cases',
   '/verify',
   '/welcome',
-  '/wrapped',
-  '/wrapped-2026',
   ...indexableLandingPassthroughPrefixes(),
   '/zh',
   '/.well-known',

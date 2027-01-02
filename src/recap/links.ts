@@ -1,7 +1,7 @@
 /**
  * Deep-link builders for:
  *  1) Live WorldMonitor product surfaces (https://www.worldmonitor.app/dashboard & /verify)
- *  2) Analytical 2026 Explorer (#tab=... hash contract from WRAPPED-HANDOFF.md §4)
+ *  2) Analytical 2026 Explorer (#tab=... hash contract)
  *
  * Explorer links are controlled by one central config point so deployment/review
  * can point them to a hosted Explorer URL or toggle them off without touching beats.
@@ -12,16 +12,16 @@ export const WM_BASE_URL = 'https://www.worldmonitor.app';
 /**
  * Resolves the analytical Explorer base URL.
  * Priority:
- *  1. `VITE_WRAPPED_EXPLORER_ENABLED=false` disables Explorer links completely
+ *  1. `VITE_RECAP_EXPLORER_ENABLED=false` disables Explorer links completely
  *  2. `?explorer=<same-origin-relative-path>` query param (strict relative `/...` only; rejects `//` and external origins)
- *  3. `VITE_WRAPPED_EXPLORER_URL` build env var (opt-in: disabled by default when unset so unhosted paths never 404)
+ *  3. `VITE_RECAP_EXPLORER_URL` build env var (opt-in: disabled by default when unset so unhosted paths never 404)
  */
 export function getExplorerConfig(search = typeof window !== 'undefined' ? window.location.search : ''): {
   enabled: boolean;
   baseUrl: string;
 } {
   const envEnabled = import.meta.env
-    ? (import.meta.env.VITE_WRAPPED_EXPLORER_ENABLED as string | undefined)
+    ? (import.meta.env.VITE_RECAP_EXPLORER_ENABLED as string | undefined)
     : undefined;
   if (envEnabled === 'false') {
     return { enabled: false, baseUrl: '' };
@@ -56,7 +56,7 @@ export function getExplorerConfig(search = typeof window !== 'undefined' ? windo
   }
 
   const envUrl = import.meta.env
-    ? (import.meta.env.VITE_WRAPPED_EXPLORER_URL as string | undefined)?.trim()
+    ? (import.meta.env.VITE_RECAP_EXPLORER_URL as string | undefined)?.trim()
     : undefined;
   if (!envUrl) {
     return { enabled: false, baseUrl: '' };
@@ -93,7 +93,7 @@ export interface ExplorerHashOptions {
 }
 
 /**
- * Builds an exact WRAPPED-HANDOFF.md §4 Explorer hash string.
+ * Builds an exact Explorer hash string.
  * Matches view.html:960-1031 `URLSearchParams(location.hash.slice(1))`.
  */
 export function buildExplorerHash(opts: ExplorerHashOptions): string {

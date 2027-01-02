@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// One-off, read-only snapshot of the year-end figures the World Wrapped 2026
+// One-off, read-only snapshot of the year-end figures the WorldMonitor Recap 2026
 // country page needs beyond the event archive: port calls, oil output, fuel
 // demand, currency moves, IMF estimates, staple-crop and energy self-supply,
 // and the instability history.
 //
 // Run by hand when the figures should be refreshed:
-//   node scripts/snapshot-wrapped-2026-lenses.mjs
-//   node scripts/snapshot-wrapped-2026-lenses.mjs --only-fx   (currency moves only; no Redis read)
+//   node scripts/snapshot-recap-2026-lenses.mjs
+//   node scripts/snapshot-recap-2026-lenses.mjs --only-fx   (currency moves only; no Redis read)
 // It only reads (GET / HGET / HMGET / ZRANGE plus two public services)
-// and writes scripts/data/wrapped-2026-lenses-snapshot.json, which
-// scripts/build-wrapped-2026-data.py then reads. The Python build itself
+// and writes scripts/data/recap-2026-lenses-snapshot.json, which
+// scripts/build-recap-2026-data.py then reads. The Python build itself
 // never touches the network.
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -22,7 +22,7 @@ import { fetchCurrencyApiSnapshot } from './_currency-api.mjs';
 loadEnvFile(import.meta.url);
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = join(HERE, 'data', 'wrapped-2026-lenses-snapshot.json');
+const OUT = join(HERE, 'data', 'recap-2026-lenses-snapshot.json');
 const PORTS_URL = 'https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Ports_Data/FeatureServer/0/query';
 // Port data for 2026 ends on 27 December, so every year is cut at the same day.
 const PORT_LAST_DECEMBER_DAY = 27;

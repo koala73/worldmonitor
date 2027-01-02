@@ -173,10 +173,6 @@
     { "source": "/recap", "destination": "/recap-2026", "permanent": false },
     { "source": "/recap/", "destination": "/recap-2026", "permanent": false },
     { "source": "/recap-2026/", "destination": "/recap-2026", "permanent": true },
-    { "source": "/wrapped", "destination": "/recap-2026", "permanent": false },
-    { "source": "/wrapped/", "destination": "/recap-2026", "permanent": false },
-    { "source": "/wrapped-2026", "destination": "/recap-2026", "permanent": false },
-    { "source": "/wrapped-2026/", "destination": "/recap-2026", "permanent": false },
     { "source": "/mcp-grant/", "destination": "/mcp-grant", "permanent": true },
     { "source": "/mcp-upgrade/", "destination": "/mcp-upgrade", "permanent": true },
     { "source": "/desktop-sign-in/", "destination": "/desktop-sign-in", "permanent": true },
@@ -211,7 +207,7 @@
     { "source": "/mcp-upgrade", "destination": "/mcp-upgrade.html" },
     { "source": "/desktop-sign-in", "destination": "/desktop-sign-in.html" },
     { "source": "/verify", "destination": "/verify.html" },
-    { "source": "/recap-2026", "destination": "/wrapped-2026.html" },
+    { "source": "/recap-2026", "destination": "/recap-2026.html" },
     { "source": "/oauth/token", "destination": "/api/oauth/token" },
     { "source": "/oauth/revoke", "destination": "/api/oauth/revoke" },
     { "source": "/oauth/register", "destination": "/api/oauth/register" },
@@ -1123,7 +1119,7 @@
       ]
     },
     {
-      "source": "/data/wrapped-2026/(.*)",
+      "source": "/data/recap-2026/(.*)",
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Cache-Control", "value": "public, max-age=3600" },

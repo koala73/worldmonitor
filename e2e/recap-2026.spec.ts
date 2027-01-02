@@ -6,7 +6,7 @@ const VIEWPORTS = [
 ] as const;
 
 for (const vp of VIEWPORTS) {
-  test(`World Wrapped 2026 full user dogfood journey (${vp.name})`, async ({ page }) => {
+  test(`WorldMonitor Recap 2026 full user dogfood journey (${vp.name})`, async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (msg) => {
@@ -14,10 +14,10 @@ for (const vp of VIEWPORTS) {
     });
 
     await page.setViewportSize({ width: vp.width, height: vp.height });
-    await page.goto('/wrapped-2026.html', { waitUntil: 'domcontentloaded' });
+    await page.goto('/recap-2026.html', { waitUntil: 'domcontentloaded' });
     await page.getByTestId('beat-headline').waitFor({ state: 'visible', timeout: 5000 });
     await expect(page).toHaveTitle('WorldMonitor Recap 2026 — What Actually Hit the World');
-    await expect(page.locator('.wrapped-topbar .brand-title')).toHaveText('RECAP 2026');
+    await expect(page.locator('.recap-topbar .brand-title')).toHaveText('RECAP 2026');
 
     // Beat 1: tap April month bar, verify headlines, and verify Beat 1 saves its own Pulse PNG card (not a country receipt)
     await expect(page.getByTestId('beat-headline')).toContainText('36.8 million headlines');
@@ -64,7 +64,7 @@ for (const vp of VIEWPORTS) {
 
       // Check Beat 5 uses plain-English "Armed Conflicts" & never leaks "UCDP" on main screen
       if (beat + 1 === 5) {
-        const bodyText = await page.locator('.wrapped-stage-grid').innerText();
+        const bodyText = await page.locator('.recap-stage-grid').innerText();
         expect(bodyText).toContain('Armed Conflicts');
         expect(bodyText).not.toContain('UCDP');
       }
@@ -208,7 +208,7 @@ for (const vp of VIEWPORTS) {
       await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
       // The card switch ignores a second wheel within half a second, so each wheel waits that out.
       // Sent back to back, the upward wheel was never judged and this check could not fail.
-      const stage = page.locator('.wrapped-stage-grid');
+      const stage = page.locator('.recap-stage-grid');
       await page.mouse.wheel(0, 200);
       await expect.poll(() => stage.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
       await page.waitForTimeout(600);
@@ -246,7 +246,7 @@ for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: 900, height: 500 });
       const fit = await page.evaluate(() => {
         const slot = document.querySelector('.instrument-slot')?.getBoundingClientRect();
-        const grid = document.querySelector('.wrapped-stage-grid');
+        const grid = document.querySelector('.recap-stage-grid');
         return {
           right: slot ? Math.round(slot.right) : 0,
           vw: window.innerWidth,

@@ -5,18 +5,18 @@ import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
-const CORE_PATH = path.join(REPO_ROOT, 'public/data/wrapped-2026/core.json');
-const INSPECT_PATH = path.join(REPO_ROOT, 'public/data/wrapped-2026/inspect.json');
-const CHRONICLE_PATH = path.join(REPO_ROOT, 'public/data/wrapped-2026/chronicle.json');
+const CORE_PATH = path.join(REPO_ROOT, 'public/data/recap-2026/core.json');
+const INSPECT_PATH = path.join(REPO_ROOT, 'public/data/recap-2026/inspect.json');
+const CHRONICLE_PATH = path.join(REPO_ROOT, 'public/data/recap-2026/chronicle.json');
 const ATLAS_PATH = path.join(REPO_ROOT, 'public/data/countries-110m.json');
-const LINKS_PATH = path.join(REPO_ROOT, 'src/wrapped/links.ts');
+const LINKS_PATH = path.join(REPO_ROOT, 'src/recap/links.ts');
 
 const coreRaw = readFileSync(CORE_PATH, 'utf8');
 const inspectRaw = readFileSync(INSPECT_PATH, 'utf8');
 const core = JSON.parse(coreRaw);
 const inspect = JSON.parse(inspectRaw);
 
-test('World Wrapped 2026 payload stays well under 1.5 MB initial budget', () => {
+test('WorldMonitor Recap 2026 payload stays well under 1.5 MB initial budget', () => {
   const coreBytes = statSync(CORE_PATH).size;
   const atlasBytes = statSync(ATLAS_PATH).size;
   const coreGz = gzipSync(coreRaw).length;
@@ -376,7 +376,7 @@ test('Country headlines say what happened: stories, spike reasons, death-toll wo
   }
 
   // Every currency is measured over the same calendar year, and the page prints those dates.
-  const fx = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/data/wrapped-2026-lenses-snapshot.json'), 'utf8')).fx;
+  const fx = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/data/recap-2026-lenses-snapshot.json'), 'utf8')).fx;
   assert.deepEqual([...new Set(Object.values(fx).map((r) => `${r.from}>${r.to}`))], ['2025-12-31>2026-12-31']);
   for (const w of countryWindows()) {
     const text = JSON.stringify(questionOf(w.code, 'economy') ?? {});
@@ -491,7 +491,7 @@ test('Country stories are the country\'s own, complete, and never borrowed from 
 
 test('The product is named WorldMonitor Recap 2026 on the page, the share images and the outbound links', () => {
   const read = (rel) => readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-  const html = read('wrapped-2026.html');
+  const html = read('recap-2026.html');
   assert.match(html, /<title>WorldMonitor Recap 2026 — /);
   assert.match(html, /property="og:title" content="WorldMonitor Recap 2026"/);
   assert.match(html, /name="twitter:title" content="WorldMonitor Recap 2026"/);
@@ -501,23 +501,31 @@ test('The product is named WorldMonitor Recap 2026 on the page, the share images
   // The page speaks as the world. "Planet" and "planetary" are a different voice.
   assert.doesNotMatch(html, /planet/i);
   assert.doesNotMatch(html, /\bEarth\b/);
-  assert.doesNotMatch(html, /World Wrapped|Earth Wrapped/i);
+  assert.doesNotMatch(html, /wrapped/i);
 
-  const sources = ['wrapped-2026.html', 'src/wrapped-2026-main.ts', ...readdirSync(path.join(REPO_ROOT, 'src/wrapped')).map((f) => `src/wrapped/${f}`)];
+  const sources = ['recap-2026.html', 'src/recap-2026-main.ts', ...readdirSync(path.join(REPO_ROOT, 'src/recap')).map((f) => `src/recap/${f}`)];
   for (const rel of sources) {
     assert.doesNotMatch(read(rel), /(earth|world)[ _-]?wrapped/i, `${rel} still carries the old product name`);
   }
-  assert.match(read('src/wrapped-2026-main.ts'), /'RECAP 2026'/);
-  assert.match(read('src/wrapped/share-card-renderer.ts'), /'WORLDMONITOR RECAP 2026'/);
-  assert.match(read('src/wrapped/share-card-renderer.ts'), /www\.worldmonitor\.app\/recap-2026/);
-  assert.match(read('src/wrapped/share-card-renderer.ts'), /worldmonitor-recap-2026-/);
+  assert.match(read('src/recap-2026-main.ts'), /'RECAP 2026'/);
+  assert.match(read('src/recap/share-card-renderer.ts'), /'WORLDMONITOR RECAP 2026'/);
+  assert.match(read('src/recap/share-card-renderer.ts'), /www\.worldmonitor\.app\/recap-2026/);
+  assert.match(read('src/recap/share-card-renderer.ts'), /worldmonitor-recap-2026-/);
   assert.match(read(path.relative(REPO_ROOT, LINKS_PATH)), /'utm_source', 'worldmonitor_recap_2026'/);
   // The all-countries share image is not "one country".
-  assert.match(read('src/wrapped/share-card-renderer.ts'), /'THE WORLD, ONE YEAR'/);
+  assert.match(read('src/recap/share-card-renderer.ts'), /'THE WORLD, ONE YEAR'/);
+
+  // /recap and /recap-2026 are wired in vercel.json, with no /wrapped routes left behind.
+  const vercelJson = JSON.parse(read('vercel.json'));
+  const redirectSources = new Set(vercelJson.redirects.map((r) => r.source));
+  const rewriteSources = new Set(vercelJson.rewrites.map((r) => r.source));
+  assert.ok(redirectSources.has('/recap'), 'vercel.json must route /recap');
+  assert.ok(rewriteSources.has('/recap-2026'), 'vercel.json must rewrite /recap-2026');
+  assert.ok(!redirectSources.has('/wrapped') && !redirectSources.has('/wrapped-2026'), 'vercel.json must not retain /wrapped routes');
 });
 
 test('Share image map caption: a count of a thousand or more carries a separator, so it cannot read as a year', async () => {
-  const { buildSensorHudParts } = await import('../src/wrapped/share-card-renderer.ts');
+  const { buildSensorHudParts } = await import('../src/recap/share-card-renderer.ts');
   assert.ok(core.windows.GLOBAL.sensors.quakesM5 >= 1000, 'the World view is the case with a four-digit quake count');
   assert.ok(buildSensorHudParts(core.windows.GLOBAL).includes('2,023 QUAKES OF M5 OR MORE'));
   for (const w of Object.values(core.windows)) {
@@ -531,5 +539,5 @@ test('Explorer links stay opt-in and target canonical WorldMonitor origin', () =
   const linksSrc = readFileSync(LINKS_PATH, 'utf8');
   assert.match(linksSrc, /https:\/\/www\.worldmonitor\.app/);
   assert.match(linksSrc, /params\.set\('tab'/);
-  assert.ok(!linksSrc.includes("'/wrapped-2026-explorer/index.html'"), 'Unconfigured Explorer path must not default to a 404');
+  assert.ok(!linksSrc.includes("'/recap-2026-explorer/index.html'"), 'Unconfigured Explorer path must not default to a 404');
 });

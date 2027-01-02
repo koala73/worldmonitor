@@ -1,22 +1,22 @@
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
-import './wrapped/wrapped-2026.css';
+import './recap/recap-2026.css';
 import type { Topology } from 'topojson-specification';
-import { guessWindowCodeFromTimezone } from './wrapped/archetypes';
-import { BEATS } from './wrapped/beats';
-import { appendChildren, clearNode, el, prefersReducedMotion } from './wrapped/dom';
-import { createInspectDrawer } from './wrapped/inspect-drawer';
-import { renderInstrument } from './wrapped/instruments';
-import { buildExplorerUrl } from './wrapped/links';
+import { guessWindowCodeFromTimezone } from './recap/archetypes';
+import { BEATS } from './recap/beats';
+import { appendChildren, clearNode, el, prefersReducedMotion } from './recap/dom';
+import { createInspectDrawer } from './recap/inspect-drawer';
+import { renderInstrument } from './recap/instruments';
+import { buildExplorerUrl } from './recap/links';
 import {
   ensureCardFontsLoaded,
   exportShareCardPng,
   exportStoryPackPng,
   type EvidenceCardKind,
   type ShareCardFormat,
-} from './wrapped/share-card-renderer';
-import type { BeatDefinition, ChronicleEvent, Wrapped2026Chronicle, Wrapped2026Core, Wrapped2026Inspect } from './wrapped/types';
-import { WorldStage } from './wrapped/world-stage';
+} from './recap/share-card-renderer';
+import type { BeatDefinition, ChronicleEvent, Recap2026Chronicle, Recap2026Core, Recap2026Inspect } from './recap/types';
+import { WorldStage } from './recap/world-stage';
 
 const AUTO_ADVANCE_MS = 10500;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -82,20 +82,20 @@ function evidenceKindForBeat(beatIndex: number): EvidenceCardKind {
 }
 
 async function boot(): Promise<void> {
-  const root = document.getElementById('wrappedRoot');
+  const root = document.getElementById('recapRoot');
   if (!root) return;
 
-  let core: Wrapped2026Core;
+  let core: Recap2026Core;
   let topo: Topology;
   try {
     [core, topo] = await Promise.all([
-      fetchJson<Wrapped2026Core>('/data/wrapped-2026/core.json'),
+      fetchJson<Recap2026Core>('/data/recap-2026/core.json'),
       fetchJson<Topology>('/data/countries-110m.json'),
     ]);
   } catch (err) {
     clearNode(root);
     root.appendChild(
-      el('div', { className: 'wrapped-error' },
+      el('div', { className: 'recap-error' },
         el('h1', null, 'Unable to load 2026 data'),
         el('p', null, err instanceof Error ? err.message : 'Please reload.'),
       ),
@@ -103,12 +103,12 @@ async function boot(): Promise<void> {
     return;
   }
 
-  let inspectData: Wrapped2026Inspect | null = null;
-  let inspectPromise: Promise<Wrapped2026Inspect | null> | null = null;
-  const loadInspect = (): Promise<Wrapped2026Inspect | null> => {
+  let inspectData: Recap2026Inspect | null = null;
+  let inspectPromise: Promise<Recap2026Inspect | null> | null = null;
+  const loadInspect = (): Promise<Recap2026Inspect | null> => {
     if (inspectData) return Promise.resolve(inspectData);
     if (!inspectPromise) {
-      inspectPromise = fetchJson<Wrapped2026Inspect>('/data/wrapped-2026/inspect.json')
+      inspectPromise = fetchJson<Recap2026Inspect>('/data/recap-2026/inspect.json')
         .then((d) => {
           inspectData = d;
           return d;
@@ -125,7 +125,7 @@ async function boot(): Promise<void> {
   let chroniclePromise: Promise<ChronicleEvent[] | null> | null = null;
   const loadChronicle = (): Promise<ChronicleEvent[] | null> => {
     if (!chroniclePromise) {
-      chroniclePromise = fetchJson<Wrapped2026Chronicle>('/data/wrapped-2026/chronicle.json')
+      chroniclePromise = fetchJson<Recap2026Chronicle>('/data/recap-2026/chronicle.json')
         .then((d) => d.events)
         .catch(() => {
           chroniclePromise = null;
@@ -157,7 +157,7 @@ async function boot(): Promise<void> {
   clearNode(root);
 
   // Persistent shared Canvas2D stage
-  const bgCanvas = el('canvas', { className: 'wrapped-bg-canvas', 'aria-hidden': 'true' }) as HTMLCanvasElement;
+  const bgCanvas = el('canvas', { className: 'recap-bg-canvas', 'aria-hidden': 'true' }) as HTMLCanvasElement;
 
   // 9-segment top story progress bar
   const progressBars: HTMLElement[] = [];
@@ -227,7 +227,7 @@ async function boot(): Promise<void> {
     'aria-label': 'Save current slide card as PNG',
   }, shareBeatIcon, shareBeatLabel) as HTMLButtonElement;
 
-  const topBar = el('header', { className: 'wrapped-topbar' },
+  const topBar = el('header', { className: 'recap-topbar' },
     el('div', { className: 'brand-group' },
       el('a', { href: 'https://www.worldmonitor.app/', className: 'wm-brand-link' },
         el('span', { className: 'wm-pulse-dot', 'aria-hidden': 'true' }),
@@ -264,7 +264,7 @@ async function boot(): Promise<void> {
   // Main responsive stage
   const narrativeSlot = el('section', { className: 'narrative-slot', 'aria-live': 'polite' });
   const instrumentSlot = el('section', { className: 'instrument-slot' });
-  const stageBody = el('main', { className: 'wrapped-stage-grid' }, narrativeSlot, instrumentSlot);
+  const stageBody = el('main', { className: 'recap-stage-grid' }, narrativeSlot, instrumentSlot);
 
   // Bottom navigation bar (never dead on Beat 9 -> turns into Replay ↺)
   const prevBtn = el('button', {
@@ -290,14 +290,14 @@ async function boot(): Promise<void> {
     else goToBeat(state.beatIndex + 1);
   });
 
-  const footerBar = el('footer', { className: 'wrapped-footer' },
+  const footerBar = el('footer', { className: 'recap-footer' },
     el('span', { className: 'kbd-hints' }, '← / → keys or Scroll · Space pause · S save PNG'),
     el('div', { className: 'nav-arrows' }, prevBtn, nextBtn),
   );
 
   const { root: drawerRoot, controller: drawer } = createInspectDrawer(() => {});
 
-  const shell = el('div', { className: 'wrapped-shell' },
+  const shell = el('div', { className: 'recap-shell' },
     bgCanvas,
     progressStrip,
     topBar,

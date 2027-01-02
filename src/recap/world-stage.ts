@@ -2,7 +2,7 @@ import { geoNaturalEarth1, geoPath, type GeoPermissibleObjects } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import { prefersReducedMotion } from './dom';
-import type { CountryWindow2026, Wrapped2026Core } from './types';
+import type { CountryWindow2026, Recap2026Core } from './types';
 
 export interface StageCamera {
   lon: number;
@@ -12,14 +12,14 @@ export interface StageCamera {
 
 export interface WorldStageOptions {
   canvas: HTMLCanvasElement;
-  core: Wrapped2026Core;
+  core: Recap2026Core;
   topo: Topology;
 }
 
 export class WorldStage {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly core: Wrapped2026Core;
+  private readonly core: Recap2026Core;
   private readonly landFeatures: GeoPermissibleObjects;
   private width = 0;
   private height = 0;

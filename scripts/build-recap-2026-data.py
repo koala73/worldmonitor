@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Pre-compiles verified 2026 World Wrapped static JSON payloads from the read-only
-WorldMonitor-2026 archive into public/data/wrapped-2026/{core,inspect}.json.
+Pre-compiles verified 2026 WorldMonitor Recap static JSON payloads from the read-only
+WorldMonitor-2026 archive into public/data/recap-2026/{core,inspect,chronicle}.json.
 
 Strictly read-only against /Users/elie/Documents/WorldMonitor-2026/.
 Never fabricates telemetry, never invents coordinates for the 296 null-point records,
@@ -23,14 +23,14 @@ from typing import Any
 
 import duckdb
 
-from wrapped_2026_lenses import NEWS_SURGE_TELLING_RATIO, apply_lenses, day_month
+from recap_2026_lenses import NEWS_SURGE_TELLING_RATIO, apply_lenses, day_month
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_ROOT = Path(
     os.environ.get("WM_2026_ARCHIVE_ROOT", "/Users/elie/Documents/WorldMonitor-2026")
 )
 FINAL_DIR = ARCHIVE_ROOT / "defining-events" / "final"
-OUT_DIR = REPO_ROOT / "public" / "data" / "wrapped-2026"
+OUT_DIR = REPO_ROOT / "public" / "data" / "recap-2026"
 COUNTRIES_GEO_PATH = REPO_ROOT / "public" / "data" / "countries.geojson"
 
 # IMF PortWatch_chokepoints_database/FeatureServer/0, EPSG:4326, portid order (chokepoint1..28)

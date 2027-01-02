@@ -5,7 +5,7 @@ import type {
   CountryWindow2026,
   LensStrip,
   QuestionSpark,
-  WrappedLenses,
+  RecapLenses,
 } from './types';
 
 export const QUESTION_TITLES: Record<CountryQuestionId, string> = {
@@ -105,7 +105,7 @@ function buildSpark(spark: QuestionSpark): HTMLElement {
   );
 }
 
-export function buildQuestionCard(q: CountryQuestion, lenses: WrappedLenses, isLead: boolean, extra?: HTMLElement | null): HTMLElement {
+export function buildQuestionCard(q: CountryQuestion, lenses: RecapLenses, isLead: boolean, extra?: HTMLElement | null): HTMLElement {
   const strip = q.strip ? lenses.strips[q.strip] : undefined;
   const figures = el('div', { className: 'q-figures' },
     el('div', { className: 'q-figure' },
@@ -138,7 +138,7 @@ export function buildQuestionCard(q: CountryQuestion, lenses: WrappedLenses, isL
   );
 }
 
-export function buildCopeCard(win: CountryWindow2026, lenses: WrappedLenses): HTMLElement | null {
+export function buildCopeCard(win: CountryWindow2026, lenses: RecapLenses): HTMLElement | null {
   const cope = win.cope;
   if (!cope) return null;
   const { points, of } = lenses.scatter;

@@ -7,8 +7,8 @@ import type {
   CountryWindow2026,
   LensStrip,
   QuestionSpark,
-  Wrapped2026Core,
-  WrappedLenses,
+  Recap2026Core,
+  RecapLenses,
 } from './types';
 
 export type ShareCardFormat = '9:16' | '16:9';
@@ -614,7 +614,7 @@ function sensorPartColor(part: string, fallback: string): string {
 function drawGlobalTelemetryOnMap(
   ctx: CanvasRenderingContext2D,
   proj: ReturnType<typeof geoNaturalEarth1>,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
   isStory: boolean,
 ): void {
   const s = isStory ? 1.2 : 0.88;
@@ -713,7 +713,7 @@ function drawGlobalTelemetryOnMap(
 function drawCountryTacticalMap(
   ctx: CanvasRenderingContext2D,
   landGeo: GeoPermissibleObjects | null,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
   win: CountryWindow2026,
   x: number,
   y: number,
@@ -1275,7 +1275,7 @@ function drawLensStrip(
 function drawLeadQuestion(
   ctx: CanvasRenderingContext2D,
   q: CountryQuestion,
-  lenses: WrappedLenses,
+  lenses: RecapLenses,
   x: number,
   y: number,
   w: number,
@@ -1827,7 +1827,7 @@ function drawWideIntelStrip(
 function drawCopeScatter(
   ctx: CanvasRenderingContext2D,
   win: CountryWindow2026,
-  lenses: WrappedLenses,
+  lenses: RecapLenses,
   x: number,
   y: number,
   w: number,
@@ -1942,7 +1942,7 @@ function drawCountryPoster(
   h: number,
   pad: number,
   isStory: boolean,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
   win: CountryWindow2026,
   arch: (typeof ARCHETYPES)[keyof typeof ARCHETYPES],
   landGeo: GeoPermissibleObjects | null,
@@ -2176,7 +2176,7 @@ function drawDecoyPoster(
   h: number,
   pad: number,
   isStory: boolean,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
 ): void {
   const accent = '#ef4444';
   const innerW = w - pad * 2;
@@ -2387,7 +2387,7 @@ function drawBlindspotPoster(
   h: number,
   pad: number,
   isStory: boolean,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
 ): void {
   const pair = core.beat06.heroPair;
   const innerW = w - pad * 2;
@@ -2917,7 +2917,7 @@ function drawPulsePoster(
   h: number,
   pad: number,
   isStory: boolean,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
 ): void {
   const accent = '#44ff88';
   const innerW = w - pad * 2;
@@ -3123,7 +3123,7 @@ function drawHormuzPoster(
   h: number,
   pad: number,
   isStory: boolean,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
 ): void {
   const accent = '#ef4444';
   const innerW = w - pad * 2;
@@ -3302,7 +3302,7 @@ function drawHazardsPoster(
   h: number,
   pad: number,
   isStory: boolean,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
   landGeo: GeoPermissibleObjects | null,
 ): void {
   const accent = '#f97316';
@@ -3545,7 +3545,7 @@ function drawConflictsPoster(
   h: number,
   pad: number,
   isStory: boolean,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
   landGeo: GeoPermissibleObjects | null,
 ): void {
   const accent = '#f43f5e';
@@ -3729,7 +3729,7 @@ function drawMarketsPoster(
   h: number,
   pad: number,
   isStory: boolean,
-  core: Wrapped2026Core,
+  core: Recap2026Core,
 ): void {
   const accent = '#eab308';
   const innerW = w - pad * 2;
@@ -3924,7 +3924,7 @@ function drawMarketsPoster(
 export function renderShareCardCanvas(opts: {
   format: ShareCardFormat;
   kind: EvidenceCardKind;
-  core: Wrapped2026Core;
+  core: Recap2026Core;
   windowData: CountryWindow2026;
   landGeo: GeoPermissibleObjects | null;
 }): HTMLCanvasElement {
@@ -4073,7 +4073,7 @@ function isShareAbortError(err: unknown): boolean {
 export async function exportShareCardPng(opts: {
   format: ShareCardFormat;
   kind: EvidenceCardKind;
-  core: Wrapped2026Core;
+  core: Recap2026Core;
   windowData: CountryWindow2026;
   landGeo: GeoPermissibleObjects | null;
   preferNativeShare?: boolean;
@@ -4115,7 +4115,7 @@ export async function exportShareCardPng(opts: {
 }
 
 export async function exportStoryPackPng(opts: {
-  core: Wrapped2026Core;
+  core: Recap2026Core;
   windowData: CountryWindow2026;
   landGeo: GeoPermissibleObjects | null;
   preferNativeShare?: boolean;

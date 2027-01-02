@@ -1,9 +1,9 @@
 """
-Five questions per country for World Wrapped 2026, plus the "built to cope"
+Five questions per country for WorldMonitor Recap 2026, plus the "built to cope"
 scatter. Reads two committed inputs only (no network, no Redis):
 
-- scripts/data/wrapped-2026-lenses-snapshot.json, written by
-  scripts/snapshot-wrapped-2026-lenses.mjs
+- scripts/data/recap-2026-lenses-snapshot.json, written by
+  scripts/snapshot-recap-2026-lenses.mjs
 - docs/snapshots/resilience-ranking-2027-01-01.json
 
 Every answer is one measured figure with its period. A question with no
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LENS_SNAPSHOT_PATH = REPO_ROOT / "scripts" / "data" / "wrapped-2026-lenses-snapshot.json"
+LENS_SNAPSHOT_PATH = REPO_ROOT / "scripts" / "data" / "recap-2026-lenses-snapshot.json"
 RESILIENCE_PATH = REPO_ROOT / "docs" / "snapshots" / "resilience-ranking-2027-01-01.json"
 RESILIENCE_AS_OF = "1 Jan 2027"
 

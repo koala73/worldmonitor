@@ -3,11 +3,11 @@ import { buildCopeCard, buildQuestionCard, orderedQuestions, ordinal } from './c
 import { appendChildren, clearNode, el, formatInt, svgEl } from './dom';
 import { buildExplorerHash, buildExplorerUrl, buildWorldMonitorLiveUrl } from './links';
 import type { EvidenceCardKind, ShareCardFormat } from './share-card-renderer';
-import type { ChronicleEvent, CountryTopEvent, CountryWindow2026, Wrapped2026Core } from './types';
+import type { ChronicleEvent, CountryTopEvent, CountryWindow2026, Recap2026Core } from './types';
 import type { WorldStage } from './world-stage';
 
 export interface InstrumentContext {
-  core: Wrapped2026Core;
+  core: Recap2026Core;
   stage: WorldStage;
   selectedWindowCode: string;
   onUserInteract: () => void;

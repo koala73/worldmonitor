@@ -1,9 +1,9 @@
 import { clearNode, el, formatInt } from './dom';
 import { buildExplorerUrl } from './links';
-import type { BeatDefinition, Wrapped2026Core, Wrapped2026Inspect } from './types';
+import type { BeatDefinition, Recap2026Core, Recap2026Inspect } from './types';
 
 export interface InspectDrawerController {
-  open: (beat: BeatDefinition, inspect: Wrapped2026Inspect | null, core: Wrapped2026Core) => void;
+  open: (beat: BeatDefinition, inspect: Recap2026Inspect | null, core: Recap2026Core) => void;
   close: () => void;
   isOpen: () => boolean;
 }
@@ -110,7 +110,7 @@ export function createInspectDrawer(onCloseCallback: () => void): {
   closeBtn.addEventListener('click', close);
   backdrop.addEventListener('click', close);
 
-  const open = (beat: BeatDefinition, inspect: Wrapped2026Inspect | null, core: Wrapped2026Core) => {
+  const open = (beat: BeatDefinition, inspect: Recap2026Inspect | null, core: Recap2026Core) => {
     const wasOpen = openState;
     if (!wasOpen) {
       previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;

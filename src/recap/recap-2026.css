@@ -42,19 +42,19 @@ body {
   overscroll-behavior: none;
 }
 
-#wrappedRoot {
+#recapRoot {
   position: relative;
   width: 100%;
   height: 100svh;
 }
 
 @supports (height: 100dvh) {
-  #wrappedRoot {
+  #recapRoot {
     height: 100dvh;
   }
 }
 
-.wrapped-shell {
+.recap-shell {
   position: relative;
   width: 100%;
   height: 100%;
@@ -65,7 +65,7 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.wrapped-bg-canvas {
+.recap-bg-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -118,7 +118,7 @@ body {
 }
 
 /* Top Bar */
-.wrapped-topbar {
+.recap-topbar {
   position: relative;
   z-index: 15;
   display: flex;
@@ -245,7 +245,7 @@ body {
 }
 
 /* Stage Grid — Mobile 9:16 Vertical Story Default */
-.wrapped-stage-grid {
+.recap-stage-grid {
   position: relative;
   z-index: 10;
   flex: 1;
@@ -297,7 +297,7 @@ body {
 .beat-eyebrow.tone-sober { color: #fb923c; }
 .beat-eyebrow.tone-orbital { color: #60a5fa; }
 
-/* Sculptural Giant Wrapped Stat Hero */
+/* Sculptural Giant Recap Stat Hero */
 .hero-stat-sculpture {
   font-size: clamp(2.15rem, 10.5vw, 3.6rem);
   font-weight: 900;
@@ -1667,7 +1667,7 @@ button.att-col:disabled {
 .btn-explorer-launch { background: rgba(255, 255, 255, 0.05); color: #ffffff; border: 1px solid var(--wm-border-strong); }
 
 /* Footer Nav Bar */
-.wrapped-footer {
+.recap-footer {
   position: relative;
   z-index: 15;
   display: flex;
@@ -1769,7 +1769,7 @@ button.att-col:disabled {
 
 /* Mobile compact grids & topbar fit */
 @media (max-width: 600px) {
-  .wrapped-topbar {
+  .recap-topbar {
     padding: 4px 10px;
     gap: 4px;
   }
@@ -1834,7 +1834,7 @@ button.att-col:disabled {
    ========================================================================== */
 @media (min-width: 900px) {
   .story-progress { padding: 10px 32px 2px; }
-  .wrapped-topbar { padding: 6px 32px 8px; }
+  .recap-topbar { padding: 6px 32px 8px; }
   .chapter-rail { display: flex; }
 }
 
@@ -1875,7 +1875,7 @@ button.att-col:disabled {
   .side-chevron:hover:not(:disabled) { border-color: var(--wm-live); background: rgba(18, 28, 24, 0.92); }
   .side-chevron:disabled { opacity: 0.2; cursor: default; }
 
-  .wrapped-stage-grid {
+  .recap-stage-grid {
     display: grid;
     grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
     align-items: safe center;
@@ -1894,7 +1894,7 @@ button.att-col:disabled {
   .visual-panel { padding: 18px 20px; gap: 12px; }
 
   /* Full-Canvas Editorial Beat 9 on Desktop (>= 900px) */
-  [data-beat='09'] .wrapped-stage-grid {
+  [data-beat='09'] .recap-stage-grid {
     grid-template-columns: 1fr;
     align-items: start;
     align-content: start;
@@ -1975,7 +1975,7 @@ button.att-col:disabled {
     border-left: 1px solid rgba(255, 255, 255, 0.09);
   }
 
-  .wrapped-footer { padding: 8px 32px 12px; }
+  .recap-footer { padding: 8px 32px 12px; }
   .kbd-hints { display: block; }
   .nav-arrows { width: auto; }
 

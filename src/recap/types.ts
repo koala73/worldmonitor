@@ -7,7 +7,7 @@ export type ArchetypeId =
   | 'signal'
   | 'horizon';
 
-export interface WrappedMeta {
+export interface RecapMeta {
   headlinesEnglish: number;
   publishers: number;
   coveragePct: number;
@@ -135,7 +135,7 @@ export interface ChronicleEvent extends CountryTopEvent {
   country: string | null;
 }
 
-export interface Wrapped2026Chronicle {
+export interface Recap2026Chronicle {
   schemaVersion: number;
   generatedAt: string;
   events: ChronicleEvent[];
@@ -271,7 +271,7 @@ export interface LensStrip {
   hi: string;
 }
 
-export interface WrappedLenses {
+export interface RecapLenses {
   strips: Record<string, LensStrip>;
   /** [country code, resilience rank, IMF growth estimate for 2026] */
   scatter: { points: Array<[string, number, number]>; of: number; resilienceAsOf: string };
@@ -279,11 +279,11 @@ export interface WrappedLenses {
   snapshotTakenAt: string;
 }
 
-export interface Wrapped2026Core {
+export interface Recap2026Core {
   schemaVersion: number;
   generatedAt: string;
-  meta: WrappedMeta;
-  lenses: WrappedLenses;
+  meta: RecapMeta;
+  lenses: RecapLenses;
   beat01: {
     months: string[];
     topics: Array<{ name: string; rawName: string; total: number; monthly: number[] }>;
@@ -457,7 +457,7 @@ export interface InspectFeaturedEvent {
   linkedSeries: string;
 }
 
-export interface Wrapped2026Inspect {
+export interface Recap2026Inspect {
   schemaVersion: number;
   storylines: InspectStoryline[];
   wideCoverage: InspectWideItem[];
