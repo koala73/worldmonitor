@@ -14,6 +14,14 @@ import type {
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Daily samples kept so a BROKEN run or a missed day still leaves a full week. */
 const KEPT_SAMPLE_DAYS = 8;
+/** Readings older than this before the current one are dropped before burn is computed. */
+const KEPT_SAMPLE_SPAN_MS = KEPT_SAMPLE_DAYS * DAY_MS;
+/** A flat (zero-spend) window needs at least a day; a same-day recompute is not a measurement. */
+const MIN_FLAT_SPAN_DAYS = 1;
+/** The recent rate uses the latest sample at least this old, so same-day recomputes add no noise. */
+const MIN_SHORT_RATE_SPAN_DAYS = 1;
+/** A balance under this is effectively empty, even when HTTP 402 has stopped all spend. */
+const NEARLY_EMPTY_ACCOUNT_USD = 1;
 /** Under three days of runway is one or two quiet days from HTTP 402 on every LLM call. */
 export const OPENROUTER_LOW_RUNWAY_DAYS = 3;
 /** A week gives the owner time to top up before the account is nearly empty. */
@@ -41,6 +49,8 @@ interface UsageSample {
   /** Epoch ms when the reading was taken; spend spans use this, not the calendar day. */
   at: number;
   usage: number;
+  /** Credits bought on the account at the same reading; a top-up can clear a stalled low balance. */
+  credits?: number;
 }
 
 /**
@@ -75,7 +85,8 @@ function snapshotSamples(source: unknown): UsageSample[] {
       typeof s.at === "number" &&
       Number.isFinite(s.at) &&
       typeof s.usage === "number" &&
-      Number.isFinite(s.usage),
+      Number.isFinite(s.usage) &&
+      (s.credits === undefined || (typeof s.credits === "number" && Number.isFinite(s.credits))),
   );
 }
 
@@ -87,7 +98,8 @@ function snapshotEpisode(source: unknown): { eventKey: string; seenAt: number } 
 }
 
 /**
- * One sample per UTC day, oldest first, capped at {@link KEPT_SAMPLE_DAYS}.
+ * One sample per UTC day, oldest first, capped at {@link KEPT_SAMPLE_DAYS}
+ * readings and {@link KEPT_SAMPLE_DAYS} days old.
  * `total_usage` is all-time account spend and only rises, so a reading lower
  * than an older one is a reset or a bad payload and is dropped rather than read
  * as negative spend.
@@ -97,6 +109,7 @@ function appendSample(samples: UsageSample[], current: UsageSample): UsageSample
   byDay.set(current.day, current);
   return [...byDay.values()]
     .filter((s) => s.usage <= current.usage && s.at <= current.at)
+    .filter((s) => s.at >= current.at - KEPT_SAMPLE_SPAN_MS)
     .sort((a, b) => a.at - b.at)
     .slice(-KEPT_SAMPLE_DAYS);
 }
@@ -107,6 +120,12 @@ function mergeSamples(...sources: unknown[]): UsageSample[] {
     for (const sample of snapshotSamples(source)) byDay.set(sample.day, sample);
   }
   return [...byDay.values()].sort((a, b) => a.at - b.at).slice(-KEPT_SAMPLE_DAYS);
+}
+
+/** Drops readings older than {@link KEPT_SAMPLE_DAYS} before `now`. */
+function recentSamples(samples: UsageSample[], now: number): UsageSample[] {
+  const cutoff = now - KEPT_SAMPLE_SPAN_MS;
+  return samples.filter((s) => s.at >= cutoff && s.at < now);
 }
 
 /**
@@ -169,21 +188,42 @@ export function evaluateOpenRouterCredits(
   const { totalCredits, totalUsage, usageWeekly, limitRemaining, limit } = result.value;
   const remaining = Math.max(0, totalCredits - totalUsage);
   const today = new Date(opts.now).toISOString().slice(0, 10);
+  // Select the baselines from the retained history BEFORE today's sample replaces
+  // its own day: on the first sampling day, a same-day recompute must still see
+  // the earlier reading instead of falling back to the relay key's usage_weekly.
+  const prior = recentSamples(history, opts.now);
   // Account-wide spend: every key billing this account reduces the same balance.
-  const samples = appendSample(history, { day: today, at: opts.now, usage: totalUsage });
+  const samples = appendSample(history, { day: today, at: opts.now, usage: totalUsage, credits: totalCredits });
 
-  const baseline = samples.find((s) => s.at < opts.now) ?? null;
-  const sampleSpanDays = baseline ? (opts.now - baseline.at) / DAY_MS : 0;
-  // Timestamped samples of account-wide `total_usage` give spend over the actual
-  // elapsed time, not over calendar days.
-  const sampledSpan = baseline !== null && sampleSpanDays > 0 && totalUsage >= baseline.usage
-    ? { burn: (totalUsage - baseline.usage) / sampleSpanDays, spanDays: sampleSpanDays, source: "samples" as const }
-    : null;
+  const rateSince = (baseline: UsageSample | undefined): { burn: number; spanDays: number } | null => {
+    if (!baseline) return null;
+    const spanDays = (opts.now - baseline.at) / DAY_MS;
+    if (spanDays <= 0) return null;
+    const spent = totalUsage - baseline.usage;
+    if (spent < 0) return null;
+    // A zero-spend reading counts as a measurement only after a full day, so a
+    // recompute minutes later cannot read zero spend and clear an open episode.
+    if (spent === 0 && spanDays < MIN_FLAT_SPAN_DAYS) return null;
+    return { burn: spent / spanDays, spanDays };
+  };
+  // Window average from the oldest kept reading, plus the rate since the most
+  // recent earlier-day sample so a spend spike after a quiet week is not diluted.
+  // Use the higher of the two rates for the runway.
+  const earlierDaySample = [...prior]
+    .reverse()
+    .find((s) => (opts.now - s.at) / DAY_MS >= MIN_SHORT_RATE_SPAN_DAYS);
+  const sampledRates = [rateSince(prior[0]), rateSince(earlierDaySample)]
+    .filter((r): r is { burn: number; spanDays: number } => r !== null);
+  const bestRate = sampledRates.reduce<{ burn: number; spanDays: number } | null>(
+    (best, r) => (best === null || r.burn > best.burn ? r : best),
+    null,
+  );
+  const sampledSpan = bestRate ? { ...bestRate, source: "samples" as const } : null;
   // On the first run, or before an earlier sample is available, the relay key's
   // `usage_weekly` divided by the time elapsed since Monday is the only measured
   // span. It is never divided by seven: early in the week that would overstate
   // runway. It leaves out any other key billing this account, so it is a
-  // fallback only and never clears an open episode.
+  // fallback only: it is labelled relay-key-only and never produces a PASS.
   const weekSpanDays = utcWeekElapsedDays(opts.now);
   const weekSpan = sampledSpan === null && weekSpanDays > 0
     ? { burn: usageWeekly / weekSpanDays, spanDays: weekSpanDays, source: "week" as const }
@@ -192,12 +232,22 @@ export function evaluateOpenRouterCredits(
   const measured = span !== null;
   const dailyBurn = span && span.burn > 0 ? span.burn : null;
   const runwayDays = dailyBurn !== null ? remaining / dailyBurn : null;
-  const low = remaining <= 0 || (runwayDays !== null && runwayDays < OPENROUTER_LOW_RUNWAY_DAYS);
-  const watch = !low && runwayDays !== null && runwayDays < OPENROUTER_WATCH_RUNWAY_DAYS;
-  // Clear an open episode only on a real day-over-day measurement. When the
-  // span is unknown, or the first-run week-to-date fallback is all there is,
-  // the estimate is too short to say the balance recovered.
   const measuredFromSamples = sampledSpan !== null;
+  // A nearly empty balance can stall at zero spend once OpenRouter returns HTTP
+  // 402 on every call: treat it as low instead of passing on no measured burn.
+  const nearlyEmpty = remaining > 0 && remaining < NEARLY_EMPTY_ACCOUNT_USD;
+  // A top-up can clear a balance whose spend has stopped; without one, a flat
+  // sample window keeps an open episode and keeps reporting it as low.
+  const priorCredits = prior
+    .map((s) => s.credits)
+    .filter((c): c is number => typeof c === "number");
+  const creditsRose = priorCredits.length > 0 && totalCredits > Math.max(...priorCredits);
+  const stalledWithoutTopUp = previousEpisode !== null && measuredFromSamples && dailyBurn === null && !creditsRose;
+  const low = remaining <= 0 || nearlyEmpty || stalledWithoutTopUp || (runwayDays !== null && runwayDays < OPENROUTER_LOW_RUNWAY_DAYS);
+  const watch = !low && runwayDays !== null && runwayDays < OPENROUTER_WATCH_RUNWAY_DAYS;
+  // Clear an open episode only on a real account-wide sample measurement, and
+  // never on a flat zero-spend window unless a top-up raised total_credits.
+  const clearable = measuredFromSamples && (dailyBurn !== null || creditsRose);
   const episode = low
     ? {
         // Unique per episode: a same-day top-up can clear an episode and a later
@@ -205,12 +255,12 @@ export function evaluateOpenRouterCredits(
         eventKey: previousEpisode?.eventKey ?? `openrouter_credit_low_${opts.period}_${opts.now}`,
         seenAt: opts.now,
       }
-    : previousEpisode && !measuredFromSamples
+    : previousEpisode && !clearable
       ? { eventKey: previousEpisode.eventKey, seenAt: opts.now }
       : null;
 
   const spanLabel = span?.source === "week"
-    ? `the ${fmtSpan(span.spanDays)} since Monday`
+    ? `the ${fmtSpan(span.spanDays)} since Monday (relay key only)`
     : span
       ? `the last ${fmtSpan(span.spanDays)}`
       : null;
@@ -223,7 +273,9 @@ export function evaluateOpenRouterCredits(
     ? `${runwayDays.toFixed(1)} days left`
     : remaining <= 0
       ? "account is empty"
-      : burnText;
+      : nearlyEmpty
+        ? "account is nearly empty"
+        : burnText;
   const balanceText = `${fmtUsd(remaining)} left (${fmtUsd(totalCredits)} bought, ${fmtUsd(totalUsage)} used)`;
   const creditSummary = runwayDays === null ? balanceText : `${runwayText}: ${balanceText} at ${burnText}`;
   const keyLimitText =
@@ -248,8 +300,9 @@ export function evaluateOpenRouterCredits(
 
   return {
     ...base,
-    // Without a measured span the runway is unknown, not passed.
-    verdict: low ? "KILL" : watch ? "INCONCLUSIVE" : !measured ? "INCONCLUSIVE" : "PASS",
+    // Without a measured span the runway is unknown, not passed. The relay-key
+    // week-to-date fallback alone is never a PASS either.
+    verdict: low ? "KILL" : watch ? "INCONCLUSIVE" : !measured || span?.source === "week" ? "INCONCLUSIVE" : "PASS",
     needsAction: triggered.length > 0,
     cause: triggered.length > 0 ? creditSummary : undefined,
     nextAction: triggered.length > 0 ? TOP_UP : undefined,
@@ -269,7 +322,7 @@ export function evaluateOpenRouterCredits(
           { label: "Days of credit left", value: runwayDays === null ? burnText : runwayDays.toFixed(1) },
           { label: "Relay key limit remaining", value: keyLimitText },
         ],
-        note: `Days left divides the account balance by measured daily spend: the rise in the account's all-time total_usage between daily samples, over the actual elapsed time. Up to ${KEPT_SAMPLE_DAYS} days of samples are kept. The key's own limit can still show budget left when the account is empty.`,
+        note: `Days left divides the account balance by measured daily spend: the rise in the account's all-time total_usage between daily samples, over the actual elapsed time, using the higher of the window average and the rate since the latest earlier-day sample. Up to ${KEPT_SAMPLE_DAYS} days of samples are kept and older ones are dropped before burn is computed. Before an earlier account-wide sample exists, the estimate falls back to the relay key's own usage since Monday (relay key only) and cannot clear a low-balance episode. The key's own limit can still show budget left when the account is empty.`,
       },
     ],
     immediateAlerts,

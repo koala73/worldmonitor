@@ -239,12 +239,33 @@ describe("OpenRouter credit readout", () => {
     const facts = monday.detailSlots[0]!;
     expect(facts.kind).toBe("facts");
     if (facts.kind === "facts") {
-      expect(facts.rows).toContainEqual({ label: "Daily spend (measured)", value: "$18.00 a day over the 2 hours since Monday" });
+      expect(facts.rows).toContainEqual({
+        label: "Daily spend (measured)",
+        value: "$18.00 a day over the 2 hours since Monday (relay key only)",
+      });
     }
     expect(monday.snapshot).toEqual({
       episode: { eventKey: `openrouter_credit_low_2027-01-04_${at("2027-01-04")}`, seenAt: at("2027-01-04") },
-      samples: [{ day: "2027-01-04", at: at("2027-01-04"), usage: 2343.26 }],
+      samples: [{ day: "2027-01-04", at: at("2027-01-04"), usage: 2343.26, credits: 2360 }],
     });
+  });
+
+  test("never reports PASS from the relay-key week-to-date fallback alone", () => {
+    // A first run with a large balance and a low relay-key burn: the fallback
+    // leaves out other keys on the account, so it cannot certify a PASS.
+    const first = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 2360, totalUsage: 1000, usageWeekly: 1.5 })),
+      { period: "2027-01-04", now: at("2027-01-04") },
+    );
+    expect(first).toMatchObject({ verdict: "INCONCLUSIVE", needsAction: false, immediateAlerts: [] });
+    const facts = first.detailSlots[0]!;
+    expect(facts.kind).toBe("facts");
+    if (facts.kind === "facts") {
+      expect(facts.rows).toContainEqual({
+        label: "Daily spend (measured)",
+        value: expect.stringContaining("since Monday (relay key only)"),
+      });
+    }
   });
 
   test("measures elapsed hours between samples, not calendar days", () => {
@@ -274,6 +295,112 @@ describe("OpenRouter credit readout", () => {
     expect(ev.cause).toContain("$7.43 a day");
   });
 
+  test("drops samples older than eight days before calculating burn", () => {
+    // A sample from 31 days ago must not become the baseline: 30 days of failed
+    // reads leave it in store, and averaging over a month hides a recent spend spike.
+    const staleSample = { day: "2026-12-02", at: at("2026-12-02"), usage: 100 };
+    const ev = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 110, totalUsage: 106, usageWeekly: 6 })),
+      { period: TODAY, now: at(TODAY), previousSnapshot: { episode: null, samples: [staleSample] } },
+    );
+    // The stale 31-day sample is dropped, so burn comes from the week-to-date
+    // fallback ($6 over the 5.1 days since Monday = $1.18 a day) and $4 left is
+    // ~3.4 days, not the ~20.7 days / PASS the 31-day average would have reported.
+    expect(ev.verdict).not.toBe("PASS");
+    expect(ev.cause).toContain("$1.18 a day over the 5.1 days since Monday (relay key only)");
+    const kept = ev.snapshot as { samples: Array<{ day: string }> };
+    expect(kept.samples.map((s) => s.day)).toEqual([TODAY]);
+  });
+
+  test("first-day recompute keeps the earlier history as the baseline", () => {
+    // A first sampling day has no earlier period, so today's row is the only
+    // history. The recompute must still measure the earlier reading.
+    const ev = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 110, totalUsage: 106, usageWeekly: 0 })),
+      {
+        period: TODAY,
+        now: at(TODAY) + 60 * 60 * 1000,
+        currentSnapshot: {
+          episode: null,
+          samples: [{ day: TODAY, at: at(TODAY), usage: 100 }],
+        },
+      },
+    );
+    expect(ev).toMatchObject({ verdict: "KILL", needsAction: true });
+    expect(ev.cause).toContain("$144.00 a day over the last 1 hour");
+  });
+
+  test("ignores a zero-spend recompute minutes later when deciding whether to clear an episode", () => {
+    const open = { eventKey: "openrouter_credit_low_2027-01-02", seenAt: at(TODAY) };
+    const ev = evaluateOpenRouterCredits(
+      result(snapshot({ totalUsage: 2343.26 })),
+      {
+        period: TODAY,
+        now: at(TODAY) + 10 * 60 * 1000,
+        currentSnapshot: {
+          episode: open,
+          samples: [{ day: TODAY, at: at(TODAY), usage: 2343.26 }],
+        },
+      },
+    );
+    expect(ev.snapshot).toMatchObject({ episode: { eventKey: open.eventKey } });
+  });
+
+  test("uses a recent spend spike instead of averaging it away over a quiet week", () => {
+    // $1 a day for six days, then $20 in the last day, $30 left.
+    const quiet = Array.from({ length: 6 }, (_, i) => {
+      const day = addUtcDays(TODAY, -(7 - i));
+      return { day, at: at(day), usage: 2200 + i };
+    });
+    const yesterday = { day: addUtcDays(TODAY, -1), at: at(addUtcDays(TODAY, -1)), usage: 2205 };
+    const ev = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 2255, totalUsage: 2225 })),
+      { period: TODAY, now: at(TODAY), previousSnapshot: { episode: null, samples: [...quiet.slice(0, 5), yesterday] } },
+    );
+    // At $20 a day only 1.5 days remain, not the 8.1 days the window average gives.
+    expect(ev).toMatchObject({ verdict: "KILL", needsAction: true });
+    expect(ev.cause).toContain("1.5 days left");
+    expect(ev.cause).toContain("$20.00 a day");
+  });
+
+  test("does not pass a nearly empty account whose spend has stopped", () => {
+    // $0.50 left and flat samples: OpenRouter refuses calls with HTTP 402, so
+    // total_usage stops rising. The readout must stay low, not PASS.
+    const flat = Array.from({ length: 8 }, (_, i) => {
+      const day = addUtcDays(TODAY, -(7 - i));
+      return { day, at: at(day), usage: 2360, credits: 2360 };
+    });
+    const ev = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 2360.5, totalUsage: 2360 })),
+      { period: TODAY, now: at(TODAY), previousSnapshot: { episode: null, samples: flat } },
+    );
+    expect(ev).toMatchObject({ verdict: "KILL", needsAction: true });
+    expect(ev.primaryValue).toContain("$0.50 left");
+  });
+
+  test("keeps an open low episode on flat samples unless credits rose", () => {
+    // Spend has stopped (HTTP 402) with $2 left; the flat window must not clear
+    // the open episode until total_credits rises.
+    const open = { eventKey: "openrouter_credit_low_2027-01-01", seenAt: at("2027-01-01") };
+    const flat = Array.from({ length: 7 }, (_, i) => {
+      const day = addUtcDays(TODAY, -(7 - i));
+      return { day, at: at(day), usage: 2358, credits: 2360 };
+    });
+    const stalled = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 2360, totalUsage: 2358 })),
+      { period: TODAY, now: at(TODAY), previousSnapshot: { episode: open, samples: flat } },
+    );
+    expect(stalled).toMatchObject({ verdict: "KILL", needsAction: true });
+    expect(stalled.immediateAlerts[0]?.eventKey).toBe(open.eventKey);
+
+    const toppedUp = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 2460, totalUsage: 2358 })),
+      { period: TODAY, now: at(TODAY), previousSnapshot: { episode: open, samples: flat } },
+    );
+    expect(toppedUp).toMatchObject({ verdict: "PASS", immediateAlerts: [] });
+    expect(toppedUp.snapshot).toMatchObject({ episode: null });
+  });
+
   test("reports unknown runway, not a false PASS, when no span has been measured yet", () => {
     // Exactly Monday 00:00 UTC: zero elapsed time and no earlier sample.
     const first = evaluateOpenRouterCredits(result(snapshot({ usageWeekly: 0 })), {
@@ -285,7 +412,7 @@ describe("OpenRouter credit readout", () => {
     expect(first.primaryValue).toContain("spend unknown");
     expect(first.snapshot).toEqual({
       episode: null,
-      samples: [{ day: "2027-01-04", at: Date.parse("2027-01-04T00:00:00Z"), usage: 2343.26 }],
+      samples: [{ day: "2027-01-04", at: Date.parse("2027-01-04T00:00:00Z"), usage: 2343.26, credits: 2360 }],
     });
 
     // A prior open episode is kept while runway is unknown instead of being cleared.
@@ -383,7 +510,7 @@ describe("OpenRouter credit readout", () => {
     const res = await fetchOpenRouterCreditSnapshot({
       env: { OPENROUTER_API_KEY: "sk-or-relay", OPENROUTER_MANAGEMENT_API_KEY: "sk-or-mgmt" },
       fetchImpl: async (url, init) => {
-        calls.push({ url, auth: String((init?.headers as Record<string, string>).Authorization) });
+        calls.push({ url, auth: String((init?.headers as Record<string, string> | undefined)?.Authorization) });
         return Response.json(
           url === OPENROUTER_CREDITS_URL
             ? { data: { total_credits: 2360, total_usage: 2343.26 } }
@@ -403,7 +530,7 @@ describe("OpenRouter credit readout", () => {
     await fetchOpenRouterCreditSnapshot({
       env: { OPENROUTER_API_KEY: "sk-or-relay" },
       fetchImpl: async (url, init) => {
-        seen.push(`${url} ${String((init?.headers as Record<string, string>).Authorization)}`);
+        seen.push(`${url} ${String((init?.headers as Record<string, string> | undefined)?.Authorization)}`);
         return Response.json(
           url === OPENROUTER_CREDITS_URL
             ? { data: { total_credits: 10, total_usage: 1 } }
