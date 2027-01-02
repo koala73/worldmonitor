@@ -15,7 +15,16 @@ import { isStateAffiliatedSource } from '../shared/source-provenance.ts';
 import { getOutletProfile } from '../server/_shared/outlet-profile.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const profiles = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/outlet-profile.json'), 'utf8'));
+const telegramChannels = JSON.parse(readFileSync(join(repoRoot, 'data/telegram-channels.json'), 'utf8'));
+const telegramProfiles = Object.fromEntries(
+  (Object.values(telegramChannels.channels).flat() as { label: string; outlet?: object }[])
+    .filter((channel) => channel.outlet)
+    .map((channel) => [channel.label, channel.outlet]),
+);
+const profiles = {
+  ...JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/outlet-profile.json'), 'utf8')),
+  ...telegramProfiles,
+};
 const iso2 = Object.keys(JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/iso2-to-region.json'), 'utf8')));
 const validCountries = new Set([...iso2, 'INTL', 'EU']);
 
@@ -66,6 +75,7 @@ describe('outlet profile registry', () => {
   it('serves the reviewed entry through the server loader', () => {
     const [name, entry] = Object.entries(profiles).find(([key]) => !key.startsWith('_'))!;
     assert.deepEqual(getOutletProfile(name), entry);
+    assert.deepEqual(getOutletProfile('Market News Feed'), telegramProfiles['Market News Feed']);
     assert.equal(getOutletProfile('No Such Outlet'), null);
   });
 });
