@@ -22,6 +22,7 @@ beforeEach(async () => {
   delete process.env.WORLDMONITOR_VALID_KEYS;
   delete process.env.VERCEL;
   delete process.env.VERCEL_ENV;
+  delete process.env.TREG_TOKEN;
   process.env.WS_RELAY_URL = 'https://relay.example';
   delete process.env.LOCAL_API_MODE;
   process.env.WM_SESSION_SECRET = 'synthetic-aviation-news-session-secret';
