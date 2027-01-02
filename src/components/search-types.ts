@@ -54,6 +54,8 @@ export interface SearchableSource {
     publishedAt?: number;
     /** Other outlets already folded into this row by the server. */
     otherSources?: readonly string[];
+    /** Not a row: its outlets belong to the listed headline with this id or title. */
+    joinOnly?: boolean;
     data: unknown;
   }[];
 }

@@ -1297,6 +1297,9 @@ export interface ParseResult {
   // Fresh (<= ALERT_POOL_WINDOW_MS) beyond-cap English entries retained for
   // the alert pool (#11492) without adding extra Redis reads on digest builds.
   alertOverflowItems?: AlertOverflowItem[];
+  // The other beyond-cap entries as fresh as those, in any language: no use to
+  // the alert pool, but Cmd+K searches them (#13290).
+  searchOverflowItems?: AlertOverflowItem[];
   parsedTotal: number;     // titled blocks attempted within the dashboard cap
   droppedUndated: number;  // dashboard entries with empty/unparseable/future dates
   droppedFeedCap?: number; // #4920: items beyond ITEMS_PER_FEED, previously uncounted
@@ -1960,6 +1963,7 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   const items: ParsedItem[] = [];
   const countryItems: NonNullable<ParseResult['countryItems']> = [];
   const alertOverflowItems: AlertOverflowItem[] = [];
+  const searchOverflowItems: AlertOverflowItem[] = [];
   const retainCountryItems = variant === 'full';
   let parsedTotal = 0;
   let droppedUndated = 0;
@@ -2003,10 +2007,9 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // dropped with no counter anywhere — fully invisible.
   const droppedFeedCap = Math.max(0, matches.length - ITEMS_PER_FEED);
 
-  const parseLimit = retainCountryItems || retainAlertOverflow ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
   // One log line per feed for gated pool links: a deep pool can drop dozens.
   const poolLinkDrops = new Map<string, number>();
-  for (const [index, block] of matches.slice(0, parseLimit).entries()) {
+  for (const [index, block] of matches.slice(0, COUNTRY_ITEMS_PER_FEED).entries()) {
     const blockLower = asciiLower(block);
     const forDigest = index < ITEMS_PER_FEED;
 
@@ -2060,14 +2063,13 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
     // identity bound.
     const originPublisher = originPublisherTrusted ? extractedOriginPublisher : '';
     if (!forDigest) {
-      const wantAlertOverflow = retainAlertOverflow
-        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED
-        && publishedAt >= alertWindowCutoff;
-      if (!retainCountryItems && !wantAlertOverflow) {
+      const fresh = publishedAt >= alertWindowCutoff;
+      const wantAlertOverflow = fresh && retainAlertOverflow
+        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED;
+      if (!retainCountryItems && !fresh) {
         // Matches are sorted newest-first, so once a non-channel-dated feed
-        // ages past ALERT_POOL_WINDOW_MS (or fills its overflow cap) nothing
-        // later in the feed can qualify.
-        if (!feed.channelDated || alertOverflowItems.length >= ALERT_OVERFLOW_MAX_PER_FEED) break;
+        // ages past ALERT_POOL_WINDOW_MS nothing later in it can qualify.
+        if (!feed.channelDated) break;
         continue;
       }
 
@@ -2095,6 +2097,17 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
             originPublisher, originPublisherTrusted,
           });
         }
+        const overflowItem: AlertOverflowItem = {
+          source: feed.name,
+          title,
+          link,
+          linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
+          publishedAt,
+          originPublisher,
+          originPublisherTrusted,
+          lang: feed.lang ?? 'en',
+        };
+        let forAlerts = false;
         if (wantAlertOverflow) {
           const itemCredSource = resolveCredibilitySourceName({
             source: feed.name,
@@ -2103,26 +2116,14 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
           });
           if (declaredSourceTier(itemCredSource) !== 4) {
             const description = extractDescription(block, isAtom, title, blockLower);
-            if (
-              !classifyOpinion({ title, link, description, publishedAt })
+            forAlerts = !classifyOpinion({ title, link, description, publishedAt })
               && !classifyFeelGood({ title, link, description })
               && !classifyEphemeralLiveCoverage({ title, link, description })
-              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name)
-            ) {
-              alertOverflowItems.push({
-                source: feed.name,
-                title,
-                link,
-                linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
-                publishedAt,
-                originPublisher,
-                originPublisherTrusted,
-                lang: feed.lang ?? 'en',
-              });
-            }
+              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name);
           }
         }
-        continue;
+        if (forAlerts) alertOverflowItems.push(overflowItem);
+        else if (fresh && link) searchOverflowItems.push(overflowItem);
       }
       continue;
     }
@@ -2210,12 +2211,13 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // Keep dashboard health counters even when its dated items are empty.
   // Later country entries can survive an untitled first-five window; retain
   // them while preserving the digest's empty-result counters and short TTL.
-  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0) return null;
+  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0 && searchOverflowItems.length === 0) return null;
   return {
     items, parsedTotal, droppedUndated,
     ...(parsedTotal > 0 ? { droppedFeedCap } : {}),
     ...(retainCountryItems ? { countryItems } : {}),
     ...(alertOverflowItems.length > 0 ? { alertOverflowItems } : {}),
+    ...(searchOverflowItems.length > 0 ? { searchOverflowItems } : {}),
   };
 }
 
@@ -4896,6 +4898,7 @@ async function buildDigest(
             feedName: feed.name,
             items: result.items,
             alertOverflowItems: result.alertOverflowItems ?? [],
+            searchOverflowItems: result.searchOverflowItems ?? [],
             droppedUndated: result.droppedUndated,
             droppedFeedCap: result.droppedFeedCap ?? 0,
           },
@@ -4906,12 +4909,14 @@ async function buildDigest(
     await depthWarming;
 
     const allAlertOverflow: AlertOverflowItem[] = [];
+    const allSearchOverflow: AlertOverflowItem[] = [];
     for (const { value } of attempts.fulfilled) {
-      const { category, feedName, items, alertOverflowItems, droppedUndated, droppedFeedCap } = value;
+      const { category, feedName, items, alertOverflowItems, searchOverflowItems, droppedUndated, droppedFeedCap } = value;
       const existing = results.get(category) ?? [];
       existing.push(...items);
       results.set(category, existing);
       if (alertOverflowItems.length > 0) allAlertOverflow.push(...alertOverflowItems);
+      if (searchOverflowItems.length > 0) allSearchOverflow.push(...searchOverflowItems);
       ledgerDrops.undated += droppedUndated;
       ledgerDrops.perFeedCap += droppedFeedCap;
       if (droppedFeedCap > 0) feedCapDrops.set(feedName, (feedCapDrops.get(feedName) ?? 0) + droppedFeedCap);
@@ -5184,9 +5189,9 @@ async function buildDigest(
     // category cap. Runs alongside story tracking within the same deadline.
     const publisherCoverageWrite = recordPublisherCoverage(servableItems, allSliced, buildStart, storyTrackingDeadlineAt)
       .catch((err: unknown) => console.warn('[digest] publisher coverage unavailable:', err));
-    const servableOverflow = revokedUrls.size === 0
-      ? allAlertOverflow
-      : allAlertOverflow.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
+    const notRevoked = (item: AlertOverflowItem): boolean => typeof item.link !== 'string' || !revokedUrls.has(item.link);
+    const servableOverflow = allAlertOverflow.filter(notRevoked);
+    const unservedOverflow = [...servableOverflow, ...allSearchOverflow.filter(notRevoked)];
     const poolWrite = (lang === 'en'
       ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt, servableOverflow)
       : recordLabelPool(servableItems, variant, lang, now, storyTrackingDeadlineAt))
@@ -5223,7 +5228,7 @@ async function buildDigest(
     // the platform finishes it after the response. Without one (tests, self-host
     // without waitUntil) it runs detached.
     const unservedWrite = new Promise<void>((resolve) => setTimeout(resolve, 0))
-      .then(() => recordUnservedHeadlines(servableItems, allSliced, servableOverflow, variant, lang, now));
+      .then(() => recordUnservedHeadlines(servableItems, allSliced, unservedOverflow, variant, lang, now));
     getUsageScope()?.ctx?.waitUntil(unservedWrite);
 
     // Record changes before persisting the new labels: a story whose entry

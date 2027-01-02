@@ -1,4 +1,5 @@
 import type { Command } from '@/config/commands';
+import { headlineTitleKey } from '@/shared/headline-title-key';
 import { isSameStory } from '@/shared/same-story';
 import { publisherFamilyFor } from '../../shared/publisher-families.js';
 import {
@@ -73,7 +74,8 @@ export function searchSourceItemsEqual(
     return next !== undefined
       && item.id === next.id
       && item.title === next.title
-      && item.searchText === next.searchText;
+      && item.searchText === next.searchText
+      && item.joinOnly === next.joinOnly;
   });
 }
 
@@ -282,6 +284,12 @@ function resultPerTypeLimit(type: SearchResultType, isMobile: boolean): number {
   return 3;
 }
 
+/** Whether a row already has an article of this publisher; a second one is a row of its own. */
+function namesPublisher(sources: readonly string[], source: string): boolean {
+  const family = publisherFamilyFor(source);
+  return sources.some((name) => publisherFamilyFor(name) === family);
+}
+
 /** Outlet names, one per publisher: two desks of one newsroom are one source. */
 function onePerPublisher(names: readonly string[]): string[] {
   const byFamily = new Map<string, string>();
@@ -311,7 +319,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
     };
   }
 
-  const byType = new Map<SearchResultType, (SearchResult & { _score: number; _publishedAt?: number; _sources?: string[] })[]>();
+  const byType = new Map<SearchResultType, (SearchResult & { _score: number; _publishedAt?: number; _sources?: string[]; _joinOnly?: boolean })[]>();
   let flightCallsign: string | null = null;
   const flightArg = query.startsWith('flight ') ? query.slice(7).trim() : '';
   const flightPrefixAllowed = (
@@ -398,6 +406,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
           : 1,
         _publishedAt: item.publishedAt ?? 0,
         _sources: [item.matchSubtitle ?? '', ...(item.otherSources ?? [])].filter(Boolean),
+        _joinOnly: item.joinOnly,
       };
       if (!options.isResultVisible({
         type: result.type,
@@ -439,13 +448,16 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
         const headline = { title: match.title, source: match._sources?.[0] ?? '', publishedAt: match._publishedAt ?? 0 };
         const sources = onePerPublisher(match._sources ?? []);
         // A title typed or pasted whole is listed as itself.
-        const story = match._score < 3 ? stories.find((listed) => isSameStory(listed, headline)) : undefined;
+        const story = match._joinOnly
+          ? stories.find(({ result, title }) => result.id === match.id || headlineTitleKey(title) === headlineTitleKey(match.title))
+            ?? stories.find((listed) => isSameStory(listed, headline))
+          : match._score < 3 ? stories.find((listed) => !namesPublisher(listed.sources, headline.source) && isSameStory(listed, headline)) : undefined;
         if (story) {
           story.sources = onePerPublisher([...story.sources, ...sources]);
           if (story.sources.length > 1) story.result.storySources = story.sources;
           continue;
         }
-        if (acceptedForType >= resultPerTypeLimit(type, options.isMobile)) continue;
+        if (match._joinOnly || acceptedForType >= resultPerTypeLimit(type, options.isMobile)) continue;
         if (sources.length > 1) candidate.result.storySources = sources;
         stories.push({ ...headline, result: candidate.result, sources });
       }

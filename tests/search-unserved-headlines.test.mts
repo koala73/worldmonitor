@@ -162,10 +162,66 @@ describe('headlines the digest had no slot for', () => {
     }
   });
 
+  it('applies the 24 hours to an index read before the row reached them', async () => {
+    await writeHeadlineHistory([THIRD_TREMOR], 'full', 'en', Date.now());
+    await unserved([SWEIHAN_GULF]);
+    mock.timers.setTime(NOW + 24 * HOUR - 20_000);
+    assert.equal((await find('abu dhabi')).headlines.length, 2);
+    // The same minute's memoized index: no second read.
+    mock.timers.setTime(NOW + 24 * HOUR + 20_000);
+    assert.deepEqual((await find('abu dhabi')).headlines.map(h => h.link), [THIRD_TREMOR.link], 'the served row keeps its seven days');
+  });
+
+  it('keeps a served row for its own window when a later build fetched it without serving it', async () => {
+    await writeHeadlineHistory([SWEIHAN_GULF], 'full', 'en', Date.now());
+    mock.timers.setTime(NOW + HOUR);
+    await unserved([SWEIHAN_GULF]);
+    for (const sinceUnserved of [24 * HOUR - 20_000, 24 * HOUR + 20_000, 48 * HOUR]) {
+      mock.timers.setTime(NOW + HOUR + sinceUnserved);
+      assert.deepEqual((await find('nepali')).headlines.map(h => h.link), [SWEIHAN_GULF.link], `${sinceUnserved} ms`);
+    }
+  });
+
   it('drops a revoked row', async () => {
     await unserved([SWEIHAN_GULF]);
     revoked = [SWEIHAN_GULF.link];
     assert.deepEqual((await find('nepali')).headlines, []);
+  });
+});
+
+describe('rows past the per-feed cap', () => {
+  const item = (title: string, link: string, ageMin: number) =>
+    `<item><title>${title}</title><link>${link}</link><pubDate>${new Date(NOW - ageMin * 60_000).toUTCString()}</pubDate></item>`;
+  const parse = (feed: { name: string; url: string; lang?: string }, host: string, late: [string, number][], variant = 'full') => {
+    const xml = `<rss><channel>${[
+      ...Array.from({ length: 5 }, (_, i) => item(`Titre ordinaire ${i}`, `https://${host}/top-${i}`, i + 1)),
+      ...late.map(([title, age], i) => item(title, `https://${host}/late-${i}`, age)),
+    ].join('')}</channel></rss>`;
+    const parsed = digest.parseRssXml(xml, feed, variant)!;
+    return [...(parsed.alertOverflowItems ?? []), ...(parsed.searchOverflowItems ?? [])];
+  };
+  const FRANCEINFO = { name: 'Franceinfo', url: 'https://www.franceinfo.fr/titres.rss', lang: 'fr' };
+  const BBC = { name: 'BBC World', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' };
+
+  it('are kept in every language and edition', async () => {
+    for (const variant of ['full', 'tech']) {
+      const rows = parse(FRANCEINFO, 'www.franceinfo.fr', [['Un drone abattu au-dessus de Toulon', 20], ['Vieille nouvelle', 7 * 60]], variant);
+      assert.deepEqual(rows.map(r => r.title), ['Un drone abattu au-dessus de Toulon'], variant);
+      hashes.clear();
+      history.resetPools();
+      await unserved([], [], rows, 'fr');
+      assert.deepEqual((await find('drone toulon', HEADLINE_HISTORY_FREE_HOURS, 'fr')).headlines.map(h => h.source), ['Franceinfo'], variant);
+    }
+  });
+
+  it('are kept when they are no use to the alert pool, each once', () => {
+    const late: [string, number][] = [
+      ['BBC at scene in Kyiv neighbourhood after deadly daytime Russian attack', 8],
+      ['Opinion: Why sanctions are reshaping trade', 10],
+      ['WATCH LIVE: Parliament questions', 11],
+    ];
+    assert.deepEqual(parse(BBC, 'www.bbc.co.uk', late).map(r => r.title), late.map(([title]) => title));
+    assert.deepEqual(parse(BBC, 'phish.example', late), [], 'off-publisher links stay out');
   });
 });
 
@@ -176,13 +232,14 @@ describe('a digest build', () => {
     const feeds = VARIANT_FEEDS.full!.middleeast!.filter(feed => !feed.lang || feed.lang === 'en');
     const khaleej = feeds.find(feed => feed.name === 'Khaleej Times')!;
     const values = new Map<string, unknown>();
-    const store = (feed: typeof khaleej, items: unknown[]) => values.set(rssFeedCacheKey('full', feed.url),
-      encodeFeedEntry({ items, parsedAt: NOW, parsedTotal: items.length, droppedUndated: 0 }));
+    const store = (feed: typeof khaleej, items: unknown[], searchOverflowItems: unknown[] = []) => values.set(rssFeedCacheKey('full', feed.url),
+      encodeFeedEntry({ items, searchOverflowItems, parsedAt: NOW, parsedTotal: items.length, droppedUndated: 0 }));
     const parsed = (source: string, title: string, link: string, publishedAt: number) => ({
       source, title, link, publishedAt, isAlert: false, level: 'info', category: 'general', confidence: 0.5,
       classSource: 'keyword', importanceScore: 10, corroborationCount: 1, lang: 'en', description: '',
     });
-    store(khaleej, [parsed('Khaleej Times', SWEIHAN_KHALEEJ.title, SWEIHAN_KHALEEJ.link, SWEIHAN_KHALEEJ.publishedAt)]);
+    store(khaleej, [parsed('Khaleej Times', SWEIHAN_KHALEEJ.title, SWEIHAN_KHALEEJ.link, SWEIHAN_KHALEEJ.publishedAt)],
+      [row('Khaleej Times', 'Opinion: Why the UAE stays calm under fire', 'https://www.khaleejtimes.com/opinion/calm', '2027-01-02T05:00:00Z')]);
     const fillers = feeds.filter(feed => ['BBC Middle East', 'Al Jazeera', 'Guardian ME', 'The National', 'Gulf News', 'Times of Israel', 'Haaretz', 'Arab News'].includes(feed.name)).slice(0, 5);
     assert.equal(fillers.length, 5);
     fillers.forEach((feed, f) => store(feed, Array.from({ length: 5 }, (_, i) =>
@@ -218,6 +275,7 @@ describe('a digest build', () => {
     await Promise.allSettled(tasks);
     history.resetPools();
     assert.deepEqual((await find('sweihan', HEADLINE_HISTORY_FREE_HOURS)).headlines.map(h => h.link), [SWEIHAN_KHALEEJ.link]);
+    assert.equal((await find('calm under fire', HEADLINE_HISTORY_FREE_HOURS)).headlines.length, 1, 'past the feed cap');
   });
 });
 
@@ -234,6 +292,7 @@ describe('one row per story', () => {
   it('keeps events apart that share most of their words', () => {
     assert.equal(near("Earthquake of 2.2-magnitude recorded in Abu Dhabi's Ghuwaifat", QUAKES[0]!.title), false, 'another magnitude');
     assert.equal(near('138 earthquakes recorded in Kanlaon Volcano', '212 earthquakes recorded in Kanlaon Volcano'), false, 'another count');
+    assert.equal(near('Abu Dhabi reports 1 killed and 2 injured after falling debris hits residential building', 'Abu Dhabi reports 1 killed and 3 injured after falling debris hits residential building'), false, 'one shared count, one different');
     assert.equal(near('Dubai: 1 killed, 2 injured by debris', 'Abu Dhabi: 1 killed, 2 injured by debris'), false, 'another place');
     assert.equal(near(SWEIHAN_GULF.title, "Dubai: 1 Indian national dead, 2 injured by debris caused by Iran's attack"), false);
     assert.equal(near(SWEIHAN_KHALEEJ.title, 'One killed and three injured in the UAE after interception debris falls on buildings'), false);
@@ -255,6 +314,50 @@ describe('one row per story', () => {
     ], 'full', 'en', Date.now());
     const links = (await find('iran')).headlines.map(h => h.link);
     assert.ok(links.includes('https://www.cnbc.com/b'), `the markets story stays listed: ${links}`);
+  });
+
+  it('reads numbers in any script', () => {
+    assert.equal(near('زلزال بقوة ٢٫٢ درجة يضرب أبوظبي اليوم', 'زلزال بقوة ٢٫٤ درجة يضرب أبوظبي اليوم'), false, 'Arabic digits');
+    assert.equal(near('زلزال بقوة ٢٫٤ درجة يضرب أبوظبي اليوم', 'زلزال بقوة 2.4 درجة يضرب أبوظبي اليوم'), true, 'one number, two scripts');
+    assert.equal(near('दिल्ली में ३ मंजिला इमारत गिरी, राहत कार्य जारी', 'दिल्ली में ५ मंजिला इमारत गिरी, राहत कार्य जारी'), false, 'Devanagari digits');
+  });
+
+  it('lists a second article of a publisher the row already names', async () => {
+    const second = row('Gulf News', `${QUAKES[1]!.title} today`, 'https://gulfnews.com/quake-24-b', '2026-12-31T03:40:00Z');
+    await writeHeadlineHistory([...QUAKES, second], 'full', 'en', Date.now());
+    const { headlines } = await find('abu dhabi');
+    assert.deepEqual(headlines.map(h => [h.link, h.otherSources]), [
+      [QUAKES[0]!.link, ['Gulf News', 'Khaleej Times']],
+      [second.link, []],
+    ]);
+  });
+
+  it('counts outlets that ran the identical headline, and still lists the title once', async () => {
+    const title = 'Abu Dhabi reports one person hurt by falling debris on building';
+    await writeHeadlineHistory([
+      row('AP News', title, 'https://apnews.com/d', '2027-01-02T06:30:00Z'),
+      row('BBC World', title, 'https://www.bbc.co.uk/d', '2027-01-02T06:20:00Z'),
+      row('BBC World', title, 'https://www.bbc.co.uk/d2', '2027-01-02T06:10:00Z'),
+      row('CNN World', title, 'https://www.cnn.com/d', '2026-12-30T06:10:00Z'),
+    ], 'full', 'en', Date.now());
+    const result = await find('falling debris');
+    assert.equal(result.headlines.length, 1);
+    assert.equal(result.searchedHeadlines, 1, 'titles, not copies');
+    assert.deepEqual([result.headlines[0]!.source, result.headlines[0]!.otherSources], ['AP News', ['BBC World']], 'another day is another report');
+  });
+
+  it('still joins a headline that only leaves a number out', () => {
+    assert.equal(near('Abu Dhabi reports 1 killed and 2 injured after falling debris hits residential building', 'Abu Dhabi reports 1 killed after falling debris hits residential building'), true);
+  });
+
+  it('lists a headline typed whole first and as itself, whatever newer copy contains it', async () => {
+    const asked = row('CNN World', 'US, Israel launch new strikes on Iran - CNN World', 'https://www.cnn.com/c', '2027-01-01T23:52:00Z');
+    await writeHeadlineHistory([
+      asked,
+      row('AP News', 'US, Israel launch new strikes on Iran overnight', 'https://apnews.com/a', '2027-01-02T05:41:00Z'),
+    ], 'full', 'en', Date.now());
+    const { headlines } = await find('us israel launch new strikes on iran');
+    assert.deepEqual(headlines.map(h => [h.link, h.otherSources]), [[asked.link, ['AP News']]]);
   });
 
   it('lists the wording that was asked for', async () => {

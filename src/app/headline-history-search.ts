@@ -212,10 +212,12 @@ export class HeadlineHistorySearch {
       if (!this.deps.isOpenable(headline.link)) continue;
       const title = withoutOwnSourceSuffix(decodeHtmlEntities(headline.title), headline.source);
       const titleKey = headlineTitleKey(title);
-      // One row per title: where the loaded item is listed too it wins,
-      // because selecting it scrolls to the story in its panel.
-      if (!titleKey || seen.has(titleKey) || this.deps.isLoadedMatch(titleKey, query, headline.link)) continue;
+      if (!titleKey || seen.has(titleKey)) continue;
       seen.add(titleKey);
+      // One row per title: where the loaded item is listed too it wins,
+      // because selecting it scrolls to the story in its panel. The server row
+      // then only adds the outlets it stands for.
+      const joinOnly = this.deps.isLoadedMatch(titleKey, query, headline.link);
       const age = headline.publishedAt > 0 ? this.deps.formatAge(new Date(headline.publishedAt)) : '';
       const data: HeadlineHistoryResultData = {
         link: headline.link,
@@ -233,12 +235,13 @@ export class HeadlineHistorySearch {
         searchText: query,
         publishedAt: headline.publishedAt,
         otherSources: headline.otherSources,
+        joinOnly,
         data,
       });
     }
     if (items.length === 0 && !this.published) return;
     this.published = items.length > 0;
-    const listedLinks = items.map((item) => item.id).join('\n');
+    const listedLinks = items.map((item) => `${item.joinOnly ? '+' : ''}${item.id}`).join('\n');
     const changed = listedLinks !== this.listedLinks;
     this.listedLinks = listedLinks;
     this.deps.publish(items, refresh === 'if-changed' ? changed : refresh);

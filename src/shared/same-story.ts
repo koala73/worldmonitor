@@ -8,13 +8,17 @@ import { publisherFamilyFor } from '../../shared/publisher-families.js';
  *
  * Similarity is the pipeline's own definition (shared/story-identity.js), held
  * to more than the digest holds it to, because here a wrong merge hides a row:
- *   - numbers must not contradict. The vectors put a 2.2 and a 2.4 magnitude
+ *   - numbers must not contradict: each title giving a number the other lacks
+ *     is two reports ("1 killed, 2 injured" and "1 killed, 3 injured"), one
+ *     title giving fewer is not. The vectors put a 2.2 and a 2.4 magnitude
  *     quake in one town at 0.85, well over the threshold.
  *   - publication within a day. The same words on another day are another event.
  *   - two publishers. One publisher's near-identical titles are mostly separate
  *     items: on a week of full/en history 1,223 of 1,747 such pairs were
  *     templates ("Gold Rate Today in Delhi"), and others were opposites ("FAA
  *     eases", "FAA extends Cuba airspace"). Across publishers it was 20 of 2,905.
+ * A caller that keeps a row for several outlets also keeps to one article per
+ * publisher in it, for the same reason.
  * Callers compare with the listed row only, never through a third headline: the
  * digest's clusters chain, and would fold 35 Iran headlines into one.
  */
@@ -31,13 +35,26 @@ const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'sev
 const NUMBER_RE = new RegExp(`\\d+(?:[.,]\\d+)*|\\b(?:${NUMBER_WORDS.join('|')})\\b`, 'g');
 const MAX_REMEMBERED_TITLES = 1000;
 
+/** Digits of any script as 0-9: a script's digits are consecutive code points, zero first. */
+function asciiDigits(text: string): string {
+  return text
+    .replace(/(?![0-9])\p{Nd}/gu, (digit) => {
+      const code = digit.codePointAt(0)!;
+      let first = code;
+      while (/\p{Nd}/u.test(String.fromCodePoint(first - 1))) first -= 1;
+      return String((code - first) % 10);
+    })
+    .replace(/\u066B/g, '.')
+    .replace(/\u066C/g, ',');
+}
+
 interface TitleFeatures { vector: StoryVector | null; numbers: Set<number> }
 const features = new Map<string, TitleFeatures>();
 
 function titleFeatures(title: string): TitleFeatures {
   let known = features.get(title);
   if (!known) {
-    const numbers = new Set((title.toLowerCase().match(NUMBER_RE) ?? []).map((text) => {
+    const numbers = new Set((asciiDigits(title.toLowerCase()).match(NUMBER_RE) ?? []).map((text) => {
       const word = NUMBER_WORDS.indexOf(text);
       return word >= 0 ? word : Number(text.replace(/,/g, ''));
     }));
@@ -55,6 +72,6 @@ export function isSameStory(a: StoryHeadline, b: StoryHeadline): boolean {
   const left = titleFeatures(a.title);
   const right = titleFeatures(b.title);
   if (!left.vector || !right.vector) return false;
-  if (left.numbers.size > 0 && right.numbers.size > 0 && ![...left.numbers].some((n) => right.numbers.has(n))) return false;
+  if ([...left.numbers].some((n) => !right.numbers.has(n)) && [...right.numbers].some((n) => !left.numbers.has(n))) return false;
   return cosineSimilarity(left.vector, right.vector) >= STORY_SIMILARITY_THRESHOLD;
 }

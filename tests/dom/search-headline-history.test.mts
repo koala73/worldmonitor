@@ -182,6 +182,36 @@ describe('Cmd+K headline history', () => {
     ]);
   });
 
+  it.each(['desktop', 'mobile'] as const)('keeps the outlets of a server row whose headline is already loaded (%s)', async (viewport) => {
+    loadedNews = ["Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat", ...Array.from({ length: 6 }, (_, i) => `Notice ${i + 10} in Abu Dhabi`)];
+    serverAnswers.set('abu dhabi', [
+      { ...headline(loadedNews[0]!, 'https://www.thenationalnews.com/q', 'The National', 5), otherSources: ['Gulf News', 'Khaleej Times'] },
+    ]);
+    openModal(viewport);
+    modal!.registerSource('news', loadedNews.map((title, i) => ({
+      id: `https://loaded.example/${i}`, title, subtitle: 'The National', matchSubtitle: 'The National',
+      publishedAt: NOW - (5 + i) * HOUR, data: { link: `https://loaded.example/${i}` },
+    })));
+    await search('abu dhabi');
+    const quakes = rows().filter((row) => row.title === loadedNews[0]);
+    expect(quakes.map((row) => row.subtitle)).toEqual(['The National · 3 sources']);
+
+    // The server row is listed itself once the loaded one leaves the dashboard.
+    replaceLoadedNews([]);
+    expect(rows().map((row) => row.subtitle)).toEqual(['The National · 5h ago · 3 sources']);
+  });
+
+  it('never lists a server row kept only for its outlets', async () => {
+    loadedNews = ['Rates held at 4.5%'];
+    serverAnswers.set('rates', [{ ...headline(loadedNews[0]!, 'https://www.reuters.com/rates'), otherSources: ['AP News'] }]);
+    openModal();
+    await search('rates');
+    expect(rows().map((row) => row.title)).toEqual([loadedNews[0]]);
+    modal!.registerSource('news', []);
+    modal!.refreshResultsInBackground();
+    expect(rows()).toEqual([]);
+  });
+
   it('finds a headline that is not loaded, with its publisher and age', async () => {
     loadedNews = ['Rates held at 4.5%'];
     serverAnswers.set('hormuz', [headline('Strait of Hormuz tanker seized by patrol boats', 'https://www.reuters.com/hormuz')]);
