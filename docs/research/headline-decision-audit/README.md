@@ -25,6 +25,8 @@ All three run in `enrichWithAiCache` in `server/worldmonitor/news/v1/list-feed-d
 
 Two more kinds give context. `promo` is a headline the diplomacy rule raised to high. `kw` is a served headline with a critical or high keyword level and no label, published more than 6 hours earlier, which is past the window in which the relay asks the LLM. `llm` is a headline the LLM labelled critical or high that no rule changed; it is the denominator.
 
+A row's kind names the rule that fired, not what the reader saw. The diplomacy promotion runs after the three rules, so a headline the cap took from high to medium can be raised back to high. Its row is still `cap`, with `a` equal to `l`. A reader of the hash compares `a` with `l` before counting a row as a case for its rule.
+
 ## What is recorded
 
 Only the full English digest is recorded, and only for a build the digest gate accepts. A build that is discarded writes nothing.
@@ -53,7 +55,7 @@ A build whose response deadline has passed writes nothing. Otherwise its counter
 
 The `headline-decisions` section of the daily readout email (`convex/readouts/specs/headlineDecisions.ts`) reads the previous UTC day:
 
-- Counts for each rule, how many cap cases reached the dashboard, and how many were left out of their category because of the cap.
+- Counts for each rule, how many cap cases reached the dashboard, and how many were left out of their category because of the cap. A rule row shown at the LLM's level is counted under the diplomacy promotion that raised it, not under the rule, and a cap case first served at the LLM's level is not counted as having reached the dashboard.
 - Every cap, lock and retrospective case as a list with both levels, the source and the time. Ten per list, newest first; cap cases the LLM labelled critical come first.
 - How many headlines sent as a critical alert the keyword cap or the retrospective rule held below high on the dashboard, and separately how many a rule held below high that the dashboard never showed that day. The level is the one in the first build that served the headline. A headline the LLM itself lowered after the alert has no row and is not counted. This joins to `shadow:score-log:v5` on the headline, counting only alerts that were delivered from the full edition.
 - The vote of the two decision models from the page trial (`docs/research/critical-page-decision/README.md`) on the same headline, where the trial recorded one.
