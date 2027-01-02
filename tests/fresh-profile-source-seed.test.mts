@@ -8,6 +8,7 @@ import { transpileModule } from 'typescript';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
 import { disabledFeedListSource } from './_lib/disabled-feed-list-source.mts';
 import * as migrations from '../src/utils/cloud-prefs-migrations';
+import { __testing__ as settingsPersistence } from '../src/utils/settings-persistence';
 
 // Runs the real constructor block from src/App.ts, so a migration added to the
 // returning-user chain but not to the fresh-profile shortcut fails here.
@@ -159,6 +160,26 @@ describe('fresh-profile source seed', () => {
     store.set(LIST, JSON.stringify([...sortedList(store), disabled]));
     boot(store, 'de');
     assert.ok(sortedList(store).includes(disabled));
+  });
+
+  it('keeps a switched-off source off after its settings backup is restored in another browser', () => {
+    const languages = [...deps.NEWS_LANGUAGES].filter(lang => deps.getLocaleBoostedSources(lang).size > 0);
+    assert.ok(languages.length > 1);
+    for (const lang of languages) {
+      const original = new Map<string, string>();
+      boot(original, lang);
+      const off = [...deps.getLocaleBoostedSources(lang)].find(name => !sortedList(original).includes(name));
+      assert.ok(off, `${lang}: no boosted source is on`);
+      original.set(LIST, JSON.stringify([...sortedList(original), off]));
+
+      const restored = new Map<string, string>();
+      boot(restored, 'en');
+      for (const [key, value] of original) {
+        if (settingsPersistence.isSettingsKey(key)) restored.set(key, value);
+      }
+      boot(restored, lang);
+      assert.deepEqual(sortedList(restored), sortedList(original), lang);
+    }
   });
 
   it('retries the locale boost when the boosted list could not be saved', () => {

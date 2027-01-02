@@ -6,6 +6,7 @@ All notable changes to World Monitor are documented here.
 
 ### Fixed
 
+- **Export Settings no longer leaves out your language and other choices**: the language picked in Settings, the Badge Animations, Live Event Pulse and "Pop up new alerts" switches, collapsed panels, World Clock cities, added Telegram channels, suppressed trending terms, news sort orders, the webcam marker style and the chosen mission were missing from the file. Importing it in another browser reported success without restoring them. An open World Clock also shows imported cities right away.
 - **Net insider selling reads `-$1.2M`, not `$-1.2M`**: the Insider Activity section of a stock report put the minus sign after the dollar sign whenever sales exceeded purchases.
 - **Dates without a time no longer read a day early in the Americas**: a defense patent, the EU CISS reading in the Financial Stress panel and a tech event in search each carry a plain calendar day. The dashboard read it as midnight UTC and formatted it in the viewer's time zone, so west of UTC November 25 read "Nov 24". They now show the day the source states.
 - **Live Event Pulse now prioritizes named locations in news headlines** (#13207). Reports of drone and missile strikes on Kyiv now light up Kyiv on the map. Military terms and publisher credits alone no longer trigger a flash.

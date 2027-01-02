@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exportSettings, importSettings, registerSettingsExportFlush } from '@/utils/settings-persistence';
-import { invalidatePanelStorageCacheForKeys, loadPanelSpans } from '@/utils/panel-storage';
+import { invalidatePanelStorageCacheForKeys, loadPanelCollapsed, loadPanelSpans, savePanelCollapsed } from '@/utils/panel-storage';
+import { EXPLICIT_LOCALE_KEY } from '@/utils/i18n-url';
+import { WorldClockPanel } from '@/components/WorldClockPanel';
+import { SITE_VARIANTS } from '@/config/variant';
+import { getAiFlowSettings, setAiFlowSetting } from '@/services/ai-flow-settings';
+import { addTelegramWatchlistEntry, getTelegramWatchlistEntries } from '@/services/telegram-watchlist';
+import { suppressTrendingTerm } from '@/services/trending-keywords';
 
 const monitor = { id: 'saved', color: '#ff0000', keywords: ['oil', 'gas'] };
 const file = (data: unknown, version = 1) => new File([JSON.stringify({ version, data })], 'settings.json');
@@ -260,5 +266,165 @@ describe('dashboard tabs in the settings backup (#9372)', () => {
     const before = snapshot();
     await expect(importSettings(file({ 'worldmonitor-theme': 'light', 'worldmonitor-tabs-v1:full': tabsState }))).rejects.toThrow('must be a string');
     expect(snapshot()).toEqual(before);
+  });
+});
+
+describe('choices the settings backup used to leave out', () => {
+  const exportData = async () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:settings');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    exportSettings();
+    return (JSON.parse(await (create.mock.calls[0]![0] as Blob).text()) as { data: Record<string, string> }).data;
+  };
+
+  it('restores the map flash and badge switches', async () => {
+    setAiFlowSetting('mapNewsFlash', false);
+    setAiFlowSetting('badgeAnimation', true);
+    const data = await exportData();
+    localStorage.clear();
+    expect(getAiFlowSettings()).toMatchObject({ mapNewsFlash: true, badgeAnimation: false });
+    await importSettings(file(data));
+    expect(getAiFlowSettings()).toMatchObject({ mapNewsFlash: false, badgeAnimation: true });
+  });
+
+  it('restores collapsed panels and the alert popup switch', async () => {
+    savePanelCollapsed('markets', true);
+    localStorage.setItem('wm-alert-popup-enabled', '1');
+    const data = await exportData();
+    localStorage.clear();
+    invalidatePanelStorageCacheForKeys(['worldmonitor-panel-collapsed']);
+    expect(loadPanelCollapsed()).toEqual({});
+    await importSettings(file(data));
+    expect(loadPanelCollapsed()).toEqual({ markets: true });
+    expect(localStorage.getItem('wm-alert-popup-enabled')).toBe('1');
+  });
+
+  it('restores the Telegram watchlist and dismissed trending terms', async () => {
+    addTelegramWatchlistEntry({ username: 'worldnews', title: 'World News' });
+    suppressTrendingTerm('budget');
+    const data = await exportData();
+    const trending = localStorage.getItem('worldmonitor-trending-config-v1');
+    expect(trending).toContain('budget');
+    localStorage.clear();
+    await importSettings(file(data));
+    expect(getTelegramWatchlistEntries()).toEqual([{ username: 'worldnews', title: 'World News' }]);
+    expect(localStorage.getItem('worldmonitor-trending-config-v1')).toBe(trending);
+  });
+
+  it('restores the world clock cities in their order', async () => {
+    const cities = '["tokyo","paris","new-york"]';
+    localStorage.setItem('worldmonitor-world-clock-cities', cities);
+    const data = await exportData();
+    localStorage.clear();
+    await importSettings(file(data));
+    const panel = new WorldClockPanel();
+    try {
+      await vi.waitFor(() => expect(
+        Array.from(panel.getElement().querySelectorAll<HTMLElement>('.wc-row'), row => row.dataset.cityId),
+      ).toEqual(['tokyo', 'paris', 'new-york']));
+    } finally {
+      panel.destroy();
+    }
+  });
+
+  it('keeps an open world clock from saving its old cities over the imported ones', async () => {
+    const key = 'worldmonitor-world-clock-cities';
+    const rows = (panel: WorldClockPanel) =>
+      Array.from(panel.getElement().querySelectorAll<HTMLElement>('.wc-row'), row => row.dataset.cityId);
+    localStorage.setItem(key, '["london","dubai"]');
+    const panel = new WorldClockPanel();
+    document.body.append(panel.getElement());
+    try {
+      await vi.waitFor(() => expect(rows(panel)).toEqual(['london', 'dubai']));
+      await importSettings(file({ [key]: '["tokyo","paris"]' }));
+      await vi.waitFor(() => expect(rows(panel)).toEqual(['tokyo', 'paris']));
+      panel.getElement().querySelector<HTMLButtonElement>('.wc-settings-btn')!.click();
+      let box: HTMLInputElement | null = null;
+      await vi.waitFor(() => {
+        box = panel.getElement().querySelector<HTMLInputElement>('input[data-city-id="singapore"]');
+        expect(box).not.toBeNull();
+      });
+      box!.click();
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['tokyo', 'paris', 'singapore']);
+    } finally {
+      panel.destroy();
+      panel.getElement().remove();
+    }
+  });
+
+  it('restores news sort orders on every dashboard, the webcam markers and the mission', async () => {
+    const saved = Object.fromEntries([
+      ...SITE_VARIANTS.map(variant => [`wm_sort_${variant}_ai-news`, 'newest']),
+      ['wm-webcam-marker-mode', 'emoji'],
+      ['worldmonitor-mission-preset-v1', 'crisis-desk'],
+    ]) as Record<string, string>;
+    for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
+    const data = await exportData();
+    localStorage.clear();
+    await importSettings(file(data));
+    for (const [key, value] of Object.entries(saved)) expect(localStorage.getItem(key), key).toBe(value);
+  });
+
+  it('counts sort order keys towards the import size limit', async () => {
+    const many = Object.fromEntries(Array.from({ length: 30_000 }, (_, n) => [`wm_sort_full_${String(n).padStart(40, '0')}`, 'newest']));
+    await expect(importSettings(file(many))).rejects.toThrow('too large');
+    expect(Object.keys(localStorage).filter(key => key.startsWith('wm_sort_'))).toEqual([]);
+  });
+
+  it('sends the world clock no event when the backup has no cities', async () => {
+    const listener = vi.fn();
+    window.addEventListener('storage', listener);
+    try {
+      await importSettings(file({ 'wm-badge-animation': 'true' }));
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('storage', listener);
+    }
+  });
+
+  // tests/fresh-profile-source-seed.test.mts runs the App.ts side of this.
+  it('restores the language together with its finished source boost', async () => {
+    localStorage.setItem(EXPLICIT_LOCALE_KEY, 'fr');
+    localStorage.setItem('worldmonitor-locale-boost-fr', 'done');
+    localStorage.setItem('worldmonitor-disabled-feeds', '["Le Monde"]');
+    const data = await exportData();
+    localStorage.clear();
+    await importSettings(file(data));
+    expect(localStorage.getItem(EXPLICIT_LOCALE_KEY)).toBe('fr');
+    expect(localStorage.getItem('worldmonitor-locale-boost-fr')).toBe('done');
+  });
+
+  it('leaves the source boost to run when the backup has no source list', async () => {
+    await importSettings(file({ [EXPLICIT_LOCALE_KEY]: 'fr', 'worldmonitor-locale-boost-fr': 'done' }));
+    expect(localStorage.getItem(EXPLICIT_LOCALE_KEY)).toBe('fr');
+    expect(localStorage.getItem('worldmonitor-locale-boost-fr')).toBeNull();
+  });
+
+  it('drops a ?lang= that would outrank the imported language on reload', async () => {
+    const original = window.location.href;
+    window.history.replaceState({ overlay: 'settings' }, '', '/dashboard?lang=en&zoom=2.00#orbital=48.86,2.29');
+    try {
+      await importSettings(file({ 'wm-badge-animation': 'true' }));
+      expect(window.location.search, 'a backup without a language').toBe('?lang=en&zoom=2.00');
+      await importSettings(file({ [EXPLICIT_LOCALE_KEY]: 'fr' }));
+      expect(window.location.search).toBe('?zoom=2.00');
+      expect(window.location.hash).toBe('#orbital=48.86,2.29');
+      expect(window.history.state).toEqual({ overlay: 'settings' });
+    } finally {
+      window.history.replaceState(null, '', original);
+    }
+  });
+
+  it('keeps credentials, account data and key impostors out of the backup', async () => {
+    const left = [
+      'wm-mcp-panels', 'wm-custom-widgets', 'wm-pro-key', 'wm-widget-key', 'wm-anon-claim-token', 'wm-followed-countries-v1',
+      'worldmonitor-map-layers-expanded',
+      'wm-locale-explicit-old', 'wm_sort_other_politics', 'wm_sort_full_', `wm_sort_full_${'x'.repeat(65)}`, 'old-wm_sort_full_politics',
+      'worldmonitor-locale-boost-', 'worldmonitor-locale-boost-abcd', 'worldmonitor-locale-boost-fr-old', 'worldmonitor-locale-boost-FR',
+    ];
+    for (const key of left) localStorage.setItem(key, 'x');
+    const data = await exportData();
+    for (const key of left) expect(data, key).not.toHaveProperty([key]);
   });
 });
