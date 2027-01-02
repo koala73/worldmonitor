@@ -362,14 +362,18 @@ export async function runSynthesisWithFallback(userId, stories, sensitivity, ctx
 export function shouldDropTrackByAge(track, ageCutoffMs, nowMs = Date.now()) {
   const pubMs = Number.parseInt(track?.publishedAt ?? '', 10);
   if (!Number.isInteger(pubMs) || pubMs <= 0) return false;
-  // A slow-cadence feed's row carries its own age window, which replaces the
-  // shared digest-window cutoff for that feed in both directions (same rule
-  // list-feed-digest.ts applies at ingest).
+  // A slow-cadence feed's row uses its own age window (same rule
+  // list-feed-digest.ts applies at ingest) for publication age, but repeats
+  // are still bounded by the digest-window cutoff: a row first seen in an
+  // earlier digest window must not recur for months. A newly observed,
+  // older-dated CVE (firstSeen at/after the cutoff) still appears once.
   const maxAgeHours = Number.parseInt(track?.maxAgeHours ?? '', 10);
-  const cutoff = Number.isInteger(maxAgeHours) && maxAgeHours > 0
-    ? nowMs - maxAgeHours * 60 * 60 * 1000
-    : ageCutoffMs;
-  return pubMs < cutoff;
+  if (Number.isInteger(maxAgeHours) && maxAgeHours > 0) {
+    if (pubMs < nowMs - maxAgeHours * 60 * 60 * 1000) return true;
+    const firstSeen = Number.parseInt(track?.firstSeen ?? '', 10);
+    return Number.isInteger(firstSeen) && firstSeen > 0 && firstSeen < ageCutoffMs;
+  }
+  return pubMs < ageCutoffMs;
 }
 
 /**

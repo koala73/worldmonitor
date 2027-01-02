@@ -117,9 +117,11 @@ to 96 hours. This floor drops stale items before corroboration counting so an
 old copy cannot inflate a fresh cluster. A slow-cadence feed may set
 `maxAgeHours` on its catalog entry (the Sumlator CVE feed uses `2160` hours,
 90 days, because its items carry CVE publication dates weeks apart); that
-window replaces the default floor for that feed's items in every news reader,
-including the digest cron's read-time floor. The recency score remains
-separate: it contributes over a 24-hour curve and reaches zero after 24 hours.
+window replaces the default floor for that feed's items in every news reader.
+The digest cron's read-time floor keeps that publication-age window but still
+bounds repeats by the digest window (see [Digest And Brief Read Path](#digest-and-brief-read-path)).
+The recency score remains separate: it contributes over a 24-hour curve and
+reaches zero after 24 hours.
 
 The `feed_statuses` response map emits only non-OK feed states:
 
@@ -367,10 +369,12 @@ The read-time freshness floor is anchored to the user's own digest window and
 has a 24-hour buffer. Daily users have a default 48-hour effective cutoff;
 weekly users have a default 8-day effective cutoff. A row from a feed whose
 catalog entry sets `maxAgeHours` (the Sumlator CVE feed uses 90 days) uses that
-feed window instead of the digest-window default, so it can pass the read-time
-age check for up to `maxAgeHours`. Legacy rows without `publishedAt` are kept
-for backward compatibility, but current rows with stale source publication
-times are dropped.
+feed window instead of the digest-window default for publication age, so a
+newly observed CVE published weeks ago still appears. Repeats stay bounded by
+the digest window: a `maxAgeHours` row whose first sighting predates the
+digest-window cutoff is dropped, so it cannot recur for 90 days. Legacy rows
+without `publishedAt` are kept for backward compatibility, but current rows
+with stale source publication times are dropped.
 
 The cron excludes rows that are not event-driven intelligence:
 

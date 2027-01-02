@@ -579,14 +579,39 @@ describe('shouldDropTrackByAge — predicate matrix', () => {
     const dailyCutoff = readTimeAgeCutoffMs(now - 24 * 60 * 60 * 1000); // = now - 48h
     const thirtyDaysAgo = now - 30 * 86_400_000;
     assert.equal(
-      shouldDropTrackByAge({ publishedAt: String(thirtyDaysAgo), maxAgeHours: '2160' }, dailyCutoff, now),
+      shouldDropTrackByAge({ publishedAt: String(thirtyDaysAgo), maxAgeHours: '2160', firstSeen: String(now) }, dailyCutoff, now),
       false,
-      'Sumlator CVE rows older than the 96h floor must survive the read-time floor',
+      'a newly observed older-dated CVE must survive the read-time floor',
     );
     assert.equal(
-      shouldDropTrackByAge({ publishedAt: String(now - 100 * 86_400_000), maxAgeHours: '2160' }, dailyCutoff, now),
+      shouldDropTrackByAge({ publishedAt: String(now - 100 * 86_400_000), maxAgeHours: '2160', firstSeen: String(now) }, dailyCutoff, now),
       true,
       'rows past the feed window still drop',
+    );
+  });
+
+  it('drops a slow-cadence row first seen in an earlier digest window so it does not recur', () => {
+    const now = Date.UTC(2026, 3, 26, 8, 0, 0);
+    const dailyCutoff = readTimeAgeCutoffMs(now - 24 * 60 * 60 * 1000); // = now - 48h
+    const thirtyDaysAgo = now - 30 * 86_400_000;
+    const seenLastWeek = now - 5 * 86_400_000; // before the digest-window cutoff
+    assert.equal(
+      shouldDropTrackByAge(
+        { publishedAt: String(thirtyDaysAgo), maxAgeHours: '2160', firstSeen: String(seenLastWeek) },
+        dailyCutoff,
+        now,
+      ),
+      true,
+      'a row seen in a previous digest window must not repeat for 90 days',
+    );
+    assert.equal(
+      shouldDropTrackByAge(
+        { publishedAt: String(thirtyDaysAgo), maxAgeHours: '2160', firstSeen: String(now - 3600_000) },
+        dailyCutoff,
+        now,
+      ),
+      false,
+      'a row first seen in the current digest window still appears',
     );
   });
 });
