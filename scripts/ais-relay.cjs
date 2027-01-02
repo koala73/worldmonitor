@@ -5954,6 +5954,7 @@ function normalizeHeadlineCountryText(text) {
 const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?/gi;
 const COORDINATED_TARGET_SEP_RE = /^(?:(\s*,\s*)(?:(and)\s+)?|\s+(and|&)\s+)(?:the\s+)?/i;
 const CARDINAL_MODIFIER_RE = /^(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+/i;
+const GENERIC_CARDINAL_REGION_RE = /^(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+(?:district|region|province|state|governorate|territory|borders?(?:\s+region)?|coast|peninsula|highlands?(?:\s+province)?)$/i;
 const HYPHENATED_ATTACKER_MODIFIER_RE = /^-(?:backed|led|linked|aligned|sponsored|funded|made|built|supplied|trained|armed|launched|fired|directed)\b/i;
 const ATTACKER_NOUN_AFTER_IN_RE = /^\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)\b/i;
 const PUBLISHER_MASTHEAD_AFTER_PLACE_RE = /^\s+(?:times|post(?!-|\s+office\b)|journal|herald|tribune|globe|chronicle|inquirer|examiner|gazette|telegraph|guardian|observer|independent|news(?!\s+(?:agency|bureau|office|headquarters|hq|building|room|studio|station)\b))\b/i;
@@ -5989,8 +5990,21 @@ function matchDirectTargetAtStart(text) {
 function matchTargetAtStart(text) {
   // Try the unmodified phrase first so "Northern Ireland" (GB) or "Central African Republic" (CF)
   // stays intact before stripping directional modifiers like "southern Iran" (IR).
+  // Generic cardinal+admin phrases ("northern district", "southern region") exist in NEWS_PLACES
+  // for specific countries (IL, MW) but are ambiguous in prose: resolve "northern district of Kyiv"
+  // via the explicit location after "of", and leave bare generic phrases unattributed.
   const direct = matchDirectTargetAtStart(text);
-  if (direct) return direct;
+  if (direct) {
+    if (GENERIC_CARDINAL_REGION_RE.test(direct.name)) {
+      const ofMatch = /^\s+of\s+(?:the\s+)?/i.exec(text.slice(direct.name.length));
+      if (!ofMatch) return null;
+      const offset = direct.name.length + ofMatch[0].length;
+      const explicit = matchTargetAtStart(text.slice(offset));
+      if (!explicit) return null;
+      return { name: text.slice(0, offset + explicit.name.length), iso2: explicit.iso2 };
+    }
+    return direct;
+  }
   const mod = CARDINAL_MODIFIER_RE.exec(text);
   if (!mod) return null;
   const inner = matchDirectTargetAtStart(text.slice(mod[0].length));
