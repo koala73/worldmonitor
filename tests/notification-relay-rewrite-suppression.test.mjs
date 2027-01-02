@@ -2422,7 +2422,7 @@ describe('folding a repeat into the earlier alerts it matched', () => {
     h.calls.sends.length = 0;
   }
 
-  for (const [who, fresh] of [['alongside a new subscriber', ['user-fresh']], ['when nobody new is reached', []]]) {
+  for (const [who, others] of [['alongside others', ['user-old', 'user-fresh']], ['when they are its only subscriber', []]]) {
     it(`counts a subscriber who had the headline on another edition as having both stories, ${who}`, async () => {
       const h = installHarness({ rules: [rule('user-x', 'finance')], verdict: '{"same": 0}', vector: moabVector });
       try {
@@ -2430,10 +2430,10 @@ describe('folding a repeat into the earlier alerts it matched', () => {
         h.state.rules = [rule('user-old')];
         await withBothStories(h);
 
-        h.state.rules = [rule('user-old'), rule('user-x'), rule('user-x', 'finance'), ...fresh.map(u => rule(u))];
+        h.state.rules = [rule('user-x'), rule('user-x', 'finance'), ...others.map(u => rule(u))];
         h.state.verdict = namingVotes([STRIKES, MOAB]);
         await relay.processEvent(alert(COMPOUND));
-        assert.deepEqual(h.sentTo(), fresh.map(u => `chat-${u}`));
+        assert.deepEqual(h.sentTo(), others.length ? ['chat-user-fresh'] : []);
         for (const story of [STRIKES, MOAB]) {
           assert.ok(recipientsOf(h, story).has('user-x'), story);
           assert.equal(deliveriesOf(h, story).has('user-x'), false, 'a skipped alert is not a delivery');
