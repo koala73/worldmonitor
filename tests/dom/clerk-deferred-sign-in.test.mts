@@ -1000,6 +1000,24 @@ describe('Sign In clicked before Clerk loads', () => {
       expect(notice()).toBeNull();
     });
 
+    it('shows no failure notice when the preload signs the visitor in during the server probe', async () => {
+      const clerk = await loadClerkWithServer(true);
+      let answer!: (response: Response) => void;
+      vi.mocked(fetch).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      const fake = installFakeClerk({ id: 'user_1' });
+      let finishLoad!: () => void;
+      fake.load.mockImplementationOnce(() => new Promise<void>((resolve) => { finishLoad = resolve; }));
+      const preload = clerk.initClerk({ freshTimeout: false });
+      const opened = clerk.openSignUp();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(fetch).toHaveBeenCalledWith('/build-hash.txt', expect.anything());
+      finishLoad();
+      await preload;
+      answer(new Response(null, { status: 200 }));
+      await opened;
+      expect(notice()).toBeNull();
+    });
+
     it('drops an old failure notice when the visitor starts again elsewhere', async () => {
       const clerk = await loadClerkWithServer(false);
       const first = clerk.openSignUp();

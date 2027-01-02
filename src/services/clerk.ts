@@ -865,7 +865,8 @@ function openClerkSurface(
     reportClerkSurfaceFailure(action, 'clerk-load-failed', err, {
       ...defaultSurfaceFailureEffects,
       notify: (message) => {
-        if (typeof document === 'undefined') return;
+        // A slow preload can still sign the visitor in while the probe runs.
+        if (typeof document === 'undefined' || clerkInstance?.user) return;
         const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, {
           label: 'Try again',
           onClick: () => { if (!clerkInstance?.user) void openClerkSurface(action, source); },
