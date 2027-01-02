@@ -2810,6 +2810,12 @@ describe('SearchManager programmatic dashboard search (#6212)', () => {
         quake('The National', "Earthquake of 2.4-magnitude recorded in Abu Dhabi's Ghuwaifat", 'national', '2026-12-31T06:35:00Z'),
       ]);
       assert.deepEqual(second.find('abu dhabi'), ['https://example.com/national', 'https://example.com/gulf-2'], 'one article per publisher joins a row');
+      const counts = indexNews([
+        quake('The National', 'Falling debris injures residents in Abu Dhabi tower block', 'none', '2026-12-31T06:35:00Z'),
+        quake('Gulf News', 'Falling debris injures 3 residents in Abu Dhabi tower block', 'three', '2026-12-31T06:30:00Z'),
+        quake('Khaleej Times', 'Falling debris injures 8 residents in Abu Dhabi tower block', 'eight', '2026-12-31T06:20:00Z'),
+      ]);
+      assert.deepEqual(counts.find('abu dhabi'), ['https://example.com/none', 'https://example.com/eight'], 'contradicting counts never share a row');
       assert.deepEqual(find("uae records 2.4-magnitude earthquake in abu dhabi's ghuwaifat"), ['https://example.com/gulf'], 'a pasted title finds its own row');
     });
 

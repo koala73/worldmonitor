@@ -128,6 +128,12 @@ describe('headlines the digest had no slot for', () => {
     assert.deepEqual(stored, [SWEIHAN_KHALEEJ.link]);
   });
 
+  it('keeps another wording of a served article', async () => {
+    const reworded = { ...SWEIHAN_GULF, title: 'Falling debris injures Nepali resident in Sweihan' };
+    await unserved([SWEIHAN_GULF, reworded], [SWEIHAN_GULF]);
+    assert.deepEqual((await find('nepali')).headlines.map(h => h.title), [reworded.title]);
+  });
+
   it('writes the newest rows when a build holds more than one write takes, and says how many were left out', async () => {
     const warn = mock.method(console, 'warn', () => {});
     try {
@@ -330,6 +336,16 @@ describe('one row per story', () => {
       [QUAKES[0]!.link, ['Gulf News', 'Khaleej Times']],
       [second.link, []],
     ]);
+  });
+
+  it('never puts contradicting numbers in one row, even under a headline that gives none', async () => {
+    await writeHeadlineHistory([
+      row('The National', 'Falling debris injures residents in Abu Dhabi tower block', 'https://www.thenationalnews.com/n', '2027-01-02T06:30:00Z'),
+      row('Gulf News', 'Falling debris injures 3 residents in Abu Dhabi tower block', 'https://gulfnews.com/n', '2027-01-02T06:20:00Z'),
+      row('Khaleej Times', 'Falling debris injures 8 residents in Abu Dhabi tower block', 'https://www.khaleejtimes.com/n', '2027-01-02T06:10:00Z'),
+    ], 'full', 'en', Date.now());
+    assert.deepEqual((await find('falling debris')).headlines.map(h => [h.source, h.otherSources]),
+      [['The National', ['Gulf News']], ['Khaleej Times', []]]);
   });
 
   it('counts outlets that ran the identical headline, and still lists the title once', async () => {

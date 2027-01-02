@@ -93,7 +93,7 @@
  * `unavailable`, which the handler marks uncacheable.
  */
 import { headlineTitleKey } from '../../../../src/shared/headline-title-key';
-import { isSameStory } from '../../../../src/shared/same-story';
+import { joinsStory } from '../../../../src/shared/same-story';
 import { withoutOwnSourceSuffix } from '../../../../src/utils/headline-title';
 import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
@@ -589,31 +589,32 @@ export async function searchHeadlineHistory(
   // rank order is listed: the wording that holds the query as a phrase (the
   // title an alert quoted), otherwise the wording served last.
   const links = new Set<string>();
-  const listed: Array<{ entry: PoolEntry; otherSources: string[]; families: Set<string> }> = [];
+  const listed: Array<{ members: [PoolEntry, ...PoolEntry[]]; otherSources: string[]; families: Set<string> }> = [];
   for (const { entry, copies } of matches.slice(0, MAX_STORY_SCAN)) {
     if (links.has(entry.link)) continue;
     links.add(entry.link);
     // The title asked for ranks first, so no other wording can absorb it.
     // A second article of a publisher already in a row is a row of its own.
     const family = publisherFamilyFor(entry.source);
-    let story = listed.find((row) => !row.families.has(family) && isSameStory(row.entry, entry));
+    let story = listed.find((row) => !row.families.has(family) && joinsStory(row.members, entry));
     const outlets = [...copies];
     if (story) {
       outlets.unshift(entry);
     } else {
       if (listed.length >= HEADLINE_SEARCH_MAX_RESULTS) continue;
-      story = { entry, otherSources: [], families: new Set([family]) };
+      story = { members: [entry], otherSources: [], families: new Set([family]) };
       listed.push(story);
     }
     for (const outlet of outlets) {
       const outletFamily = publisherFamilyFor(outlet.source);
-      if (story.families.has(outletFamily) || !isSameStory(story.entry, outlet)) continue;
+      if (story.families.has(outletFamily) || !joinsStory(story.members, outlet)) continue;
       story.families.add(outletFamily);
+      story.members.push(outlet);
       if (story.otherSources.length < MAX_OTHER_SOURCES) story.otherSources.push(outlet.source);
     }
   }
   return {
-    headlines: listed.map(({ entry, otherSources }) => ({
+    headlines: listed.map(({ members: [entry], otherSources }) => ({
       title: entry.title,
       source: entry.source,
       link: entry.link,

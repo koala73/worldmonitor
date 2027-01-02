@@ -160,6 +160,7 @@ import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
 import { MAX_SOURCE_CHARS, UNSERVED_MAX_AGE_MS, writeHeadlineHistory, writeUnservedHeadlines, type ServedHeadline } from './_headline-history';
 import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
 import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
+import { headlineTitleKey } from '../../../../src/shared/headline-title-key';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
 // #6428: entity corroboration must count publishers, not feed labels.
 import {
@@ -4336,9 +4337,11 @@ async function recordUnservedHeadlines(
   now: number,
 ): Promise<boolean> {
   try {
-    const shown = new Set(served.map((item) => item.link));
+    // By wording, as history stores them: two feeds can title one article differently.
+    const wording = (item: AlertOverflowItem): string => `${item.link}\n${headlineTitleKey(item.title)}`;
+    const shown = new Set(served.map(wording));
     const items = [...servable, ...overflow]
-      .filter((item) => item.publishedAt >= now - UNSERVED_MAX_AGE_MS && !shown.has(item.link) && isHeadlineInLanguage(item, lang))
+      .filter((item) => item.publishedAt >= now - UNSERVED_MAX_AGE_MS && !shown.has(wording(item)) && isHeadlineInLanguage(item, lang))
       .map(historyHeadline);
     const confirmed = await writeUnservedHeadlines(items, variant, lang, now);
     if (!confirmed) console.warn(`[digest] unserved headline write not confirmed for ${variant}:${lang}`);

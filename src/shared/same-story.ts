@@ -19,7 +19,7 @@ import { publisherFamilyFor } from '../../shared/publisher-families.js';
  *     eases", "FAA extends Cuba airspace"). Across publishers it was 20 of 2,905.
  * A caller that keeps a row for several outlets also keeps to one article per
  * publisher in it, for the same reason.
- * Callers compare with the listed row only, never through a third headline: the
+ * Callers compare wording with the listed row only (joinsStory), never through a third headline: the
  * digest's clusters chain, and would fold 35 Iran headlines into one.
  */
 export interface StoryHeadline {
@@ -65,13 +65,35 @@ function titleFeatures(title: string): TitleFeatures {
   return known;
 }
 
+/** Each title gives a number the other lacks. */
+function numbersConflict(a: string, b: string): boolean {
+  const left = titleFeatures(a).numbers;
+  const right = titleFeatures(b).numbers;
+  return [...left].some((n) => !right.has(n)) && [...right].some((n) => !left.has(n));
+}
+
+/** Both dated, and close enough to be one event. */
+export function publishedTogether(a: Pick<StoryHeadline, 'publishedAt'>, b: Pick<StoryHeadline, 'publishedAt'>): boolean {
+  return a.publishedAt > 0 && b.publishedAt > 0 && Math.abs(a.publishedAt - b.publishedAt) <= SAME_STORY_WINDOW_MS;
+}
+
+/**
+ * Whether a headline belongs in the row that lists members[0]. Wording is
+ * compared with the listed headline only; numbers with every member, or a
+ * listed headline that gives none would put "3 injured" and "8 injured" in one row.
+ */
+export function joinsStory(members: readonly StoryHeadline[], headline: StoryHeadline): boolean {
+  return members[0] !== undefined
+    && isSameStory(members[0], headline)
+    && !members.some((member) => numbersConflict(member.title, headline.title));
+}
+
 export function isSameStory(a: StoryHeadline, b: StoryHeadline): boolean {
-  if (!(a.publishedAt > 0) || !(b.publishedAt > 0)) return false;
-  if (Math.abs(a.publishedAt - b.publishedAt) > SAME_STORY_WINDOW_MS) return false;
+  if (!publishedTogether(a, b)) return false;
   if (publisherFamilyFor(a.source) === publisherFamilyFor(b.source)) return false;
   const left = titleFeatures(a.title);
   const right = titleFeatures(b.title);
   if (!left.vector || !right.vector) return false;
-  if ([...left.numbers].some((n) => !right.numbers.has(n)) && [...right.numbers].some((n) => !left.numbers.has(n))) return false;
+  if (numbersConflict(a.title, b.title)) return false;
   return cosineSimilarity(left.vector, right.vector) >= STORY_SIMILARITY_THRESHOLD;
 }

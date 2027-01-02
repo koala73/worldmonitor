@@ -1,6 +1,6 @@
 import type { Command } from '@/config/commands';
 import { headlineTitleKey } from '@/shared/headline-title-key';
-import { isSameStory } from '@/shared/same-story';
+import { joinsStory, publishedTogether, type StoryHeadline } from '@/shared/same-story';
 import { publisherFamilyFor } from '../../shared/publisher-families.js';
 import {
   commandMatchesSearchScope,
@@ -425,7 +425,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
   const seenIdentities = new Set<string>();
   // Headlines listed so far, loaded and from the history alike: another
   // outlet's copy of a listed story adds its name to that row, not a row.
-  const stories: { title: string; source: string; publishedAt: number; result: SearchResult; sources: string[] }[] = [];
+  const stories: { members: [StoryHeadline, ...StoryHeadline[]]; result: SearchResult; sources: string[] }[] = [];
   for (const type of RESULT_TYPE_PRIORITY) {
     const matches = byType.get(type) ?? [];
     matches.sort((left, right) => (right._score - left._score) || ((right._publishedAt ?? 0) - (left._publishedAt ?? 0)));
@@ -449,17 +449,19 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
         const sources = onePerPublisher(match._sources ?? []);
         // A title typed or pasted whole is listed as itself.
         const story = match._joinOnly
-          ? stories.find(({ result, title }) => result.id === match.id || headlineTitleKey(title) === headlineTitleKey(match.title))
-            ?? stories.find((listed) => isSameStory(listed, headline))
-          : match._score < 3 ? stories.find((listed) => !namesPublisher(listed.sources, headline.source) && isSameStory(listed, headline)) : undefined;
+          ? stories.find(({ result, members: [lead] }) => result.id === match.id
+            || (headlineTitleKey(lead.title) === headlineTitleKey(match.title) && publishedTogether(lead, headline)))
+            ?? stories.find((listed) => joinsStory(listed.members, headline))
+          : match._score < 3 ? stories.find((listed) => !namesPublisher(listed.sources, headline.source) && joinsStory(listed.members, headline)) : undefined;
         if (story) {
+          story.members.push(headline);
           story.sources = onePerPublisher([...story.sources, ...sources]);
           if (story.sources.length > 1) story.result.storySources = story.sources;
           continue;
         }
         if (match._joinOnly || acceptedForType >= resultPerTypeLimit(type, options.isMobile)) continue;
         if (sources.length > 1) candidate.result.storySources = sources;
-        stories.push({ ...headline, result: candidate.result, sources });
+        stories.push({ members: [headline], result: candidate.result, sources });
       }
       seenIdentities.add(identity);
       entityMatches.push(candidate);

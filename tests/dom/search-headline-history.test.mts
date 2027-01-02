@@ -201,6 +201,22 @@ describe('Cmd+K headline history', () => {
     expect(rows().map((row) => row.subtitle)).toEqual(['The National · 5h ago · 3 sources']);
   });
 
+  it('does not give a loaded headline the outlets of the same title on another day', async () => {
+    const title = 'Gold rate today in Dubai';
+    loadedNews = [title];
+    serverAnswers.set('gold', [{ ...headline(title, 'https://gulfnews.com/gold-today', 'Gulf News', 1), otherSources: ['Khaleej Times'] }]);
+    openModal();
+    for (const [hoursAgo, subtitle] of [[72, 'The National'], [2, 'The National · 3 sources']] as const) {
+      modal!.registerSource('news', [{
+        id: 'https://loaded.example/0', title, subtitle: 'The National', matchSubtitle: 'The National',
+        publishedAt: NOW - hoursAgo * HOUR, data: { link: 'https://loaded.example/0' },
+      }]);
+      await search('');
+      await search('gold');
+      expect(rows().map((row) => row.subtitle)).toEqual([subtitle]);
+    }
+  });
+
   it('never lists a server row kept only for its outlets', async () => {
     loadedNews = ['Rates held at 4.5%'];
     serverAnswers.set('rates', [{ ...headline(loadedNews[0]!, 'https://www.reuters.com/rates'), otherSources: ['AP News'] }]);
