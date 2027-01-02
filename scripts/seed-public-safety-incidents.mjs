@@ -322,9 +322,11 @@ function locateReport(report) {
     return { ...titleCommune, redactedPersonalAddress: redacted };
   }
   // Do not let a foreign resort headline (e.g. "Incendie de Crans-Montana") pin to a French
-  // commune mentioned only in a historical comparison in the summary.
+  // commune mentioned only in a historical comparison in the summary, unless the headline
+  // only references Crans-Montana as background ("Après l'incendie de Crans-Montana, ...").
   if (titleBase.precision === 'unknown' && !titleCommune
-    && /\b(?:incendie|feu|drame|explosion|accident|avalanche)\s+(?:du\s+Nouvel\s+[Aa]n\s+à\s+|de\s+|à\s+)Crans[- ]Montana\b/iu.test(title)) {
+    && /\b(?:incendie|feu|drame|explosion|accident|avalanche)\s+(?:du\s+Nouvel\s+[Aa]n\s+à\s+|de\s+|à\s+)Crans[- ]Montana\b/iu.test(title)
+    && !/(?:après|suite\s+à|depuis|comme)\s+(?:l['’]|le\s+|la\s+)?(?:incendie|feu|drame|explosion|accident|avalanche)\s+(?:du\s+Nouvel\s+[Aa]n\s+à\s+|de\s+|à\s+)Crans[- ]Montana\b/iu.test(title)) {
     return { ...titleBase, redactedPersonalAddress: redacted };
   }
   const base = geolocateReport({ ...report, title, summary });

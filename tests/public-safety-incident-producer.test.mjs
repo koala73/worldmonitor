@@ -1404,6 +1404,12 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
       'Granville', '50218',
     ],
     [
+      'crans-montana-background-keeps-summary-site',
+      'Après l’incendie de Crans-Montana, un bar évacué par précaution',
+      'Un bar a été évacué à Paris après un départ de feu.',
+      'Paris', '75056',
+    ],
+    [
       'hospital-active-shooting-keeps-paris',
       'Un homme hospitalisé à Paris ouvre le feu sur les soignants',
       '',
