@@ -60,7 +60,7 @@ test('Docker entrypoint creates and exports an internal LOCAL_API_TOKEN when uns
   assert.match(entrypoint, /if \[ -z "\$\{LOCAL_API_TOKEN:-\}" \]; then/);
   assert.match(entrypoint, /randomBytes\(32\)\.toString\('base64url'\)/);
   assert.match(entrypoint, /export LOCAL_API_TOKEN/);
-  assert.match(entrypoint, /envsubst '\$LOCAL_API_PORT \$LOCAL_API_TOKEN'/);
+  assert.match(entrypoint, /envsubst '\$LOCAL_API_PORT \$LOCAL_API_TOKEN \$NGINX_IPV6_LISTEN'/);
 });
 
 // GHSA-wf3p-9m55-6vm8: the published image also runs without Compose. Left
@@ -160,6 +160,7 @@ test('shipped nginx configurations separate native management from Docker data A
       await new Promise(resolve => reservation.close(resolve));
       let config = readProjectFile(topology === 'full' ? 'docker/nginx.conf' : 'docker/nginx.conf.template')
         .replace(/listen (?:8080|80);/, `listen 127.0.0.1:${port};`)
+        .replace('${NGINX_IPV6_LISTEN}', '')
         .replaceAll('${LOCAL_API_PORT}', String(sidecarPort))
         .replaceAll('${LOCAL_API_TOKEN}', token)
         .replaceAll('${API_UPSTREAM}', `http://127.0.0.1:${upstream.address().port}`)
