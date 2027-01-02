@@ -856,7 +856,10 @@ function openClerkSurface(
   // Clerk never loaded, so its hosted page cannot be offered. Say whether the
   // connection or a blocker is the likely cause, and let the visitor retry.
   const onLoadFail = async (err: unknown): Promise<void> => {
-    const serverReached = err instanceof SiteDataBlockedError ? undefined : await serverAnswers();
+    // The probe is same-origin, and the desktop app answers it from its own bundle.
+    const serverReached = err instanceof SiteDataBlockedError || isDesktopRuntime()
+      ? undefined
+      : await serverAnswers();
     endRetry();
     if (signal.aborted) return;
     reportClerkSurfaceFailure(action, 'clerk-load-failed', err, {

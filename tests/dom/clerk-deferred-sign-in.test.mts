@@ -967,6 +967,24 @@ describe('Sign In clicked before Clerk loads', () => {
       expect(retryButton()?.textContent).toBe('Try again');
     });
 
+    it('does not ask a desktop app about a file it ships itself', async () => {
+      vi.doMock('@/config/desktop-runtime', () => ({ isDesktopRuntime: () => true }));
+      vi.doMock('@/services/clerk-desktop-relay', () => ({ installClerkDesktopRelay: () => true }));
+      try {
+        const clerk = await loadClerkWithServer(true);
+        const opened = clerk.openSignUp();
+        // The relay module loads first, so wait for the script tags before timing them out.
+        await vi.waitFor(() => expect(scripts).toHaveLength(2));
+        await vi.advanceTimersByTimeAsync(15_000);
+        await opened;
+        expect(fetch).not.toHaveBeenCalledWith('/build-hash.txt', expect.anything());
+        expect(retryButton()?.textContent).toBe('Try again');
+      } finally {
+        vi.doUnmock('@/config/desktop-runtime');
+        vi.doUnmock('@/services/clerk-desktop-relay');
+      }
+    });
+
     it('opens the form the visitor asked for when Try again finds Clerk', async () => {
       const clerk = await loadClerkWithServer(false);
       const opened = clerk.openSignUp('workspace-save');
