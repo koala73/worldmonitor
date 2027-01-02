@@ -423,7 +423,7 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
     else process.env.UPSTASH_REDIS_REST_TOKEN = savedRedisToken;
   });
 
-  it('rejects anonymous callers before any Treg call when TREG_TOKEN is set', async () => {
+  it('rejects anonymous callers with 403 when TREG_TOKEN is set and no relay is configured', async () => {
     delete process.env.WS_RELAY_URL;
     process.env.TREG_TOKEN = 'treg_test_token_123';
     let tregCalls = 0;
@@ -448,6 +448,76 @@ describe('searchGoogleFlights — Treg / Parallel backend', () => {
       (err: unknown) => err instanceof ApiError && err.statusCode === 403,
     );
     assert.equal(tregCalls, 0);
+  });
+
+  it('routes anonymous callers to the relay and entitled callers to Treg when both are configured', async () => {
+    process.env.WS_RELAY_URL = 'http://relay.test';
+    process.env.TREG_TOKEN = 'treg_test_token_123';
+    const depDate = futureDate(11);
+    const seenUrls: string[] = [];
+    mockFetch(async (input) => {
+      const url = urlOf(input);
+      seenUrls.push(url);
+      if (url.includes('treg.to')) {
+        return Response.json({
+          results: [{
+            price: 650,
+            outbound: {
+              duration_minutes: 470,
+              stops: 0,
+              segments: [{
+                flight_number: 'EY 65',
+                departure_airport: 'AUH',
+                departure_time: `${depDate} 10:40`,
+                arrival_airport: 'LHR',
+                arrival_time: `${depDate} 14:30`,
+                duration_minutes: 470,
+              }],
+            },
+          }],
+        });
+      }
+      return Response.json({
+        flights: [{
+          legs: [{
+            airlineCode: 'BA',
+            flightNumber: '106',
+            departureAirport: 'AUH',
+            arrivalAirport: 'LHR',
+            departureDatetime: `${depDate}T09:00`,
+            arrivalDatetime: `${depDate}T13:30`,
+            durationMinutes: 510,
+          }],
+          price: 700,
+          durationMinutes: 510,
+          stops: 0,
+        }],
+      });
+    });
+
+    const query = {
+      origin: 'AUH',
+      destination: 'LHR',
+      departureDate: depDate,
+      returnDate: '',
+      cabinClass: '',
+      maxStops: '',
+      departureWindow: '',
+      airlines: [],
+      sortBy: '',
+      passengers: 1,
+    };
+
+    const anonResult = await searchGoogleFlights(mockCtx, query);
+    assert.equal(anonResult.degraded, false);
+    assert.equal(anonResult.flights[0]?.legs[0]?.airlineCode, 'BA');
+    assert.equal(seenUrls.filter(u => u.includes('treg.to')).length, 0);
+    assert.equal(seenUrls.filter(u => u.includes('relay.test/google-flights/search')).length, 1);
+
+    const proResult = await searchGoogleFlights(entitledCtx(), query);
+    assert.equal(proResult.degraded, false);
+    assert.equal(proResult.flights[0]?.legs[0]?.airlineCode, 'EY');
+    assert.equal(seenUrls.filter(u => u.includes('treg.to')).length, 1);
   });
 
   it('rejects out-of-horizon dates before any Treg call', async () => {

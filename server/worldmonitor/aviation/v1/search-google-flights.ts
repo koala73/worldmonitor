@@ -3,7 +3,7 @@ import type {
   SearchGoogleFlightsRequest,
   SearchGoogleFlightsResponse,
 } from '../../../../src/generated/server/worldmonitor/aviation/v1/service_server';
-import { ValidationError } from '../../../../src/generated/server/worldmonitor/aviation/v1/service_server';
+import { ApiError, ValidationError } from '../../../../src/generated/server/worldmonitor/aviation/v1/service_server';
 import { IATA_RE, requireLiveAviationAccess } from './_shared';
 import { clientSearchError } from './_search-error';
 import { searchTregFlights, TREG_MAX_HORIZON_DAYS } from './_providers/treg_flights';
@@ -65,11 +65,30 @@ export async function searchGoogleFlights(
   if (!['', 'CHEAPEST', 'DURATION', 'DEPARTURE_TIME', 'ARRIVAL_TIME'].includes(sortBy)) invalid('sort_by', 'Invalid sort order');
 
   const tregToken = (process.env.TREG_TOKEN ?? '').trim();
+  const relayBaseUrl = getRelayBaseUrl();
+  let useTreg = false;
   if (tregToken) {
-    // Treg is billed per cache miss — gate with the shared live-aviation
-    // entitlement check before any Redis read or upstream spend, and bound
-    // dates to Parallel's 330-day search window to prevent cache-key churn.
-    await requireLiveAviationAccess(_ctx.request);
+    if (relayBaseUrl) {
+      // Preserve public/free flight search via the relay while routing entitled
+      // callers (Pro, API key, verified MCP) to the metered Treg backend.
+      try {
+        await requireLiveAviationAccess(_ctx.request);
+        useTreg = true;
+      } catch (err) {
+        if (err instanceof ApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+          useTreg = false;
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      // No relay configured — fail closed before any Redis read or Treg spend.
+      await requireLiveAviationAccess(_ctx.request);
+      useTreg = true;
+    }
+  }
+  if (useTreg) {
+    // Bound dates to Parallel's 330-day search window to prevent cache-key churn.
     const todayUtcMs = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
     const minDateMs = todayUtcMs - 86_400_000;
     const maxDateMs = todayUtcMs + TREG_MAX_HORIZON_DAYS * 86_400_000;
@@ -80,8 +99,7 @@ export async function searchGoogleFlights(
       invalid('return_date', `Return date must be within the next ${TREG_MAX_HORIZON_DAYS} days`);
     }
   }
-  const relayBaseUrl = tregToken ? null : getRelayBaseUrl();
-  if (!tregToken && !relayBaseUrl) {
+  if (!useTreg && !relayBaseUrl) {
     return { flights: [], degraded: true, error: 'relay unavailable' };
   }
 
@@ -103,7 +121,7 @@ export async function searchGoogleFlights(
   }
 
   const queryHash = await sha256Hex(params.toString());
-  const cacheKey = tregToken
+  const cacheKey = useTreg
     ? `aviation:gf:treg:${queryHash}:v1`
     : `aviation:gf:${queryHash}:v2`;
 
@@ -112,7 +130,7 @@ export async function searchGoogleFlights(
       cacheKey,
       CACHE_TTL,
       async () => {
-        if (tregToken) {
+        if (useTreg) {
           const flights = await searchTregFlights({
             origin,
             destination,
