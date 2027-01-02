@@ -2403,6 +2403,8 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       'Houthi drone strikes Riyadh airport and US fighter jet crashes near Iran',
       'Houthis strike Riyadh, US jet down',
       'Riyadh struck | US jet crashes',
+      'Riyadh hit; US confirms losses as officials report jet down',
+      'Riyadh hit, US confirms losses as officials report jet down',
     ]) {
       const h = installHarness({ users: ['user-ab-c'], verdict: '{"same": 0}', vector: multiVector });
       try {

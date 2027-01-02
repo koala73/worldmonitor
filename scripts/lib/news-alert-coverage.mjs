@@ -392,8 +392,12 @@ const THREAT_INFINITIVE = new RegExp(String.raw`^to\s+\p{Ll}+((?:\s+${INFINITIVE
 // ("warns 12 Killed in Jeddah Port Attack").
 const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?|sanctions?|blockades?|embargo|ceasefire|truce|collapses?|siege|offensive|coup|crisis|outbreak|shortages?|escalation|closures?|shutdown|flood(?:s|ing)?|storms?|quake|earthquake|eruption|cyclone|hurricane|typhoon|famine|drought|tariffs?|wildfires?|blaze|standoff|volcano|landslides?|tsunami|heatwave|epidemic|pandemic|virus|protests?|unrest|riots?|violence|fighting|clashes|dispute|outage|blackout|spill|leak|cyberattack|hack)\b/i;
 
+const MULTI_EVENT_PUNCTUATION_SEPARATOR = new RegExp(
+  `${CLAUSE_SEPARATOR.source}|,\\s+|\\s+(?:\\||[\\u2013\\u2014])\\s+`,
+  'i',
+);
 const MULTI_EVENT_ANCHOR_SEPARATOR = new RegExp(
-  `(${CLAUSE_SEPARATOR.source}|${CONJUNCTION_SEPARATOR.source}|\\s+and\\s+|,\\s+|\\s+(?:\\||[\\u2013\\u2014])\\s+)`,
+  `(${MULTI_EVENT_PUNCTUATION_SEPARATOR.source}|${CONJUNCTION_SEPARATOR.source}|\\s+and\\s+)`,
   'i',
 );
 
@@ -401,10 +405,17 @@ function isMultiEventAnchorTitle(title) {
   if (compoundClauses(title).length >= 2) return true;
   const text = cleanTitle(title).replace(TRAILING_PUBLISHER_SUFFIX, '').trim();
   if (!text) return false;
-  // Conservatively reject any anchor whose title splits across `;`, `,`,
-  // `as`/`while`, `and`, `|`, or `–`/`—` into two or more event-bearing
-  // segments, so folding a later compound headline into it never grants a
-  // receipt for a clause the new headline did not report.
+  // First check punctuation-delimited groups (`;`, `,`, `|`, `–`/`—`) before
+  // splitting on `as`/`while`, so an `as`-attribution tail inside a second
+  // clause cannot hide that clause's event word.
+  const punctParts = text.split(MULTI_EVENT_PUNCTUATION_SEPARATOR).map(s => s.trim()).filter(Boolean);
+  if (punctParts.length >= 2) {
+    let punctEvents = 0;
+    for (let i = 0; i < punctParts.length; i++) {
+      const core = i === 0 ? punctParts[i].replace(RUBRIC_PREFIX, '') : punctParts[i];
+      if (CLAUSE_EVENT_WORD.test(core) && ++punctEvents >= 2) return true;
+    }
+  }
   const tokens = text.split(MULTI_EVENT_ANCHOR_SEPARATOR);
   if (tokens.length < 3) return false;
   let eventParts = 0;
@@ -414,10 +425,7 @@ function isMultiEventAnchorTitle(title) {
     const sep = i > 0 ? tokens[i - 1] : '';
     const core = i === 0 ? part.replace(RUBRIC_PREFIX, '') : part;
     if (CONJUNCTION_SEPARATOR.test(sep) && CONJUNCTION_NON_EVENT_RIGHT.test(core)) continue;
-    if (CLAUSE_EVENT_WORD.test(core)) {
-      eventParts += 1;
-      if (eventParts >= 2) return true;
-    }
+    if (CLAUSE_EVENT_WORD.test(core) && ++eventParts >= 2) return true;
   }
   return false;
 }
