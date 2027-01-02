@@ -125,8 +125,8 @@ function normalizedMatchText(text) {
 // 'iranian' (demonym preserved). PR #3909 review (P2).
 function containsKeywordToken(text, kw) {
   if (!kw) return false;
-  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|\\s)${escaped}`).test(text);
+  // normalizedMatchText collapses all whitespace to single ASCII spaces.
+  return text.startsWith(kw) || text.includes(' ' + kw);
 }
 
 export function clusterItems(items) {
