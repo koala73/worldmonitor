@@ -245,7 +245,11 @@ describe("OpenRouter credit readout", () => {
       });
     }
     expect(monday.snapshot).toEqual({
-      episode: { eventKey: `openrouter_credit_low_2027-01-04_${at("2027-01-04")}`, seenAt: at("2027-01-04") },
+      episode: {
+        eventKey: `openrouter_credit_low_2027-01-04_${at("2027-01-04")}`,
+        seenAt: at("2027-01-04"),
+        creditsAtOpen: 2360,
+      },
       samples: [{ day: "2027-01-04", at: at("2027-01-04"), usage: 2343.26, credits: 2360 }],
     });
   });
@@ -399,6 +403,40 @@ describe("OpenRouter credit readout", () => {
     );
     expect(toppedUp).toMatchObject({ verdict: "PASS", immediateAlerts: [] });
     expect(toppedUp.snapshot).toMatchObject({ episode: null });
+  });
+
+  test("retains top-up evidence across a same-day recompute until a full-day flat measurement", () => {
+    // $100.50 credits, $100 usage: $0.50 left opens a low episode on 2027-01-04,
+    // its only sample taken at 02:00 UTC.
+    const open = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 100.5, totalUsage: 100, usageWeekly: 0 })),
+      { period: "2027-01-04", now: at("2027-01-04") },
+    );
+    expect(open).toMatchObject({ verdict: "KILL", needsAction: true });
+    // Same-day recompute an hour later after a $100 top-up: the reading replaces
+    // the only pre-top-up sample, and the one-hour span is too short to clear the episode.
+    const recomputed = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 200.5, totalUsage: 100, usageWeekly: 0 })),
+      {
+        period: "2027-01-04",
+        now: at("2027-01-04") + 60 * 60 * 1000,
+        previousSnapshot: open.snapshot,
+        currentSnapshot: open.snapshot,
+      },
+    );
+    expect(recomputed.snapshot).toMatchObject({ episode: { eventKey: open.immediateAlerts[0]?.eventKey } });
+    // Two days later with no spend: the full-day flat measurement confirms
+    // recovery because the top-up is still on record.
+    const recovered = evaluateOpenRouterCredits(
+      result(snapshot({ totalCredits: 200.5, totalUsage: 100, usageWeekly: 0 })),
+      {
+        period: "2027-01-06",
+        now: at("2027-01-06"),
+        previousSnapshot: recomputed.snapshot,
+      },
+    );
+    expect(recovered).toMatchObject({ verdict: "PASS", immediateAlerts: [] });
+    expect(recovered.snapshot).toMatchObject({ episode: null });
   });
 
   test("reports unknown runway, not a false PASS, when no span has been measured yet", () => {

@@ -54,6 +54,17 @@ interface UsageSample {
 }
 
 /**
+ * The open low-credit alert episode. `creditsAtOpen` keeps the credits level
+ * the episode started from, so a top-up recorded on a same-day recompute is
+ * still recognised after the pre-top-up sample is replaced.
+ */
+interface OpenRouterCreditsEpisode {
+  eventKey: string;
+  seenAt: number;
+  creditsAtOpen?: number;
+}
+
+/**
  * Carried between daily runs: the open alert episode, so a continuing low
  * balance sends one email, and the timestamped usage samples behind the burn
  * rate. Samples come from the account-wide `total_usage` on `/api/v1/credits`,
@@ -61,7 +72,7 @@ interface UsageSample {
  * Monday and is only a first-run fallback.
  */
 interface OpenRouterCreditsReadoutSnapshot {
-  episode: { eventKey: string; seenAt: number } | null;
+  episode: OpenRouterCreditsEpisode | null;
   samples: UsageSample[];
 }
 
@@ -90,11 +101,16 @@ function snapshotSamples(source: unknown): UsageSample[] {
   );
 }
 
-function snapshotEpisode(source: unknown): { eventKey: string; seenAt: number } | null {
+function snapshotEpisode(source: unknown): OpenRouterCreditsEpisode | null {
   const episode = (source as Partial<OpenRouterCreditsReadoutSnapshot> | undefined)?.episode;
-  return episode && typeof episode.eventKey === "string" && typeof episode.seenAt === "number"
-    ? episode
-    : null;
+  if (!episode || typeof episode.eventKey !== "string" || typeof episode.seenAt !== "number") return null;
+  return {
+    eventKey: episode.eventKey,
+    seenAt: episode.seenAt,
+    ...(typeof episode.creditsAtOpen === "number" && Number.isFinite(episode.creditsAtOpen)
+      ? { creditsAtOpen: episode.creditsAtOpen }
+      : {}),
+  };
 }
 
 /**
@@ -241,22 +257,26 @@ export function evaluateOpenRouterCredits(
   const priorCredits = prior
     .map((s) => s.credits)
     .filter((c): c is number => typeof c === "number");
-  const creditsRose = priorCredits.length > 0 && totalCredits > Math.max(...priorCredits);
+  const creditsRose = (priorCredits.length > 0 && totalCredits > Math.max(...priorCredits))
+    // A same-day recompute replaces the pre-top-up sample, so remember the
+    // credits level the open episode started from.
+    || (previousEpisode?.creditsAtOpen !== undefined && totalCredits > previousEpisode.creditsAtOpen);
   const stalledWithoutTopUp = previousEpisode !== null && measuredFromSamples && dailyBurn === null && !creditsRose;
   const low = remaining <= 0 || nearlyEmpty || stalledWithoutTopUp || (runwayDays !== null && runwayDays < OPENROUTER_LOW_RUNWAY_DAYS);
   const watch = !low && runwayDays !== null && runwayDays < OPENROUTER_WATCH_RUNWAY_DAYS;
   // Clear an open episode only on a real account-wide sample measurement, and
   // never on a flat zero-spend window unless a top-up raised total_credits.
   const clearable = measuredFromSamples && (dailyBurn !== null || creditsRose);
-  const episode = low
+  const episode: OpenRouterCreditsEpisode | null = low
     ? {
         // Unique per episode: a same-day top-up can clear an episode and a later
         // recompute can open a new one, which must not reuse the sent key.
         eventKey: previousEpisode?.eventKey ?? `openrouter_credit_low_${opts.period}_${opts.now}`,
         seenAt: opts.now,
+        creditsAtOpen: previousEpisode?.creditsAtOpen ?? totalCredits,
       }
     : previousEpisode && !clearable
-      ? { eventKey: previousEpisode.eventKey, seenAt: opts.now }
+      ? { ...previousEpisode, seenAt: opts.now }
       : null;
 
   const spanLabel = span?.source === "week"
