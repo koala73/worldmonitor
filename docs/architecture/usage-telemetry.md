@@ -176,6 +176,10 @@ The daily readout digest includes an `mcp-host-health` section built from `wm_ap
 
 `wm_api_usage` lives in the us-east-1 edge deployment. The token needs query access to it. A 401 or 403 from Axiom also marks the readout BROKEN and names the missing access.
 
+### X posts readout
+
+The daily readout digest includes an `x-posts` section. It reads the status records of both X readers from Redis: the curated news List (`seed-meta:intelligence:x-feed:v1`) and the Japan Joint Staff reports (`seed-meta:military:cross-strait-activity:japan-mod`), plus the previous UTC day's post count. It is red, and sends one alert email per outage, when X credits run out, X rejects the token, the List no longer matches the approved accounts, or no pull has succeeded for two hours. It is amber when pulls are late, when the previous day read fewer than 400 posts, or when the Japan read failed. If Redis cannot be read, the section is BROKEN and says the check failed, not X.
+
 ### Failure modes (deploy-with-Axiom-down is safe)
 
 | Scenario                              | Behavior                                             |
