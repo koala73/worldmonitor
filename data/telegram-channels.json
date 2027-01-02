@@ -11,7 +11,21 @@
         "tier": 1,
         "enabled": true,
         "region": "saudi-arabia",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "low",
+          "stateAffiliated": "Saudi Arabia",
+          "note": "Official Saudi Civil Defense channel (https://t.me/SaudiDCD); primary source for civil-defense warnings and emergency notices. Attribute incident reports to the authority, not independent confirmation"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "SA",
+          "audience": "domestic",
+          "language": "ar",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "InaTEWS_BMKG",
@@ -20,7 +34,21 @@
         "tier": 1,
         "enabled": true,
         "region": "indonesia",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "low",
+          "stateAffiliated": "Indonesia",
+          "note": "Official earthquake and tsunami authority; Tier 1 applies to its hazard bulletins. Ownership: https://inatews.bmkg.go.id/eng/detail?day=614&name=20251010093608"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "ID",
+          "audience": "domestic",
+          "language": "id",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "dsns_telegram",
@@ -29,7 +57,21 @@
         "tier": 1,
         "enabled": true,
         "region": "ukraine",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "medium",
+          "stateAffiliated": "Ukraine",
+          "note": "Primary emergency-service reports; attribute incident and conflict claims to the authority. Ownership: https://cpd.gov.ua/announcement/spysok-bezpechnyh-kanaliv-otrymannya-informacziyi/"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "UA",
+          "audience": "domestic",
+          "language": "uk",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "PikudHaOref_all",
@@ -38,7 +80,21 @@
         "tier": 1,
         "enabled": true,
         "region": "israel",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "medium",
+          "stateAffiliated": "Israel",
+          "note": "Official civil-defense warnings and protective instructions; not independent confirmation of military claims. Ownership: IDF social-account disclosure linked in docs/operations/telegram-source-additions-2026-09-15.md"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IL",
+          "audience": "domestic",
+          "language": "he",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "cnalatest",
@@ -47,7 +103,15 @@
         "tier": 2,
         "enabled": true,
         "region": "southeast-asia",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 2,
+          "type": "mainstream",
+          "risk": "low",
+          "stateAffiliated": "Singapore",
+          "note": "Established Mediacorp newsroom; retain the same CNA publisher identity as RSS. Ownership: https://www.mediacorp.sg/online-links-policy"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "govsg",
@@ -56,7 +120,21 @@
         "tier": 1,
         "enabled": true,
         "region": "singapore",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "low",
+          "stateAffiliated": "Singapore",
+          "note": "Primary source for Singapore government announcements; routine campaigns are not emergency alerts. Ownership: https://www.mddi.gov.sg/what-we-do/public-comms-and-engagement/public-communications/"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "SG",
+          "audience": "domestic",
+          "language": "en",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "wamnews_en",
@@ -65,7 +143,21 @@
         "tier": 2,
         "enabled": true,
         "region": "united-arab-emirates",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 1,
+          "type": "wire",
+          "risk": "medium",
+          "stateAffiliated": "UAE",
+          "note": "UAE state newswire; attribute government and conflict claims. Official English Telegram link published by https://www.wam.ae/en"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "AE",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "VahidOnline",
@@ -74,7 +166,21 @@
         "tier": 1,
         "enabled": true,
         "region": "iran",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 2,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Independent Iranian journalist. Operational Telegram priority is not a wire-service rating"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "US",
+          "audience": "diaspora",
+          "language": "fa",
+          "ownershipClass": "private",
+          "note": "Independent Iranian journalist publishing from exile."
+        }
       },
       {
         "handle": "abualiexpress",
@@ -83,7 +189,21 @@
         "tier": 2,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Hebrew-language military OSINT channel; treat posts as leads, not confirmation"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IL",
+          "audience": "domestic",
+          "language": "he",
+          "ownershipClass": "private",
+          "note": "Individually run Israeli Telegram channel."
+        }
       },
       {
         "handle": "ClashReport",
@@ -92,7 +212,14 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 30
+        "maxMessages": 30,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Conflict OSINT aggregator; unverified battlefield claims are common"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "DeepStateUA",
@@ -101,7 +228,17 @@
         "tier": 2,
         "enabled": true,
         "region": "ukraine",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "knownBiases": [
+            "Pro-Ukraine"
+          ],
+          "note": "Ukrainian OSINT mapping project; high-signal maps, not a wire service"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "DefenderDome",
@@ -110,7 +247,21 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Conflict OSINT aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram conflict aggregator."
+        }
       },
       {
         "handle": "englishabuali",
@@ -119,7 +270,21 @@
         "tier": 2,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "English edition of Abu Ali Express military OSINT"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "private",
+          "note": "Israeli-run military OSINT channel operated by an individual blogger."
+        }
       },
       {
         "handle": "kpszsu",
@@ -128,7 +293,21 @@
         "tier": 2,
         "enabled": true,
         "region": "ukraine",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "high",
+          "stateAffiliated": "Ukraine",
+          "note": "Official Ukrainian Air Force publisher; treat statements as government claims"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "UA",
+          "audience": "domestic",
+          "language": "uk",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "LiveUAMap",
@@ -137,7 +316,14 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Live conflict-mapping aggregator; source quality varies by incident"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "OSINTdefender",
@@ -146,7 +332,14 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Military OSINT aggregator; treat as a lead"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "CyberDetective",
@@ -155,7 +348,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Cyber OSINT specialist"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Telegram OSINT channel with no disclosed operator."
+        }
       },
       {
         "handle": "Middle_East_Spectator",
@@ -164,7 +371,21 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Middle East OSINT aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram OSINT aggregator; operator unknown."
+        }
       },
       {
         "handle": "MiddleEastNow_Breaking",
@@ -173,7 +394,21 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Regional breaking-news aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram aggregator; owner not identifiable."
+        }
       },
       {
         "handle": "nexta_tv",
@@ -182,7 +417,24 @@
         "tier": 3,
         "enabled": true,
         "region": "europe",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "mainstream",
+          "risk": "medium",
+          "knownBiases": [
+            "Belarusian opposition"
+          ],
+          "note": "Belarusian opposition media; useful primary, not a wire"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "PL",
+          "audience": "diaspora",
+          "language": "ru",
+          "ownershipClass": "private",
+          "note": "Belarusian exile outlet operating from Warsaw."
+        }
       },
       {
         "handle": "OSINTIndustries",
@@ -191,7 +443,20 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Commercial OSINT vendor channel"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "GB",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "private"
+        }
       },
       {
         "handle": "Osintlatestnews",
@@ -200,7 +465,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Anonymous OSINT news aggregator; not an editorial newsroom"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram aggregator; owner not identifiable."
+        }
       },
       {
         "handle": "osintlive",
@@ -209,7 +488,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Anonymous OSINT aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram aggregator; owner not identifiable."
+        }
       },
       {
         "handle": "wfwitness",
@@ -218,7 +511,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Conflict-witness aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous conflict aggregator; ownership not public."
+        }
       },
       {
         "handle": "marketfeed",
@@ -227,7 +534,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 4,
+          "type": "market",
+          "risk": "medium",
+          "note": "Anonymous market-headline aggregator; relays wire, state-media and OSINT claims, so attribute each item to the source it names"
+        },
+        "repeatsOtherOutlets": true,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram market-headline aggregator; owner not identifiable."
+        }
       },
       {
         "handle": "war_monitor",
@@ -236,7 +557,21 @@
         "tier": 3,
         "enabled": true,
         "region": "ukraine",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Ukraine-focused conflict monitor; label matches the product-managed channel list"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "UA",
+          "audience": "domestic",
+          "language": "uk",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Ukrainian Telegram monitor channel; owner not identifiable."
+        }
       },
       {
         "handle": "nayaforiraq",
@@ -245,7 +580,21 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "mainstream",
+          "risk": "medium",
+          "note": "Iraq-focused regional desk"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IQ",
+          "audience": "domestic",
+          "language": "ar",
+          "ownershipClass": "unreviewed",
+          "note": "Iraq-focused Telegram desk with no disclosed owner."
+        }
       },
       {
         "handle": "yediotnews25",
@@ -254,7 +603,23 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 2,
+          "type": "mainstream",
+          "risk": "low",
+          "knownBiases": [
+            "Israeli mainstream"
+          ],
+          "note": "Yedioth Ahronoth Telegram desk; same newsroom family as Ynetnews"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IL",
+          "audience": "domestic",
+          "language": "he",
+          "ownershipClass": "private"
+        }
       },
       {
         "handle": "DDGeopolitics",
@@ -263,7 +628,24 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "medium",
+          "knownBiases": [
+            "Pro-Russia"
+          ],
+          "note": "Anonymous partisan aggregator; not independent journalism"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram aggregator with no disclosed operator."
+        }
       },
       {
         "handle": "FotrosResistancee",
@@ -272,7 +654,24 @@
         "tier": 3,
         "enabled": true,
         "region": "iran",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "medium",
+          "knownBiases": [
+            "Iran-aligned resistance"
+          ],
+          "note": "Partisan resistance channel; treat as advocacy, not reporting"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "diaspora",
+          "language": "fa",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Iranian opposition Telegram channel; operator and base unknown."
+        }
       },
       {
         "handle": "RezistanceTrench1",
@@ -281,7 +680,24 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "medium",
+          "knownBiases": [
+            "Iran-aligned resistance"
+          ],
+          "note": "Partisan resistance channel; treat as advocacy, not reporting"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous advocacy Telegram channel; owner and base not identifiable."
+        }
       },
       {
         "handle": "geopolitics_prime",
@@ -290,7 +706,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "medium",
+          "note": "State-adjacent geopolitical aggregator; not an independent newsroom"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram aggregator with no disclosed operator."
+        }
       },
       {
         "handle": "thecradlemedia",
@@ -299,7 +729,24 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "mainstream",
+          "risk": "medium",
+          "knownBiases": [
+            "West-Asia alignment"
+          ],
+          "note": "West Asia analytical outlet with a disclosed editorial line"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "LB",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "private",
+          "note": "Beirut-based outlet; ownership not publicly disclosed."
+        }
       },
       {
         "handle": "LebUpdate",
@@ -308,7 +755,21 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "mainstream",
+          "risk": "medium",
+          "note": "Lebanon breaking-news aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "LB",
+          "audience": "domestic",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Telegram breaking-news aggregator; operator unknown."
+        }
       },
       {
         "handle": "MiddleEastEye_TG",
@@ -317,7 +778,15 @@
         "tier": 2,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 2,
+          "type": "mainstream",
+          "risk": "medium",
+          "stateAffiliated": "Qatar",
+          "note": "Qatar-linked Middle East newsroom; established outlet, not a wire"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "IDFofficial",
@@ -326,7 +795,21 @@
         "tier": 1,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "high",
+          "stateAffiliated": "Israel",
+          "note": "Official IDF publisher; treat statements as government claims, not independent observation"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "RocketAlert",
@@ -335,7 +818,21 @@
         "tier": 1,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "high",
+          "stateAffiliated": "Israel",
+          "note": "Official Israeli civilian rocket-alert publisher; values are primary government claims"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IL",
+          "audience": "domestic",
+          "language": "en",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "sepah",
@@ -344,7 +841,21 @@
         "tier": 2,
         "enabled": true,
         "region": "iran",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "high",
+          "stateAffiliated": "Iran",
+          "note": "Official IRGC publisher; treat statements as government claims"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IR",
+          "audience": "domestic",
+          "language": "fa",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "defapress_ir",
@@ -353,7 +864,21 @@
         "tier": 2,
         "enabled": true,
         "region": "iran",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "high",
+          "stateAffiliated": "Iran",
+          "note": "Iranian Ministry of Defence publisher; treat statements as government claims"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IR",
+          "audience": "domestic",
+          "language": "fa",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "TasnimNewsEN",
@@ -362,7 +887,21 @@
         "tier": 2,
         "enabled": true,
         "region": "iran",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "mainstream",
+          "risk": "high",
+          "stateAffiliated": "Iran",
+          "note": "Iranian state-affiliated outlet; not a wire service"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IR",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "PressTV",
@@ -371,7 +910,21 @@
         "tier": 2,
         "enabled": true,
         "region": "iran",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "mainstream",
+          "risk": "high",
+          "stateAffiliated": "Iran",
+          "note": "Iranian state media Telegram desk; distinct key from RSS \"Press TV\""
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IR",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "SaberinFa",
@@ -380,7 +933,21 @@
         "tier": 2,
         "enabled": true,
         "region": "iran",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "high",
+          "stateAffiliated": "Iran",
+          "note": "IRGC-linked intelligence publisher; treat statements as government claims"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IR",
+          "audience": "domestic",
+          "language": "fa",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "warfareanalysis",
@@ -389,7 +956,21 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Military analysis/OSINT desk"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous analysis channel; ownership not public."
+        }
       },
       {
         "handle": "rnintel",
@@ -398,7 +979,21 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "OSINT aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram OSINT aggregator."
+        }
       },
       {
         "handle": "bintjbeilnews",
@@ -407,7 +1002,21 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "mainstream",
+          "risk": "medium",
+          "note": "Southern Lebanon local desk in a polarized media environment"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "LB",
+          "audience": "domestic",
+          "language": "ar",
+          "ownershipClass": "unreviewed",
+          "note": "Local southern Lebanon Telegram desk; ownership not verifiable."
+        }
       },
       {
         "handle": "QudsNen",
@@ -416,7 +1025,24 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "medium",
+          "knownBiases": [
+            "Faction-aligned"
+          ],
+          "note": "Faction-aligned aggregator; treat as advocacy, not reporting"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "PS",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Palestinian news network Telegram channel; ownership opaque."
+        }
       },
       {
         "handle": "Alsaa_plus_EN",
@@ -425,7 +1051,21 @@
         "tier": 3,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "mainstream",
+          "risk": "medium",
+          "note": "Arabic-to-English regional desk"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Ownership and base of this Telegram desk are not identifiable."
+        }
       },
       {
         "handle": "GeoPWatch",
@@ -434,7 +1074,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Anonymous geopolitical aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous geopolitical aggregator; ownership not public."
+        }
       },
       {
         "handle": "france24_en",
@@ -443,7 +1097,22 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 2,
+          "type": "mainstream",
+          "risk": "medium",
+          "stateAffiliated": "France",
+          "note": "French state-funded broadcaster Telegram desk; editorially independent charter, distinct key from RSS \"France 24\""
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "FR",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "public-service",
+          "note": "State-funded France Medias Monde broadcaster with a statutory independence charter."
+        }
       },
       {
         "handle": "GeneralStaffZSU",
@@ -452,7 +1121,21 @@
         "tier": 2,
         "enabled": true,
         "region": "ukraine",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "high",
+          "stateAffiliated": "Ukraine",
+          "note": "Official Ukrainian General Staff publisher (Telegram-verified channel); treat loss figures and operational statements as government claims"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "UA",
+          "audience": "domestic",
+          "language": "uk",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "mod_russia",
@@ -461,7 +1144,21 @@
         "tier": 2,
         "enabled": true,
         "region": "russia",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 1,
+          "type": "gov",
+          "risk": "high",
+          "stateAffiliated": "Russia",
+          "note": "Official Russian Ministry of Defence publisher (Telegram-verified channel); treat statements as government claims"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "RU",
+          "audience": "domestic",
+          "language": "ru",
+          "ownershipClass": "state"
+        }
       },
       {
         "handle": "rybar",
@@ -470,7 +1167,25 @@
         "tier": 3,
         "enabled": true,
         "region": "russia",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 4,
+          "type": "intel",
+          "risk": "high",
+          "stateAffiliated": "Russia",
+          "knownBiases": [
+            "pro-Kremlin"
+          ],
+          "note": "Pro-Kremlin military blog; US Rewards for Justice says Rybar LLC was funded by Prigozhin and takes contracted work from Rostec: https://rewardsforjustice.net/rewards/rybar-employees/"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "RU",
+          "audience": "domestic",
+          "language": "ru",
+          "ownershipClass": "state",
+          "note": "Pro-Kremlin military blog; US Rewards for Justice cites Prigozhin funding and Rostec contracts."
+        }
       }
     ],
     "tech": [
@@ -481,7 +1196,14 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 3,
+          "type": "tech",
+          "risk": "medium",
+          "note": "Cybersecurity news specialist; not a general wire"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "cybersecboardrm",
@@ -490,7 +1212,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "tech",
+          "risk": "medium",
+          "note": "Cybersecurity industry aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous Telegram aggregator; operator unknown."
+        }
       },
       {
         "handle": "securelist",
@@ -499,7 +1235,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Kaspersky research blog; vendor research, not independent journalism"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "RU",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "private",
+          "note": "Kaspersky research blog; company is Moscow-headquartered with a UK holding entity."
+        }
       },
       {
         "handle": "DarkWebInformer",
@@ -508,7 +1258,14 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Dark-web monitoring aggregator"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "CYBERWARCOM",
@@ -517,7 +1274,21 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 25
+        "maxMessages": 25,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Cyber-conflict aggregator"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "INTL",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "unreviewed",
+          "note": "Anonymous cyber aggregator channel; ownership not public."
+        }
       },
       {
         "handle": "thecyberwire",
@@ -526,7 +1297,14 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Cybersecurity briefing specialist"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "vxunderground",
@@ -535,7 +1313,14 @@
         "tier": 2,
         "enabled": true,
         "region": "global",
-        "maxMessages": 20
+        "maxMessages": 20,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Malware-research archive; technical primary, not a newsroom"
+        },
+        "repeatsOtherOutlets": false
       },
       {
         "handle": "falconfeeds",
@@ -544,7 +1329,21 @@
         "tier": 3,
         "enabled": true,
         "region": "global",
-        "maxMessages": 15
+        "maxMessages": 15,
+        "trust": {
+          "tier": 3,
+          "type": "intel",
+          "risk": "medium",
+          "note": "Commercial threat-intel feed"
+        },
+        "repeatsOtherOutlets": false,
+        "outlet": {
+          "country": "IN",
+          "audience": "international",
+          "language": "en",
+          "ownershipClass": "private",
+          "note": "Commercial threat-intel service run by an India-based company."
+        }
       }
     ],
     "finance": []

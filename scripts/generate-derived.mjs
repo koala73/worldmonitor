@@ -35,6 +35,7 @@ const CHECK_CONCURRENCY = Math.max(1, Math.min(4, availableParallelism()));
 // follows the data flow: the product config feeds the facts, which feed AI
 // search and the crawlable pages.
 export const STEPS = [
+  ['Telegram channel trust', [NODE, 'scripts/generate-telegram-channel-trust.mjs']],
   ['CII coverage baseline', [NODE, 'scripts/generate-cii-coverage-baseline.mjs']],
   ['browser news catalog', [...TSX, 'scripts/generate-browser-news-catalog.mjs']],
   ['market catalog symbols', [NODE, 'scripts/generate-market-catalog-symbols.mjs']],

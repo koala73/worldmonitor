@@ -4,7 +4,8 @@ import { describe, it } from 'node:test';
 import { buildRegions, parseOverview, slug } from '../scripts/build-un-m49-regions.mjs';
 
 const table = JSON.parse(readFileSync(new URL('../shared/un-m49-regions.json', import.meta.url), 'utf8'));
-const outlets = JSON.parse(readFileSync(new URL('../scripts/shared/outlet-profile.json', import.meta.url), 'utf8'));
+const outlets = Object.assign({}, ...['outlet-profile.json', 'telegram-outlet-profile.json']
+  .map(name => JSON.parse(readFileSync(new URL(`../scripts/shared/${name}`, import.meta.url), 'utf8'))));
 
 function overview(rows) {
   const header = ['Region Code', 'Region Name', 'Sub-region Code', 'Sub-region Name', 'Intermediate Region Code', 'Intermediate Region Name', 'ISO-alpha2 Code'];

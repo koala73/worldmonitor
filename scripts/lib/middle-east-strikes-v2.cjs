@@ -24,7 +24,7 @@
 //                           Defense alert classifier).
 //   3. gazetteer            place -> coordinates; unknown places fall back to the
 //                           reported country's centroid, never Iran's.
-//   4. trust                shared/telegram-channel-trust.ts, mirrored below.
+//   4. trust                shared/telegram-channel-trust.json, generated from data/telegram-channels.json.
 //                           Tier-1 official channels stand alone; independent
 //                           channels stand alone for observed events; channels
 //                           with propaganda risk 'high' (belligerent state media)
@@ -54,6 +54,7 @@
 
 const { createHash } = require('node:crypto');
 const gazetteer = require('./middle-east-strikes-gazetteer-v2.cjs');
+const TELEGRAM_CHANNEL_TRUST = require('../../shared/telegram-channel-trust.json');
 
 // Shadow window: the v1 key is the live v14 feed.
 const CANONICAL_KEY = 'conflict:iran-events:v2';
@@ -115,77 +116,11 @@ const SEVERITY_RANK = { moderate: 0, elevated: 1, high: 2, critical: 3 };
 const KIND_CATEGORY = { strike: 'airstrike', intercept: 'defense', claim: 'claim' };
 const CLASS_RANK = { official: 0, independent: 1, propaganda: 2 };
 
-// Mirror of shared/telegram-channel-trust.ts: handle -> [editorial tier,
-// propaganda risk, stateAffiliated]. The relay is CommonJS with no TS loader,
-// so it cannot import the registry; tests/middle-east-strikes.test.mjs pins
-// this table to the registry, so a trust edit there fails CI until mirrored.
-const TELEGRAM_STRIKE_TRUST = {
-  InaTEWS_BMKG: [1, 'low', 'Indonesia'],
-  dsns_telegram: [1, 'medium', 'Ukraine'],
-  PikudHaOref_all: [1, 'medium', 'Israel'],
-  cnalatest: [2, 'low', 'Singapore'],
-  govsg: [1, 'low', 'Singapore'],
-  wamnews_en: [1, 'medium', 'UAE'],
-  SaudiDCD: [1, 'low', 'Saudi Arabia'],
-  VahidOnline: [2, 'medium', null],
-  abualiexpress: [3, 'medium', null],
-  ClashReport: [3, 'medium', null],
-  DeepStateUA: [3, 'medium', null],
-  DefenderDome: [3, 'medium', null],
-  englishabuali: [3, 'medium', null],
-  kpszsu: [1, 'high', 'Ukraine'],
-  LiveUAMap: [3, 'medium', null],
-  OSINTdefender: [3, 'medium', null],
-  CyberDetective: [3, 'medium', null],
-  Middle_East_Spectator: [3, 'medium', null],
-  MiddleEastNow_Breaking: [3, 'medium', null],
-  nexta_tv: [3, 'medium', null],
-  OSINTIndustries: [3, 'medium', null],
-  Osintlatestnews: [4, 'medium', null],
-  osintlive: [4, 'medium', null],
-  wfwitness: [3, 'medium', null],
-  marketfeed: [4, 'medium', null],
-  war_monitor: [3, 'medium', null],
-  nayaforiraq: [3, 'medium', null],
-  yediotnews25: [2, 'low', null],
-  DDGeopolitics: [4, 'medium', null],
-  FotrosResistancee: [4, 'medium', null],
-  RezistanceTrench1: [4, 'medium', null],
-  geopolitics_prime: [4, 'medium', null],
-  thecradlemedia: [3, 'medium', null],
-  LebUpdate: [3, 'medium', null],
-  MiddleEastEye_TG: [2, 'medium', 'Qatar'],
-  IDFofficial: [1, 'high', 'Israel'],
-  RocketAlert: [1, 'high', 'Israel'],
-  sepah: [1, 'high', 'Iran'],
-  defapress_ir: [1, 'high', 'Iran'],
-  TasnimNewsEN: [3, 'high', 'Iran'],
-  PressTV: [3, 'high', 'Iran'],
-  SaberinFa: [1, 'high', 'Iran'],
-  warfareanalysis: [3, 'medium', null],
-  rnintel: [3, 'medium', null],
-  bintjbeilnews: [3, 'medium', null],
-  QudsNen: [4, 'medium', null],
-  Alsaa_plus_EN: [3, 'medium', null],
-  GeoPWatch: [4, 'medium', null],
-  france24_en: [2, 'medium', 'France'],
-  thehackernews: [3, 'medium', null],
-  cybersecboardrm: [3, 'medium', null],
-  securelist: [3, 'medium', null],
-  DarkWebInformer: [3, 'medium', null],
-  CYBERWARCOM: [3, 'medium', null],
-  thecyberwire: [3, 'medium', null],
-  vxunderground: [3, 'medium', null],
-  falconfeeds: [3, 'medium', null],
-  GeneralStaffZSU: [1, 'high', 'Ukraine'],
-  mod_russia: [1, 'high', 'Russia'],
-  rybar: [4, 'high', 'Russia'],
-};
-const TRUST_BY_LOWER = new Map(Object.entries(TELEGRAM_STRIKE_TRUST).map(([handle, value]) => [handle.toLowerCase(), { handle, value }]));
+const TRUST_BY_LOWER = new Map(TELEGRAM_CHANNEL_TRUST.map((entry) => [entry.handle.toLowerCase(), entry]));
 
 // Channels that only repeat other outlets' headlines. A paraphrase escapes the
 // word-for-word repost check, so these never count toward corroboration.
-const HEADLINE_RELAYS = new Set(['marketfeed']);
+const HEADLINE_RELAYS = new Set(TELEGRAM_CHANNEL_TRUST.filter((entry) => entry.repeatsOtherOutlets).map((entry) => entry.handle));
 
 /**
  * official     tier 1, not propaganda-risk 'high'  -> stands alone
@@ -199,7 +134,7 @@ function channelTrust(handle) {
   const lower = String(handle || '').replace(/^@/, '').toLowerCase();
   const entry = TRUST_BY_LOWER.get(lower);
   if (!entry) return { cls: 'propaganda', group: `channel:${lower}`, handle: lower };
-  const [tier, risk, state] = entry.value;
+  const { tier, risk, stateAffiliated: state } = entry;
   const stateGroup = state ? `state:${state}` : `channel:${entry.handle}`;
   if (risk === 'high' || tier === 4) return { cls: 'propaganda', group: stateGroup, handle: entry.handle };
   if (tier === 1) return { cls: 'official', group: stateGroup, handle: entry.handle };
@@ -1309,7 +1244,6 @@ module.exports = {
   CLASSIFY_MAX_TEXT_CHARS,
   STRIKE_CLASSIFIER_PROMPT,
   CLASSIFY_MAX_TOKENS_PER_ITEM,
-  TELEGRAM_STRIKE_TRUST,
   GDELT_STRIKE_FIPS,
   channelTrust,
   prefilterStrikeText,

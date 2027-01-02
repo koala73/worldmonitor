@@ -20,7 +20,6 @@ import { fileURLToPath } from 'node:url';
 import {
   TELEGRAM_CHANNEL_TRUST,
   TELEGRAM_HANDLE_TO_PUBLIC_NAME,
-  TELEGRAM_SOURCE_TIERS,
   resolveTelegramSourceName,
 } from '../shared/telegram-channel-trust.ts';
 import {
@@ -130,28 +129,16 @@ describe('Telegram trust registry (#6600)', () => {
       assert.equal(getSourceType(entry.name), entry.type, `${entry.name} SOURCE_TYPES`);
       assert.equal(getSourcePropagandaRisk(entry.name).risk, entry.risk, `${entry.name} propaganda risk`);
       assert.equal(SOURCE_TYPES[entry.name], entry.type);
-      if (!entry.reuseExisting) {
-        assert.ok(
-          Object.prototype.hasOwnProperty.call(SOURCE_PROPAGANDA_RISK, entry.name),
-          `${entry.name} missing SOURCE_PROPAGANDA_RISK`,
-        );
-        assert.ok(
-          Object.prototype.hasOwnProperty.call(TELEGRAM_SOURCE_TIERS, entry.name),
-          `${entry.name} should be in the additive Telegram tier map`,
-        );
-      }
+      assert.ok(
+        Object.prototype.hasOwnProperty.call(SOURCE_PROPAGANDA_RISK, entry.name),
+        `${entry.name} missing SOURCE_PROPAGANDA_RISK`,
+      );
     }
   });
 
-  it('keeps additive Telegram tiers out of the canonical RSS tier JSON', () => {
-    const additiveEntries = TELEGRAM_CHANNEL_TRUST.filter((entry) => !entry.reuseExisting);
-    assert.deepEqual(
-      Object.keys(TELEGRAM_SOURCE_TIERS).sort(),
-      additiveEntries.map((entry) => entry.name).sort(),
-    );
-    for (const entry of additiveEntries) {
+  it('keeps Telegram tiers out of the canonical RSS tier JSON', () => {
+    for (const entry of TELEGRAM_CHANNEL_TRUST) {
       assert.equal(sourceTiers[entry.name], undefined, `${entry.name} must come from the Telegram overlay`);
-      assert.equal(TELEGRAM_SOURCE_TIERS[entry.name], entry.tier);
     }
   });
 
