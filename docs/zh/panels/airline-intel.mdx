@@ -24,7 +24,8 @@ description: "航空情报面板整合 6 大标签页，涵盖机场实时运营
 
 ## 如何访问
 
-- **Cmd+K**：输入 *airline*、*flight* 或 IATA 代码。
+- **Cmd+K**：输入 *airline* 或 *flight* 打开面板。
+- **Cmd+J**（或 Cmd+K 中的“Flights”标签页）：无需打开面板即可查询航班号、航线或机场，结果显示在搜索面板内。参见[搜索](/zh/features)。
 - **按变体的可用性**：在 **full/geopolitical**（`priority: 2`）、**tech**（`priority: 2`）、**finance**（`priority: 2`）和 **commodity**（`priority: 2`）变体中注册并默认启用。在 happy 变体中不存在。来源：`src/config/panels.ts` 中 `FULL_PANELS`（`:104`）、`TECH_PANELS`（`:280`）、`FINANCE_PANELS`（`:471`）和 `COMMODITY_PANELS` 中的 `'airline-intel'` 条目。
 
 ## 数据来源

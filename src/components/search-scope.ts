@@ -1,4 +1,4 @@
-export const SEARCH_SCOPES = ['all', 'signals', 'map', 'panels', 'actions'] as const;
+export const SEARCH_SCOPES = ['all', 'signals', 'map', 'panels', 'actions', 'flights'] as const;
 
 export type SearchScope = (typeof SEARCH_SCOPES)[number];
 
@@ -81,6 +81,10 @@ export function commandMatchesSearchScope(scope: SearchScope, category: SearchCo
       return category === 'panels';
     case 'actions':
       return category === 'view' || category === 'actions';
+    // Flight lookups and live aircraft only: a command here would sit between
+    // the user and the flight they typed.
+    case 'flights':
+      return false;
   }
 }
 
@@ -95,6 +99,8 @@ export function resultMatchesSearchScope(scope: SearchScope, type: string): bool
     case 'panels':
     case 'actions':
       return false;
+    case 'flights':
+      return type === 'flight';
   }
 }
 

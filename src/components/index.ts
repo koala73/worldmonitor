@@ -75,7 +75,6 @@ export * from './FuelPricesPanel';
 export * from './FaoFoodPriceIndexPanel';
 export * from './WorldClockPanel';
 export { AirlineIntelPanel } from './AirlineIntelPanel';
-export { AviationCommandBar } from './AviationCommandBar';
 export * from './CorrelationPanel';
 export * from './MilitaryCorrelationPanel';
 export * from './EscalationCorrelationPanel';

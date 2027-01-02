@@ -255,14 +255,6 @@ describe('stacked overlay keyboard contracts', () => {
     );
   });
 
-  it('AviationCommandBar focuses the command input when the trap activates', () => {
-    const source = read('src/components/AviationCommandBar.ts');
-    assert.match(
-      source,
-      /initialFocus:\s*\(\)\s*=>\s*this\.overlay\?\.querySelector<HTMLInputElement>\('#aviation-cmd-input'\)/,
-    );
-  });
-
   it('findings modal trap dismisses on Escape', () => {
     const source = read('src/components/IntelligenceGapBadge.ts');
     assert.match(
