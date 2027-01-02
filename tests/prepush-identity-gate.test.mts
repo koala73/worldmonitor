@@ -103,6 +103,66 @@ describe('prepush-identity-gate.sh', () => {
     assert.match(out, /test@example\.com/);
   });
 
+  it('ignores old fixture-authored commits already on origin/main when updating a branch', () => {
+    const repo = makeRepo({ name: 'Real Person', email: 'real@worldmonitor.dev' });
+
+    // Feature branch forked from base before main received a fixture-authored commit.
+    git(repo, ['checkout', '--quiet', '-b', 'feat']);
+    writeFileSync(join(repo, 'feat.txt'), 'feat\n');
+    git(repo, ['add', 'feat.txt']);
+    git(repo, ['commit', '--quiet', '-m', 'branch work']);
+    const remoteBranchTip = git(repo, ['rev-parse', 'HEAD']);
+
+    // Advance origin/main with an already-published fixture-authored commit.
+    git(repo, ['checkout', '--quiet', 'main']);
+    git(repo, ['config', 'user.email', 'test@example.com']);
+    writeFileSync(join(repo, 'upstream.txt'), 'upstream\n');
+    git(repo, ['add', 'upstream.txt']);
+    git(repo, ['commit', '--quiet', '-m', 'old main fixture commit']);
+    const originMain = git(repo, ['rev-parse', 'HEAD']);
+    git(repo, ['update-ref', 'refs/remotes/origin/main', originMain]);
+
+    // Merge origin/main into the feature branch with a clean identity.
+    git(repo, ['config', 'user.email', 'real@worldmonitor.dev']);
+    git(repo, ['checkout', '--quiet', 'feat']);
+    git(repo, ['merge', '--quiet', '--no-edit', 'origin/main']);
+    const mergedHead = git(repo, ['rev-parse', 'HEAD']);
+
+    const cleanMerge = runGate(repo, [`refs/heads/feat ${mergedHead} refs/heads/feat ${remoteBranchTip}`]);
+    assert.equal(cleanMerge.status, 0, `merged origin/main commit must not block push; output:\n${cleanMerge.out}`);
+
+    // A new fixture-authored commit on top of the merge must still be refused.
+    git(repo, ['config', 'user.email', 'fixture@example.invalid']);
+    writeFileSync(join(repo, 'bad.txt'), 'bad\n');
+    git(repo, ['add', 'bad.txt']);
+    git(repo, ['commit', '--quiet', '-m', 'new leaked commit']);
+    const badHead = git(repo, ['rev-parse', 'HEAD']);
+    git(repo, ['config', 'user.email', 'real@worldmonitor.dev']);
+
+    const blocked = runGate(repo, [`refs/heads/feat ${badHead} refs/heads/feat ${remoteBranchTip}`]);
+    assert.equal(blocked.status, 1, `new fixture-authored commit must still be blocked; output:\n${blocked.out}`);
+    assert.match(blocked.out, /fixture@example\.invalid/);
+    assert.doesNotMatch(blocked.out, /test@example\.com/);
+
+    // A merge commit itself created with a fixture identity must still be refused.
+    git(repo, ['checkout', '--quiet', '-B', 'bad-merge', remoteBranchTip]);
+    git(repo, ['config', 'user.email', 'fixture@example.invalid']);
+    git(repo, ['merge', '--quiet', '--no-edit', 'origin/main']);
+    const badMergeHead = git(repo, ['rev-parse', 'HEAD']);
+    git(repo, ['config', 'user.email', 'real@worldmonitor.dev']);
+
+    const blockedMerge = runGate(repo, [`refs/heads/bad-merge ${badMergeHead} refs/heads/bad-merge ${remoteBranchTip}`]);
+    assert.equal(blockedMerge.status, 1, `poisoned merge commit must still be blocked; output:\n${blockedMerge.out}`);
+    assert.match(blockedMerge.out, /fixture@example\.invalid/);
+    assert.doesNotMatch(blockedMerge.out, /test@example\.com/);
+
+    // An unfetched remote tip with origin/main present must still fail closed.
+    const absent = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef';
+    const fallback = runGate(repo, [`refs/heads/feat ${badHead} refs/heads/feat ${absent}`]);
+    assert.equal(fallback.status, 1, `unresolvable range must still fail closed; output:\n${fallback.out}`);
+    assert.match(fallback.out, /fixture@example\.invalid/);
+  });
+
   it('passes a clean push', () => {
     const repo = makeRepo({ name: 'Real Person', email: 'real@worldmonitor.dev' });
     const sha = git(repo, ['rev-parse', 'HEAD']);
