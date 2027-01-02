@@ -203,6 +203,13 @@ export function mountFlightAnswer(container: HTMLElement, lookup: FlightLookup):
       }
       return;
     }
+    // Replacing a focused date chip drops focus to <body>, where the palette
+    // no longer hears Esc. Hold it on the container, then give it back.
+    const hadFocus = container.contains(document.activeElement);
+    if (hadFocus) {
+      container.tabIndex = -1;
+      container.focus({ preventScroll: true });
+    }
     setTrustedHtml(container, trustedHtml('<div class="flight-answer-loading" role="status">Loading…</div>', 'static flight answer loading state'));
     render(current).then(
       (html) => html,
@@ -210,6 +217,9 @@ export function mountFlightAnswer(container: HTMLElement, lookup: FlightLookup):
     ).then((html) => {
       if (mine !== generation) return;
       setTrustedHtml(container, trustedHtml(html, 'flight answer built from escaped service fields'));
+      if (hadFocus && document.activeElement === container && current.kind === 'route' && current.date) {
+        container.querySelector<HTMLElement>(`[data-flight-date="${current.date}"]`)?.focus({ preventScroll: true });
+      }
     });
   };
 

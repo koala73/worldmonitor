@@ -155,6 +155,15 @@ describe('flight lookups in Cmd+K', () => {
     }
   });
 
+  it('reads "flight London to Dubai" as a route even where the live search is offered', () => {
+    const search = open();
+    search.setOnFlightSearch(vi.fn());
+    for (const query of ['flight London to Dubai', 'flight LHR DXB']) {
+      type(query);
+      expect(rowTitles()[0], query).toBe('Search flights · LHR → DXB');
+    }
+  });
+
   it('reads "flight EK3" as a status lookup even where the live search is offered', () => {
     const onFlightSearch = vi.fn();
     const search = open();
@@ -191,6 +200,21 @@ describe('flight lookups in Cmd+K', () => {
     chips[1]!.click();
     expect(input().value).toBe('London to Dubai');
     expect(rowTitles()[0]).toBe('Search flights · LHR → DXB');
+  });
+
+  it('keeps the answer open when a keystroke search was still pending', async () => {
+    vi.useFakeTimers();
+    try {
+      open();
+      type('EY63');
+      input().value = 'EY63 ';
+      input().dispatchEvent(new Event('input', { bubbles: true }));
+      rows()[0]!.click();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(answer()).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('opens the answer inside the palette, and Esc steps back before it closes', async () => {

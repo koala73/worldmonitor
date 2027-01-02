@@ -129,7 +129,13 @@ export function parseFlightLookups(raw: string, mode: FlightLookupMode): FlightL
   const tokens = raw.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0 || tokens.length > 12) return [];
   const date = tokens.find((token) => DATE_PATTERN.test(token));
-  const words = tokens.filter((token) => !DATE_PATTERN.test(token) && !FILLER_WORDS.has(token.toLowerCase()));
+  // "FOR" (Fortaleza) and "THE" (Teresina) are airports: in the Flights tab an
+  // uppercase three-letter word is a code unless it is a travel word ("FLY").
+  const isFiller = (token: string): boolean => (
+    FILLER_WORDS.has(token.toLowerCase())
+    && !(mode === 'flights' && /^[A-Z]{3}$/.test(token) && !ROUTE_CUE_WORDS.has(token.toLowerCase()))
+  );
+  const words = tokens.filter((token) => !DATE_PATTERN.test(token) && !isFiller(token));
   if (words.length === 0) return [];
 
   const flightNumber = parseFlightNumber(words, mode);

@@ -869,12 +869,12 @@ export class SearchModal {
     this.flightSearchFired = false;
     this.commandResults = matches.commandMatches;
     this.results = matches.entityMatches.map((match) => match.result);
-    // "flight <callsign>" asks for a live position. An IATA flight number
-    // ("flight EK3") is also a status lookup; an ADS-B callsign ("flight
-    // UAE528") is not, and keeps the live search to itself.
+    // "flight <callsign>" asks for a live position. A flight number ("flight
+    // EK3") or a route ("flight London to Dubai") is also a lookup; an ADS-B
+    // callsign ("flight UAE528") is not, and keeps the live search to itself.
     const lookups = this.readFlightLookups(rawInput);
     this.flightLookups = matches.flightCallsign
-      ? lookups.filter((lookup) => lookup.kind === 'status')
+      ? lookups.filter((lookup) => lookup.kind !== 'airport')
       : lookups;
 
     trackSearchUsed(query.length, this.totalResultCount);
@@ -1681,6 +1681,8 @@ export class SearchModal {
   private openFlightAnswer(lookup: FlightLookup): void {
     const host = this.overlay?.querySelector<HTMLElement>('.search-flight-answer');
     if (!host || !this.resultsList) return;
+    // A keystroke search still waiting would repaint the list over the answer.
+    this.debouncedSearch.cancel();
     this.dropFlightAnswer();
     const generation = this.flightAnswerGeneration;
     const title = flightLookupTitle(lookup);

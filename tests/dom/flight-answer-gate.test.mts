@@ -138,6 +138,24 @@ describe('flight answers in the search palette', () => {
     expect(fetchGoogleFlights.mock.calls[1]![0]).toEqual({ origin: 'LHR', destination: 'DXB', departureDate: chip.dataset.flightDate });
   });
 
+  it('keeps focus on the date chips while a new date loads', async () => {
+    fetchGoogleFlights.mockResolvedValue({ flights: [fare(480, 1, 'TK')], degraded: false });
+    document.body.append(container);
+
+    mountFlightAnswer(container, { kind: 'route', origin: 'LHR', destination: 'DXB', date: '2027-02-15' });
+    await vi.waitFor(() => expect(container.querySelectorAll('.flight-answer-fare')).toHaveLength(1));
+
+    const chip = container.querySelectorAll<HTMLButtonElement>('[data-flight-date]')[2]!;
+    const date = chip.dataset.flightDate;
+    chip.focus();
+    chip.click();
+    // While loading, focus must stay inside the answer, where the palette hears Esc.
+    expect(container.contains(document.activeElement)).toBe(true);
+    await vi.waitFor(() => expect(fetchGoogleFlights).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(container.querySelectorAll('.flight-answer-fare')).toHaveLength(1));
+    expect((document.activeElement as HTMLElement | null)?.dataset.flightDate).toBe(date);
+  });
+
   it('falls back to the second fare source and names why there are no prices', async () => {
     fetchGoogleFlights.mockResolvedValue({ flights: [], degraded: true });
     fetchFlightPrices.mockResolvedValue({ quotes: [], isDemoMode: false, isIndicative: false, provider: '', degraded: true, error: 'upstream_error' });
@@ -171,8 +189,8 @@ describe('flight answers in the search palette', () => {
     handle.cancel();
     container.replaceChildren();
     resolve([{ iata: 'DXB', severity: 'normal', avgDelayMinutes: 0, source: 'faa', closureStatus: false }]);
-    await Promise.resolve();
-    await Promise.resolve();
+    // A full event-loop turn, so every then() after the lookup has run.
+    await new Promise((done) => setTimeout(done, 0));
 
     expect(container.childElementCount).toBe(0);
   });

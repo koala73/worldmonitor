@@ -60,6 +60,14 @@ describe('flight lookups read from a search query', () => {
     }
   });
 
+  it('keeps an uppercase airport code that is also a connecting word', () => {
+    assert.deepEqual(parseFlightLookups('LAX FOR', 'flights')[0], { kind: 'route', origin: 'LAX', destination: 'FOR' });
+    assert.deepEqual(parseFlightLookups('THE GRU', 'flights')[0], { kind: 'route', origin: 'THE', destination: 'GRU' });
+    // Lowercase connecting words stay connecting words.
+    assert.deepEqual(parseFlightLookups('flights for London to Dubai', 'flights')[0], { kind: 'route', origin: 'LHR', destination: 'DXB' });
+    assert.deepEqual(parseFlightLookups('FLY LHR DXB', 'flights')[0], { kind: 'route', origin: 'LHR', destination: 'DXB' });
+  });
+
   it('needs a travel word, a date or two codes before All reads two cities as a route', () => {
     assert.deepEqual(parseFlightLookups('London Dubai', 'flights')[0], { kind: 'route', origin: 'LHR', destination: 'DXB' });
     assert.deepEqual(parseFlightLookups('London Dubai', 'all'), []);
