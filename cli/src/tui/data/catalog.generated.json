@@ -204,7 +204,7 @@
       "region": "eu",
       "geo": null,
       "sources": [
-        "https://live-gbnews.simplestreamcdn.com/live5/gbnews/bitrate1.isml/manifest.m3u8"
+        "https://www.youtube.com/watch?v=EDbWwVR7i9Q"
       ]
     },
     {
@@ -453,8 +453,17 @@
       "handle": null,
       "region": "latam",
       "geo": null,
+      "sources": []
+    },
+    {
+      "id": "telesur-english",
+      "name": "teleSUR English",
+      "handle": "@telesurenglish",
+      "region": "latam",
+      "geo": null,
       "sources": [
-        "https://www.youtube.com/channel/UCd94YCD7yp6d-YZSRYWyeFA"
+        "https://www.youtube.com/watch?v=bp3Rg7kkBKw",
+        "https://www.youtube.com/channel/UCmuTmpLY35O3csvhyA6vrkg"
       ]
     },
     {
@@ -494,7 +503,7 @@
       "region": "asia",
       "geo": null,
       "sources": [
-        "https://www.youtube.com/watch?v=-YExqG4Llcw"
+        "https://www.youtube.com/watch?v=vr3XyVCR4T0"
       ]
     },
     {
@@ -535,7 +544,8 @@
       "region": "asia",
       "geo": null,
       "sources": [
-        "https://www.youtube.com/watch?v=XWq5kBlakcQ"
+        "https://www.youtube.com/watch?v=-PWMxjBgr0k",
+        "https://www.youtube.com/channel/UC83jt4dlz1Gjl58fzQrrKZg"
       ]
     },
     {
@@ -645,6 +655,17 @@
       ]
     },
     {
+      "id": "bbc-persian",
+      "name": "BBC News Persian",
+      "handle": "@BBCNewsPersian",
+      "region": "me",
+      "geo": null,
+      "sources": [
+        "https://www.youtube.com/watch?v=bLAJZTSl2_Y",
+        "https://www.youtube.com/channel/UCHZk9MrT3DGWmVqdsj5y0EA"
+      ]
+    },
+    {
       "id": "cgtn-arabic",
       "name": "CGTN Arabic",
       "handle": "@CGTNArabic",
@@ -746,6 +767,17 @@
       ]
     },
     {
+      "id": "france24-ar",
+      "name": "France 24 Arabic",
+      "handle": "@France24_ar",
+      "region": "me",
+      "geo": null,
+      "sources": [
+        "https://www.youtube.com/watch?v=93g513Uth98",
+        "https://www.youtube.com/channel/UCdTyuXgmJkG_O8_75eqej-w"
+      ]
+    },
+    {
       "id": "rt-arabic",
       "name": "RT Arabic",
       "handle": null,
@@ -794,6 +826,17 @@
       "geo": null,
       "sources": [
         "https://www.youtube.com/channel/UCKVsdeoHExltrWMuK0hOWmg"
+      ]
+    },
+    {
+      "id": "k24-tv",
+      "name": "K24 TV (Kenya)",
+      "handle": "@k24tv",
+      "region": "africa",
+      "geo": null,
+      "sources": [
+        "https://www.youtube.com/watch?v=3TzBMrigtiM",
+        "https://www.youtube.com/channel/UCt3SE-Mvs3WwP7UW-PiFdqQ"
       ]
     },
     {
@@ -1026,7 +1069,8 @@
         "t13",
         "dw-espanol",
         "rt-espanol",
-        "cgtn-espanol"
+        "cgtn-espanol",
+        "telesur-english"
       ]
     },
     {
@@ -1057,6 +1101,7 @@
         "sky-news-arabia",
         "trt-world",
         "iran-intl",
+        "bbc-persian",
         "press-tv",
         "cgtn-arabic",
         "kan-11",
@@ -1067,6 +1112,7 @@
         "alarabiya-business",
         "al-qahera-news",
         "dw-arabic",
+        "france24-ar",
         "rt-arabic",
         "rudaw"
       ]
@@ -1078,6 +1124,7 @@
         "africanews",
         "channels-tv",
         "ktn-news",
+        "k24-tv",
         "enca",
         "sabc-news",
         "arise-news"
@@ -1117,7 +1164,8 @@
       "country": "Multi",
       "region": "middle-east",
       "sources": [
-        "https://www.youtube.com/watch?v=AkqGOcpDvZU"
+        "https://www.youtube.com/watch?v=fn_ZWTr0Tb8",
+        "https://www.youtube.com/watch?v=gmgk8oJnhPM"
       ]
     },
     {
@@ -1125,7 +1173,10 @@
       "city": "Tel Aviv",
       "country": "Israel",
       "region": "middle-east",
-      "sources": []
+      "sources": [
+        "https://www.youtube.com/watch?v=4IZh8OGschg",
+        "https://www.youtube.com/watch?v=yh9XVWUogXU"
+      ]
     },
     {
       "id": "mecca",
@@ -1133,7 +1184,7 @@
       "country": "Saudi Arabia",
       "region": "middle-east",
       "sources": [
-        "https://www.youtube.com/watch?v=eC4LfEVxvKg"
+        "https://www.youtube.com/watch?v=IsJTAdC3-Jw"
       ]
     },
     {
@@ -1142,7 +1193,7 @@
       "country": "Turkey",
       "region": "middle-east",
       "sources": [
-        "https://www.youtube.com/watch?v=bbVe5h7X3uw"
+        "https://www.youtube.com/watch?v=FG8aj5k4WFw"
       ]
     },
     {
@@ -1151,7 +1202,7 @@
       "country": "Saudi Arabia",
       "region": "middle-east",
       "sources": [
-        "https://www.youtube.com/watch?v=naaOMgZbIHQ"
+        "https://www.youtube.com/watch?v=lsOqkXH9reI"
       ]
     },
     {
@@ -1160,6 +1211,15 @@
       "country": "Lebanon",
       "region": "middle-east",
       "sources": []
+    },
+    {
+      "id": "haifa",
+      "city": "Haifa",
+      "country": "Israel",
+      "region": "middle-east",
+      "sources": [
+        "https://www.youtube.com/watch?v=bmAueWNYviA"
+      ]
     },
     {
       "id": "kyiv",
@@ -1176,7 +1236,7 @@
       "country": "France",
       "region": "europe",
       "sources": [
-        "https://www.youtube.com/watch?v=-xzg3wujOVM"
+        "https://www.youtube.com/watch?v=QI-PPEW2Bgc"
       ]
     },
     {
@@ -1198,12 +1258,40 @@
       ]
     },
     {
+      "id": "warsaw",
+      "city": "Warsaw",
+      "country": "Poland",
+      "region": "europe",
+      "sources": [
+        "https://www.youtube.com/watch?v=u8r_beXDilc"
+      ]
+    },
+    {
+      "id": "gdansk",
+      "city": "Gdańsk",
+      "country": "Poland",
+      "region": "europe",
+      "sources": [
+        "https://www.youtube.com/watch?v=KXvMfNLywOA"
+      ]
+    },
+    {
+      "id": "tallinn",
+      "city": "Tallinn",
+      "country": "Estonia",
+      "region": "europe",
+      "sources": [
+        "https://www.youtube.com/watch?v=on3sNtiSxnw"
+      ]
+    },
+    {
       "id": "washington",
       "city": "Washington DC",
       "country": "USA",
       "region": "americas",
       "sources": [
-        "https://www.youtube.com/watch?v=oDCAAfOSqvA"
+        "https://www.youtube.com/watch?v=mG2gAWY_Guw",
+        "https://www.youtube.com/watch?v=5p_KGD4fJZs"
       ]
     },
     {
@@ -1212,8 +1300,8 @@
       "country": "USA",
       "region": "americas",
       "sources": [
-        "https://www.youtube.com/watch?v=JQ_jwk_7OVE",
-        "https://www.youtube.com/watch?v=VGnFLdQW39A"
+        "https://www.youtube.com/watch?v=VGnFLdQW39A",
+        "https://www.youtube.com/watch?v=KHy_n-EMWY8"
       ]
     },
     {
@@ -1231,9 +1319,27 @@
       "country": "USA",
       "region": "americas",
       "sources": [
-        "https://www.youtube.com/watch?v=WT69M210Z18",
-        "https://www.youtube.com/watch?v=bi7B4EmyHHs",
-        "https://www.youtube.com/watch?v=4fzzp0XVPoA"
+        "https://www.youtube.com/watch?v=PuSv7h9YInA",
+        "https://www.youtube.com/watch?v=S6-nUA639zE",
+        "https://www.youtube.com/watch?v=euSfM2ZIFIs"
+      ]
+    },
+    {
+      "id": "mexico-city",
+      "city": "Mexico City",
+      "country": "Mexico",
+      "region": "americas",
+      "sources": [
+        "https://www.youtube.com/watch?v=5eOLF4-HZqE"
+      ]
+    },
+    {
+      "id": "buenos-aires",
+      "city": "Buenos Aires",
+      "country": "Argentina",
+      "region": "americas",
+      "sources": [
+        "https://www.youtube.com/watch?v=Z9OskLiTYMs"
       ]
     },
     {
@@ -1251,7 +1357,7 @@
       "country": "China",
       "region": "asia",
       "sources": [
-        "https://www.youtube.com/watch?v=Z-g8M1QGKbg"
+        "https://www.youtube.com/watch?v=8614vtUD79E"
       ]
     },
     {
@@ -1282,12 +1388,30 @@
       ]
     },
     {
+      "id": "kaohsiung",
+      "city": "Kaohsiung",
+      "country": "Taiwan",
+      "region": "asia",
+      "sources": [
+        "https://www.youtube.com/watch?v=BnPoNatG-HE"
+      ]
+    },
+    {
+      "id": "hong-kong",
+      "city": "Hong Kong",
+      "country": "Hong Kong",
+      "region": "asia",
+      "sources": [
+        "https://www.youtube.com/watch?v=9XTwQdsWyZY"
+      ]
+    },
+    {
       "id": "iss-earth",
       "city": "ISS Earth View",
       "country": "Space",
       "region": "space",
       "sources": [
-        "https://www.youtube.com/watch?v=M3HKLzjvKPc"
+        "https://www.youtube.com/watch?v=-7rurBIgjgw"
       ]
     },
     {
@@ -1296,7 +1420,7 @@
       "country": "Space",
       "region": "space",
       "sources": [
-        "https://www.youtube.com/watch?v=awQzjn72bI0"
+        "https://www.youtube.com/watch?v=1NnJYU17ulc"
       ]
     },
     {

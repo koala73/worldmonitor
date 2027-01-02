@@ -86,9 +86,15 @@
       ]
     },
     {
-      "channelId": "UCd94YCD7yp6d-YZSRYWyeFA",
+      "channelId": "UCmuTmpLY35O3csvhyA6vrkg",
       "slots": [
-        "live-news/cgtn-espanol"
+        "live-news/telesur-english"
+      ]
+    },
+    {
+      "channelId": "UC83jt4dlz1Gjl58fzQrrKZg",
+      "slots": [
+        "live-news/cna-asia"
       ]
     },
     {
@@ -101,6 +107,18 @@
       "channelId": "UCRWFSbif-RFENbBrSiez1DA",
       "slots": [
         "live-news/abp-news"
+      ]
+    },
+    {
+      "channelId": "UCHZk9MrT3DGWmVqdsj5y0EA",
+      "slots": [
+        "live-news/bbc-persian"
+      ]
+    },
+    {
+      "channelId": "UCdTyuXgmJkG_O8_75eqej-w",
+      "slots": [
+        "live-news/france24-ar"
       ]
     },
     {
@@ -131,6 +149,12 @@
       "channelId": "UCEXGDNclvmg6RW0vipJYsTQ",
       "slots": [
         "live-news/channels-tv"
+      ]
+    },
+    {
+      "channelId": "UCt3SE-Mvs3WwP7UW-PiFdqQ",
+      "slots": [
+        "live-news/k24-tv"
       ]
     },
     {
