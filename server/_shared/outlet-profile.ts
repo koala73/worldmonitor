@@ -5,6 +5,9 @@
  * Canonical data: shared/outlet-profile.json, one reviewed entry per source
  * name. The key space is the same flat name space SOURCE_TIERS uses, so an RSS
  * feed and a Telegram channel or X account with the same name are one outlet.
+ * A Telegram channel that is no other outlet keeps its profile on its record in
+ * data/telegram-channels.json, generated into
+ * scripts/shared/telegram-outlet-profile.json.
  * tests/outlet-profile-completeness.test.mts keeps the file closed-world over
  * every catalog outlet.
  *
@@ -12,6 +15,7 @@
  * browser through src/config/feeds.ts, so the profile is joined here instead.
  */
 import outletProfileData from '../../scripts/shared/outlet-profile.json';
+import telegramOutletProfiles from '../../scripts/shared/telegram-outlet-profile.json';
 
 export const OUTLET_AUDIENCES = ['domestic', 'international', 'diaspora'] as const;
 export type OutletAudience = typeof OUTLET_AUDIENCES[number];
@@ -39,10 +43,11 @@ export interface OutletProfile {
 }
 
 const PROFILES: Readonly<Record<string, OutletProfile>> = Object.freeze(
-  Object.fromEntries(
-    Object.entries(outletProfileData as Record<string, unknown>)
+  Object.fromEntries([
+    ...Object.entries(outletProfileData as Record<string, unknown>)
       .filter(([name]) => !name.startsWith('_')),
-  ) as Record<string, OutletProfile>,
+    ...Object.entries(telegramOutletProfiles),
+  ]) as Record<string, OutletProfile>,
 );
 
 export function getOutletProfile(sourceName: string): OutletProfile | null {

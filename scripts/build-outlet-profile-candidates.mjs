@@ -19,6 +19,7 @@ import { loadSourceGeography } from './source-catalog-identity.mjs';
 import { publisherFamilyFor } from '../shared/publisher-families.js';
 import { SOURCE_PROPAGANDA_RISK, getSourceType } from '../shared/source-provenance.ts';
 import { TELEGRAM_CHANNEL_TRUST } from '../shared/telegram-channel-trust.ts';
+import { getOutletProfile } from '../server/_shared/outlet-profile.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const includeProfiled = process.argv.includes('--all');
@@ -44,13 +45,12 @@ const telegramRegions = new Map(
     .map((channel) => [channel.handle, channel.region]),
 );
 const telegramByName = new Map(TELEGRAM_CHANNEL_TRUST.map((entry) => [entry.name, entry]));
-const profiles = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/outlet-profile.json'), 'utf8'));
 const geography = loadSourceGeography(repoRoot);
 const catalog = await loadOutletCatalog(repoRoot);
 
 const candidates = {};
 for (const [name, outlet] of [...catalog].sort(([a], [b]) => a.localeCompare(b, 'en-US'))) {
-  if (!includeProfiled && Object.prototype.hasOwnProperty.call(profiles, name)) continue;
+  if (!includeProfiled && getOutletProfile(name)) continue;
   const hosts = [...new Set([...outlet.urls].map(publisherHost).filter(Boolean))];
   const hostOrigins = Object.fromEntries(hosts.map((host) => [host, resolveHostOrigin(host) ?? null]));
   const risk = SOURCE_PROPAGANDA_RISK[name] ?? telegramByName.get(name);

@@ -7,6 +7,7 @@ on:
       - 'server/**'
       - 'shared/**'
       - 'scripts/shared/rss-feed-codec.mjs'
+      - 'scripts/shared/source-tiers.json'
       - 'perf/**'
       - '.github/workflows/api-perf-gate.yml'
   push:
@@ -16,6 +17,7 @@ on:
       - 'server/**'
       - 'shared/**'
       - 'scripts/shared/rss-feed-codec.mjs'
+      - 'scripts/shared/source-tiers.json'
       - 'perf/**'
       - '.github/workflows/api-perf-gate.yml'
 

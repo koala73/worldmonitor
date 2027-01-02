@@ -1,0 +1,334 @@
+{
+  "Saudi Civil Defense": {
+    "country": "SA",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "state"
+  },
+  "BMKG InaTEWS": {
+    "country": "ID",
+    "audience": "domestic",
+    "language": "id",
+    "ownershipClass": "state"
+  },
+  "Ukraine State Emergency Service": {
+    "country": "UA",
+    "audience": "domestic",
+    "language": "uk",
+    "ownershipClass": "state"
+  },
+  "Israel Home Front Command": {
+    "country": "IL",
+    "audience": "domestic",
+    "language": "he",
+    "ownershipClass": "state"
+  },
+  "Singapore Government": {
+    "country": "SG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "Emirates News Agency (WAM)": {
+    "country": "AE",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "Vahid Online": {
+    "country": "US",
+    "audience": "diaspora",
+    "language": "fa",
+    "ownershipClass": "private",
+    "note": "Independent Iranian journalist publishing from exile."
+  },
+  "Abu Ali Express": {
+    "country": "IL",
+    "audience": "domestic",
+    "language": "he",
+    "ownershipClass": "private",
+    "note": "Individually run Israeli Telegram channel."
+  },
+  "The Defender Dome": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram conflict aggregator."
+  },
+  "Abu Ali Express EN": {
+    "country": "IL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private",
+    "note": "Israeli-run military OSINT channel operated by an individual blogger."
+  },
+  "Air Force of the Armed Forces of Ukraine": {
+    "country": "UA",
+    "audience": "domestic",
+    "language": "uk",
+    "ownershipClass": "state"
+  },
+  "CyberDetective": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Telegram OSINT channel with no disclosed operator."
+  },
+  "Middle East Spectator": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram OSINT aggregator; operator unknown."
+  },
+  "Middle East Now Breaking": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram aggregator; owner not identifiable."
+  },
+  "NEXTA": {
+    "country": "PL",
+    "audience": "diaspora",
+    "language": "ru",
+    "ownershipClass": "private",
+    "note": "Belarusian exile outlet operating from Warsaw."
+  },
+  "OSINT Industries": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "OSIntOps News": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram aggregator; owner not identifiable."
+  },
+  "OSINT Live": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram aggregator; owner not identifiable."
+  },
+  "Witness": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous conflict aggregator; ownership not public."
+  },
+  "Market News Feed": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram market-headline aggregator; owner not identifiable."
+  },
+  "monitor": {
+    "country": "UA",
+    "audience": "domestic",
+    "language": "uk",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Ukrainian Telegram monitor channel; owner not identifiable."
+  },
+  "Naya for Iraq": {
+    "country": "IQ",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "unreviewed",
+    "note": "Iraq-focused Telegram desk with no disclosed owner."
+  },
+  "Yedioth News": {
+    "country": "IL",
+    "audience": "domestic",
+    "language": "he",
+    "ownershipClass": "private"
+  },
+  "DD Geopolitics": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram aggregator with no disclosed operator."
+  },
+  "Fotros Resistance": {
+    "country": "INTL",
+    "audience": "diaspora",
+    "language": "fa",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Iranian opposition Telegram channel; operator and base unknown."
+  },
+  "Resistance Trench": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous advocacy Telegram channel; owner and base not identifiable."
+  },
+  "Geopolitics Prime": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram aggregator with no disclosed operator."
+  },
+  "The Cradle": {
+    "country": "LB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private",
+    "note": "Beirut-based outlet; ownership not publicly disclosed."
+  },
+  "Lebanon Update": {
+    "country": "LB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Telegram breaking-news aggregator; operator unknown."
+  },
+  "IDF Official": {
+    "country": "IL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "Rocket Alert": {
+    "country": "IL",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "IRGC Official": {
+    "country": "IR",
+    "audience": "domestic",
+    "language": "fa",
+    "ownershipClass": "state"
+  },
+  "DefaPress (Iran MOD)": {
+    "country": "IR",
+    "audience": "domestic",
+    "language": "fa",
+    "ownershipClass": "state"
+  },
+  "Tasnim News EN": {
+    "country": "IR",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "PressTV (Iran State)": {
+    "country": "IR",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "Saberin (IRGC Intel)": {
+    "country": "IR",
+    "audience": "domestic",
+    "language": "fa",
+    "ownershipClass": "state"
+  },
+  "Warfare Analysis": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous analysis channel; ownership not public."
+  },
+  "RN Intel": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram OSINT aggregator."
+  },
+  "Bint Jbeil News": {
+    "country": "LB",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "unreviewed",
+    "note": "Local southern Lebanon Telegram desk; ownership not verifiable."
+  },
+  "Quds News": {
+    "country": "PS",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Palestinian news network Telegram channel; ownership opaque."
+  },
+  "Al-Saa EN": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Ownership and base of this Telegram desk are not identifiable."
+  },
+  "GeoPol Watch": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous geopolitical aggregator; ownership not public."
+  },
+  "France 24 EN": {
+    "country": "FR",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service",
+    "note": "State-funded France Medias Monde broadcaster with a statutory independence charter."
+  },
+  "Ukraine General Staff": {
+    "country": "UA",
+    "audience": "domestic",
+    "language": "uk",
+    "ownershipClass": "state"
+  },
+  "Russian Ministry of Defence": {
+    "country": "RU",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "state"
+  },
+  "Rybar": {
+    "country": "RU",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "state",
+    "note": "Pro-Kremlin military blog; US Rewards for Justice cites Prigozhin funding and Rostec contracts."
+  },
+  "Cybersecurity Boardroom": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram aggregator; operator unknown."
+  },
+  "Securelist by Kaspersky": {
+    "country": "RU",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private",
+    "note": "Kaspersky research blog; company is Moscow-headquartered with a UK holding entity."
+  },
+  "CYBERWAR.COM": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous cyber aggregator channel; ownership not public."
+  },
+  "FalconFeeds.io": {
+    "country": "IN",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private",
+    "note": "Commercial threat-intel service run by an India-based company."
+  }
+}
