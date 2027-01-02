@@ -1918,7 +1918,9 @@
       "live": "IN DIRETTA",
       "viewSource": "Visualizza fonte",
       "filterGeopolitics": "Geopolitica",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "Gli aggiornamenti X sono in pausa",
+      "updatesPausedWithTime": "Gli aggiornamenti X sono in pausa · ultimo aggiornamento {{time}}"
     },
     "investments": {
       "infoTooltip": "Database degli investimenti diretti esteri dell'Arabia Saudita e degli Emirati Arabi Uniti nelle infrastrutture critiche globali. Fai clic su una riga per raggiungere l'investimento sulla mappa.",

@@ -74,6 +74,10 @@ Containment checks all required diagnostics independently of the selected status
 
 With `?compact=1`, `problems` contains every actionable failure and on-demand empty entry, including warnings contained from the availability verdict. `pending` contains diagnostics inside an active grace period. Empty maps are omitted. Full `checks` retain the same diagnosis. Cached verdicts still expire at active grace deadlines, and the scheduled monitor rechecks them before suppressing an alert. Strict data-quality monitoring must inspect `summary.warn` and `problems`; it must not use the top-level availability status alone.
 
+An exhausted upstream account is an operator action, not a transient fault. A check whose `errorCode` is in the closed `OPERATOR_ACTION_CODES` map (`X_CREDITS_EXHAUSTED`, `JMOD_X_HTTP_402`) carries an `operatorAction` string naming the fix. The response publishes them under a top-level `operatorActions` array (`source`, `action`, `errorCode`), present only when at least one exists in both the full and compact forms. Its Sentry incident uses level `error`, tag `health_action_required: "true"`, and the `action-required` fingerprint suffix so it pages separately from ordinary source warnings.
+
+The curated X feed `GET /x/feed` response now includes `lastHealthyAt` beside `updatedAt`, so the panel can tell a fresh incomplete page from an outage. When the feed is degraded and its last accepted page is older than the 45-minute freshness limit, `XIntelPanel` shows that updates are paused and names the last update time instead of "Some results may be incomplete".
+
 ### Sanctions source failures
 
 Sanctions ingestion tracks SDN, Consolidated, and Canadian SEMA independently. A failed or invalid source keeps `sourceState: error`, `failedSources`, and per-source `sourceHealth` in freshness metadata. Each source reports its attempt time, last success time, original publication time, retained deadline, and selected record count. Recovery clears the error only for the recovered source.

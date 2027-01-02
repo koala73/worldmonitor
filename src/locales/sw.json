@@ -2238,7 +2238,9 @@
       "live": "MUBASHARA",
       "viewSource": "Tazama chanzo",
       "filterGeopolitics": "Siasa za kijiografia",
-      "filterCyber": "Mtandao"
+      "filterCyber": "Mtandao",
+      "updatesPaused": "Masasisho ya X yamesitishwa",
+      "updatesPausedWithTime": "Masasisho ya X yamesitishwa · sasisho la mwisho {{time}}"
     },
     "investments": {
       "infoTooltip": "Hifadhidata ya Saudi Arabia na uwekezaji wa kigeni wa moja kwa moja wa UAE katika miundombinu muhimu ya kimataifa. Bofya safu mlalo ili kuruka kwenye uwekezaji kwenye ramani.",

@@ -8,6 +8,7 @@ import {
   type XItem,
   type XFeedResponse,
 } from '@/services/x-intel';
+import { xFeedStatusNotice, type XFeedNoticeInput } from '@/services/x-intel-hydration';
 
 const LIVE_THRESHOLD_MS = 600_000;
 
@@ -16,7 +17,7 @@ export class XIntelPanel extends Panel {
   private activeTopic = 'all';
   private tabsEl: HTMLElement | null = null;
   private relayEnabled = true;
-  private degraded = false;
+  private noticeInput: XFeedNoticeInput = {};
 
   constructor() {
     super({
@@ -55,8 +56,12 @@ export class XIntelPanel extends Panel {
 
   public setData(response: XFeedResponse & { error?: string }): void {
     this.relayEnabled = response.enabled !== false;
-    this.degraded = response.degraded === true
-      || ((response.coverage?.expected ?? 0) > 0 && response.coverage?.complete === false);
+    this.noticeInput = {
+      degraded: response.degraded,
+      coverage: response.coverage,
+      updatedAt: response.updatedAt,
+      lastHealthyAt: response.lastHealthyAt,
+    };
     // Clear items BEFORE the error branch. Assigning them first left stale
     // posts in `this.items` behind the error state, and a topic-tab click calls
     // renderItems() directly — repainting those stale posts over the error with
@@ -85,22 +90,32 @@ export class XIntelPanel extends Panel {
 
     this.setCount(filtered.length);
 
+    const notice = this.buildStatusNotice();
     if (filtered.length === 0) {
       this.setContentNodes(
-        this.degraded
-          ? h('div', { className: 'x-intel-degraded', role: 'status' }, t('components.airlineIntel.degradedResults'))
-          : null,
+        notice,
         h('div', { className: 'empty-state' }, t('components.xIntel.empty')),
       );
       return;
     }
 
     this.setContentNodes(
-      this.degraded
-        ? h('div', { className: 'x-intel-degraded', role: 'status' }, t('components.airlineIntel.degradedResults'))
-        : null,
+      notice,
       h('div', { className: 'x-intel-items' }, ...filtered.map(item => this.buildItem(item))),
     );
+  }
+
+  private buildStatusNotice(): HTMLElement | null {
+    const { kind, lastUpdate } = xFeedStatusNotice(this.noticeInput);
+    if (kind === 'none') return null;
+    if (kind === 'paused') {
+      return h('div', { className: 'x-intel-degraded x-intel-paused', role: 'status' },
+        lastUpdate
+          ? t('components.xIntel.updatesPausedWithTime', { time: lastUpdate })
+          : t('components.xIntel.updatesPaused'),
+      );
+    }
+    return h('div', { className: 'x-intel-degraded', role: 'status' }, t('components.airlineIntel.degradedResults'));
   }
 
   private buildItem(item: XItem): HTMLElement {

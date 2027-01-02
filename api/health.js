@@ -4854,6 +4854,13 @@ function isCascadeCovered(name, hasData, keyStrens, keyErrors) {
   return false;
 }
 
+// Closed map of upstream failure codes whose remedy is an operator action, not
+// a retry: the upstream account refused the credential/billing state itself.
+const OPERATOR_ACTION_CODES = new Map([
+  ['X_CREDITS_EXHAUSTED', 'Top up the X API plan at console.x.com; polling resumes automatically'],
+  ['JMOD_X_HTTP_402', 'Top up the X API plan at console.x.com; polling resumes automatically'],
+]);
+
 function classifyKey(name, redisKey, opts, ctx) {
   const { keyStrens, keyErrors, keyMetaValues, keyMetaErrors, now } = ctx;
   let seedCfg = SEED_META[name];
@@ -5268,6 +5275,13 @@ function classifyKey(name, redisKey, opts, ctx) {
   // "why" for the severity bump — leaving a bare crit whose explanation is
   // sitting unread in seed-meta.
   if ((fault === 'SEED_ERROR' || sourceFailure) && errorCode) entry.errorCode = errorCode;
+  // An exhausted upstream account is not a transient outage: retrying cannot
+  // clear it and only the operator can act (top up the plan / rotate a token).
+  // Publish that as its own action field so monitoring does not bury it in the
+  // ordinary warning census.
+  if (errorCode && OPERATOR_ACTION_CODES.has(errorCode)) {
+    entry.operatorAction = OPERATOR_ACTION_CODES.get(errorCode);
+  }
   if (sourceFailure) {
     if (sourceFailure.sourceHealth) entry.sourceHealth = sourceFailure.sourceHealth;
     if (sourceFailure.consecutiveSourceFailures !== null) {
@@ -6785,7 +6799,7 @@ function nextAlertedIncidents(alertedRaw, sigKeys, delivered) {
 // several causes and CHINA_DEGRADED names its failing entries only in
 // `problems`; without these an incident carries no cause (WORLDMONITOR-1D6).
 const SOURCE_INCIDENT_DIAGNOSTIC_FIELDS = [
-  'minRecordCount', 'rankableRecordCount', 'minRankableRecordCount',
+  'minRecordCount', 'rankableRecordCount', 'minRankableRecordCount', 'operatorAction',
   'poolCounts', 'minPoolCounts', 'coverage', 'decisionGroups', 'failedDatasets',
   'dominantFailureMode', 'lastSourceFailureCode', 'consecutiveSourceFailures',
   'sourceHealth',
@@ -6845,10 +6859,20 @@ async function reportSourceIncident(key, checks, ctx, capture = captureSilentErr
   for (const field of SOURCE_INCIDENT_DIAGNOSTIC_FIELDS) {
     if (check[field] !== undefined && check[field] !== null) extra[field] = boundedIncidentValue(check[field]);
   }
+  // Only the operator can clear an exhausted upstream account, so it pages as
+  // an action, separately from ordinary source warnings.
+  const operatorAction = typeof check.operatorAction === 'string' && check.operatorAction
+    ? check.operatorAction : null;
   return await capture(new Error(`Health source incident: ${name} ${status}`), {
-    level: 'warning',
-    fingerprint: ['health-source-incident', name, status],
-    tags: { health_source: name, health_status: status },
+    level: operatorAction ? 'error' : 'warning',
+    fingerprint: operatorAction
+      ? ['health-source-incident', name, status, 'action-required']
+      : ['health-source-incident', name, status],
+    tags: {
+      health_source: name,
+      health_status: status,
+      ...(operatorAction ? { health_action_required: 'true' } : {}),
+    },
     extra,
     ctx,
   }) === true;
@@ -6864,11 +6888,26 @@ function dataStatusFromSummary(summary) {
   return 'OK';
 }
 
+function operatorActionsFromChecks(checks) {
+  const actions = [];
+  for (const [name, check] of Object.entries(checks ?? {})) {
+    if (typeof check?.operatorAction !== 'string' || !check.operatorAction) continue;
+    actions.push({
+      source: name,
+      action: check.operatorAction,
+      errorCode: check.errorCode ?? null,
+    });
+  }
+  return actions;
+}
+
 function healthResponseBody(snapshot, compact) {
+  const actions = operatorActionsFromChecks(snapshot.checks ?? snapshot.problems);
   const body = {
     status: snapshot.status,
     dataStatus: dataStatusFromSummary(snapshot.summary),
     summary: snapshot.summary,
+    ...(actions.length > 0 ? { operatorActions: actions } : {}),
     checkedAt: snapshot.checkedAt,
   };
 

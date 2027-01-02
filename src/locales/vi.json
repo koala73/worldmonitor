@@ -2071,7 +2071,9 @@
       "live": "TRỰC TIẾP",
       "viewSource": "Xem nguồn",
       "filterGeopolitics": "Địa chính trị",
-      "filterCyber": "An ninh mạng"
+      "filterCyber": "An ninh mạng",
+      "updatesPaused": "Cập nhật X đang tạm dừng",
+      "updatesPausedWithTime": "Cập nhật X đang tạm dừng · cập nhật lần cuối {{time}}"
     },
     "investments": {
       "infoTooltip": "Cơ sở dữ liệu đầu tư trực tiếp nước ngoài của Ả Rập Saudi và UAE vào hạ tầng quan trọng toàn cầu. Nhấp vào hàng để bay đến vị trí đầu tư trên bản đồ.",

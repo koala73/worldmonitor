@@ -1837,7 +1837,9 @@
       "live": "NA ŻYWO",
       "viewSource": "Zobacz źródło",
       "filterGeopolitics": "Geopolityka",
-      "filterCyber": "Cyber"
+      "filterCyber": "Cyber",
+      "updatesPaused": "Aktualizacje X są wstrzymane",
+      "updatesPausedWithTime": "Aktualizacje X są wstrzymane · ostatnia aktualizacja {{time}}"
     },
     "investments": {
       "infoTooltip": "Baza danych bezpośrednich inwestycji zagranicznych Arabii Saudyjskiej i Zjednoczonych Emiratów Arabskich w globalną infrastrukturę krytyczną. Kliknij wiersz, aby przejść do inwestycji na mapie.",

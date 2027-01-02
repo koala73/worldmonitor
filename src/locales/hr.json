@@ -2255,7 +2255,9 @@
       "live": "UŽIVO",
       "viewSource": "Prikaži izvor",
       "filterGeopolitics": "Geopolitika",
-      "filterCyber": "Kibernetika"
+      "filterCyber": "Kibernetika",
+      "updatesPaused": "X ažuriranja su pauzirana",
+      "updatesPausedWithTime": "X ažuriranja su pauzirana · zadnje ažuriranje {{time}}"
     },
     "investments": {
       "infoTooltip": "Baza podataka o stranim direktnim investicijama Saudijske Arabije i UAE-a u globalnu kritičnu infrastrukturu. Kliknite na red da letite do investicije na karti.",

@@ -2071,7 +2071,9 @@
       "live": "ライブ",
       "viewSource": "ソースを表示",
       "filterGeopolitics": "地政学",
-      "filterCyber": "サイバー"
+      "filterCyber": "サイバー",
+      "updatesPaused": "Xの更新は停止しています",
+      "updatesPausedWithTime": "Xの更新は停止しています · 最終更新 {{time}}"
     },
     "investments": {
       "infoTooltip": "サウジアラビアとUAEによるグローバル重要インフラへの外国直接投資データベース。行をクリックするとマップ上の投資先にズーム。",

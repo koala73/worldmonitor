@@ -1347,7 +1347,9 @@
       "live": "AO VIVO",
       "viewSource": "Ver fonte",
       "filterGeopolitics": "Geopolítica",
-      "filterCyber": "Ciber"
+      "filterCyber": "Ciber",
+      "updatesPaused": "As atualizações do X estão pausadas",
+      "updatesPausedWithTime": "As atualizações do X estão pausadas · última atualização {{time}}"
     },
     "investments": {
       "infoTooltip": "Banco de dados de investimentos diretos estrangeiros da Arábia Saudita e dos Emirados Árabes Unidos em infraestrutura crítica global. Clique em uma linha para ir até o investimento no mapa.",
