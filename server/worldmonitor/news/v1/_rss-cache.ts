@@ -104,10 +104,16 @@ export function feedRowsWithCountryItems(entry: { items: unknown[] }, countryEnt
 
 // The 96-hour floor covers a Friday-to-Monday publishing gap. Ranking may
 // de-prioritize older articles; country grounding must use the same age limit.
-export function resolveMaxAgeMs(): number {
+export function resolveMaxAgeMs(maxAgeHours?: number): number {
+  if (Number.isInteger(maxAgeHours) && maxAgeHours! > 0) return maxAgeHours! * 60 * 60 * 1000;
   const raw = Number.parseInt(process.env.NEWS_MAX_AGE_HOURS ?? '', 10);
   const hours = Number.isInteger(raw) && raw > 0 ? raw : 96;
   return hours * 60 * 60 * 1000;
+}
+
+/** A feed's own age window when it sets `maxAgeHours`, else the shared floor. */
+export function resolveFeedMaxAgeMs(feed: { maxAgeHours?: number } | undefined): number {
+  return resolveMaxAgeMs(feed?.maxAgeHours);
 }
 
 // Items more than an hour ahead are clock skew or malformed publisher dates.

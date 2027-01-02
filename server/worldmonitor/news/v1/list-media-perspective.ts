@@ -31,7 +31,7 @@ import {
   type StoredFramingLabel,
 } from '../../../../shared/media-framing.js';
 import { INTEL_SOURCES, VARIANT_FEEDS } from './_feeds';
-import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveFeedMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
 export const MEDIA_PERSPECTIVE_CACHE_PREFIX = 'news:media-perspective:v2';
 const CACHE_TTL_SECONDS = 300;
@@ -160,15 +160,16 @@ interface CatalogFeed {
   name: string;
   url: string;
   keys: string[];
+  maxAgeHours?: number;
 }
 
 /** Every catalog feed once, with the cache key of each variant that lists it (full first). */
 function catalogFeeds(): CatalogFeed[] {
   const byUrl = new Map<string, CatalogFeed>();
-  const add = (variant: string, feed: { name: string; url: string }) => {
+  const add = (variant: string, feed: { name: string; url: string; maxAgeHours?: number }) => {
     const key = rssFeedCacheKey(variant, feed.url);
     const known = byUrl.get(feed.url);
-    if (!known) byUrl.set(feed.url, { name: feed.name, url: feed.url, keys: [key] });
+    if (!known) byUrl.set(feed.url, { name: feed.name, url: feed.url, keys: [key], maxAgeHours: feed.maxAgeHours });
     else if (!known.keys.includes(key)) known.keys.push(key);
   };
   const variants = ['full', ...Object.keys(VARIANT_FEEDS).filter(variant => variant !== 'full')];
@@ -213,7 +214,6 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
   // Missing labels and old prompts are normal. A failed read must not pin a degraded build.
   const cacheable = storedFraming.status === 'miss' || store !== null;
 
-  const cutoff = now - Math.min(query.windowHours * 3600_000, resolveMaxAgeMs());
   const terms = countryMentionTerms(query.subject);
   const localized = new Map<string, string[]>();
   const mentionsSubject = (title: string, language: string) => {
@@ -237,6 +237,7 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
       entry,
       key === rssFeedCacheKey('full', feed.url) ? cached.get(rssFeedCountryCacheKey('full', feed.url)) : null,
     );
+    const cutoff = now - Math.min(query.windowHours * 3600_000, resolveFeedMaxAgeMs(feed));
     for (const value of values) {
       const row = parsePerspectiveFeedRow(value, feed.name, now, cutoff, revoked.urls, FUTURE_DATE_TOLERANCE_MS);
       if (!row) continue;

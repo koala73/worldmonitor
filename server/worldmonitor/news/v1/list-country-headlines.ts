@@ -12,7 +12,7 @@ import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { isVerifiableArticleUrl } from '../../../../shared/article-url.js';
 import { BACKGROUND_WRITE_TIMEOUT_MS, headlineCatalog, INDEX_WINDOW_MS, readIndex, writeIndex } from './_country-headline-index';
 import { INTEL_SOURCES, isLinkAggregatorFeed, isServerFeedReachableForLanguage, VARIANT_FEEDS } from './_feeds';
-import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveFeedMaxAgeMs, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
 const HEADLINE_LIMIT = 5;
 
@@ -112,7 +112,6 @@ export async function listCountryHeadlines(
   };
   if (codes.length === 0) return response;
   const maxAge = resolveMaxAgeMs();
-  const cutoff = now - maxAge;
   const catalog = process.env.LOCAL_API_MODE !== 'tauri-sidecar'
     ? headlineCatalog(feeds, linkSharing) : null;
   const key = catalog && `news:country-headlines:v1:${catalog.fingerprint}:${maxAge}`;
@@ -154,13 +153,15 @@ export async function listCountryHeadlines(
       failed = true;
     }
     const rows = feedRowsWithCountryItems(entry as { items: unknown[] }, pool);
+    const feedMaxAge = resolveFeedMaxAgeMs(feed);
+    const cutoff = now - feedMaxAge;
     for (const value of rows) {
       // Before filtering or deduplication: even a currently ineligible row
       // can displace another article when a date boundary moves.
       const date = (value as { publishedAt?: unknown } | null)?.publishedAt;
       if (typeof date === 'number' && Number.isFinite(date) && date >= cutoff) {
         const change = date > now + FUTURE_DATE_TOLERANCE_MS
-          ? Math.ceil(date - FUTURE_DATE_TOLERANCE_MS) : Math.floor(date + maxAge) + 1;
+          ? Math.ceil(date - FUTURE_DATE_TOLERANCE_MS) : Math.floor(date + feedMaxAge) + 1;
         expiresAt = Math.min(expiresAt, change);
       }
       const item = headlineFromCache(value, feed.name, now, cutoff, revoked.urls);

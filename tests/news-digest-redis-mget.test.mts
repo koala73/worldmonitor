@@ -181,14 +181,16 @@ describe('classification labels are read with MGET', () => {
 
 describe('story tracking HMGET', () => {
   for (const recordsLabelHistory of [true, false]) {
-    const fields = recordsLabelHistory ? ['firstSeen', 'mentionCount', 'corrState'] : ['firstSeen', 'mentionCount'];
+    const fields = recordsLabelHistory
+      ? ['firstSeen', 'mentionCount', 'maxAgeHours', 'corrState']
+      : ['firstSeen', 'mentionCount', 'maxAgeHours'];
     it(`reads only ${fields.join(', ')} and distinguishes missing rows from errors`, async () => {
       process.env.VERCEL_ENV = 'preview';
       process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef123456';
       const hashes = ['known', 'missing', 'failed'];
       const unread = new Set<string>();
       fakeRedis(new Map(), (_, i) => [
-        { result: ['1000', '4', 'corroborated|2'].slice(0, fields.length) },
+        { result: ['1000', '4', '2160', 'corroborated|2'].slice(0, fields.length) },
         { result: fields.map(() => null) },
         { error: 'ERR boom' },
       ][i]);
@@ -198,7 +200,8 @@ describe('story tracking HMGET', () => {
         commands: hashes.map((h) => ['HMGET', `preview:abcdef12:story:track:v1:${h}`, ...fields]),
       }]);
       assert.deepEqual([...tracks], [['known', {
-        firstSeen: 1000, mentionCount: 4, ...(recordsLabelHistory ? { label: 'corroborated|2' } : {}),
+        firstSeen: 1000, mentionCount: 4, maxAgeHours: 2160,
+        ...(recordsLabelHistory ? { label: 'corroborated|2' } : {}),
       }]]);
       assert.deepEqual([...unread], ['failed']);
     });
@@ -221,7 +224,7 @@ describe('story tracking HMGET', () => {
   }
 
   it('keeps lifecycle metadata but protects the previous label when its slot is missing', async () => {
-    fakeRedis(new Map(), (_, i) => ({ result: i === 0 ? ['1000', '4'] : ['1000', '4', null] }));
+    fakeRedis(new Map(), (_, i) => ({ result: i === 0 ? ['1000', '4'] : ['1000', '4', null, null] }));
     const unread = new Set<string>();
     const tracks = await __testing__.readStoryTracks(['short', 'legacy'], Infinity, unread);
     assert.deepEqual(tracks.get('short'), { firstSeen: 1000, mentionCount: 4 });
@@ -240,8 +243,8 @@ describe('story tracking HMGET', () => {
     assert.equal(unreadMeta.firstSeen, 0);
     assert.equal(unreadMeta.phase, 'STORY_PHASE_BREAKING');
 
-    // A clean read returning [null, null, null] is a genuinely new story.
-    fakeRedis(new Map(), () => ({ result: [null, null, null] }));
+    // A clean read returning [null, null, null, null] is a genuinely new story.
+    fakeRedis(new Map(), () => ({ result: [null, null, null, null] }));
     const cleanUnread = new Set<string>();
     const cleanTracks = await __testing__.readStoryTracks(['new-hash'], Infinity, cleanUnread);
     assert.equal(cleanUnread.has('new-hash'), false);

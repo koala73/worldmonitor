@@ -223,6 +223,44 @@ describe('digests serve the categories that used to need per-feed browser fetche
     }
   });
 
+  it('Sumlator Web CVE is served in the tech security digest and allowlisted', async () => {
+    const securitySources = (lang: string) => digestTesting.buildDigestFeedBatches('tech', lang).batches.flat()
+      .filter(entry => entry.category === 'security')
+      .map(entry => entry.feed.name);
+    assert.ok(securitySources('en').includes('Sumlator Web CVE'), 'tech security digest must fetch the CVE feed');
+    const feed = catalog.feeds.find(f => f.name === 'Sumlator Web CVE');
+    assert.equal(feed?.url, 'https://sumlator.com/cve/rss.xml');
+    assert.equal(getSourceType('Sumlator Web CVE'), 'intel');
+    assert.equal(feed?.maxAgeHours, 2160, 'CVE publication dates are weeks apart; keep its own window');
+    const { isAllowedDomain } = await import('../api/_rss-allowed-domain-match.js');
+    assert.ok(isAllowedDomain(new URL(feed!.url).hostname), 'sumlator.com must be RSS-allowlisted');
+  });
+
+  it('keeps Sumlator CVE items dated weeks ago and still drops stale items from other feeds', () => {
+    const now = Date.now();
+    const feedHours = new Map([['Sumlator Web CVE', 2160]]);
+    const floor = now - 96 * 3600_000;
+    const item = (source: string, ageDays: number) => ({
+      source,
+      title: `${source} headline`,
+      publishedAt: now - ageDays * 86_400_000,
+    });
+    const fresh = digestTesting.filterFreshItems(
+      [
+        item('Sumlator Web CVE', 30),
+        item('Sumlator Web CVE', 100),
+        item('Reuters World', 2),
+        item('Reuters World', 5),
+      ],
+      feedHours,
+      floor,
+    );
+    assert.deepEqual(fresh.map((it) => `${it.source}:${Math.round((now - it.publishedAt) / 86_400_000)}`), [
+      'Sumlator Web CVE:30',
+      'Reuters World:2',
+    ]);
+  });
+
   it('the browser catalog states exactly which digest languages carry each source', async () => {
     // Panels read this to decide which sources a digest covers (#9796
     // source fill); it must match what each digest builds.

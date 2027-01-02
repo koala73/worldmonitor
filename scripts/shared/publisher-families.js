@@ -221,6 +221,7 @@ const PUBLISHER_FAMILY_DATA = {
   'white-house': { publisher: "The White House", labels: ["White House", "White House Actions"] },
   // The Australian Signals Directorate publishes both ACSC feeds from cyber.gov.au.
   'acsc': { publisher: "Australian Cyber Security Centre", labels: ["ACSC Alerts", "ACSC Advisories"] },
+  'sumlator': { publisher: "Sumlator", labels: ["Sumlator Web CVE"] },
   // #8398: the feed URL is a Dow Jones delivery host
   // (feeds.content.dowjones.io) but item links point at the publisher apex
   // (wsj.com, per the Dow Jones Investor Select RSS docs). Without this
@@ -388,6 +389,7 @@ const PUBLISHER_FAMILY_DOMAINS = Object.freeze({
   'sp-global': ['spglobal.com'],
   'techcrunch': ['techcrunch.com'],
   'the-hacker-news': ['thehackernews.com'],
+  'sumlator': ['sumlator.com'],
   'the-independent': ['independent.co.uk'],
   'the-verge': ['theverge.com'],
   'ukrinform': ['ukrinform.net', 'ukrinform.ua'],

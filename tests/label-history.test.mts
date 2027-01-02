@@ -223,7 +223,7 @@ describe('digest wiring', () => {
   });
 
   it('uses the recorded label when a story drops to one publisher', async () => {
-    const redis = installFakeRedis(() => ['1', '3', 'corroborated|2']);
+    const redis = installFakeRedis(() => ['1', '3', null, 'corroborated|2']);
     try {
       const tracks = await __testing__.readStoryTracks([HASH_A]);
       assert.deepEqual(tracks.get(HASH_A), { firstSeen: 1, mentionCount: 3, label: 'corroborated|2' });

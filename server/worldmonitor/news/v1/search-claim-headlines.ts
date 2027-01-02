@@ -11,7 +11,7 @@ import { CLAIM_MAX_CHARS, claimCandidates } from '../../../_shared/claim-match';
 // The generated claim-search slice, never ./_feeds: that bundles the whole
 // server catalog into the MCP function.
 import { CLAIM_SEARCH_FEEDS } from '../../../../shared/news-catalog.claim-search.generated';
-import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveFeedMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
 /**
  * #9092 follow-up: /verify and verify_claim searched only the served digest,
@@ -108,12 +108,12 @@ async function readPool(): Promise<ClaimPool> {
     readRevokedUrlSet(),
   ]);
   if (!revoked.readable) return { items: [], feedsSearched: 0, feedTotal: unique.length, feedCached: 0, readable: false, readAt: now };
-  const cutoff = now - resolveMaxAgeMs();
   const items: NewsItemCore[] = [];
   const seen = new Set<string>();
   let feedCached = 0;
   let feedsSearched = 0;
   for (const [, feed] of unique) {
+    const cutoff = now - resolveFeedMaxAgeMs(feed);
     const rows = cachedRows(cached, feed.url);
     if (rows) feedCached++;
     // Coverage totals count catalog feeds only; a depth feed adds headlines.

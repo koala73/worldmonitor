@@ -114,8 +114,14 @@ is also dropped.
 After parsing, the digest applies a hard freshness floor. The default
 `NEWS_MAX_AGE_HOURS` is `96`; invalid, unset, or non-positive values fall back
 to 96 hours. This floor drops stale items before corroboration counting so an
-old copy cannot inflate a fresh cluster. The recency score remains separate:
-it contributes over a 24-hour curve and reaches zero after 24 hours.
+old copy cannot inflate a fresh cluster. A slow-cadence feed may set
+`maxAgeHours` on its catalog entry (the Sumlator CVE feed uses `2160` hours,
+90 days, because its items carry CVE publication dates weeks apart); that
+window replaces the default floor for that feed's items in every news reader.
+The digest cron's read-time floor keeps that publication-age window but still
+bounds repeats by the digest window (see [Digest And Brief Read Path](#digest-and-brief-read-path)).
+The recency score remains separate: it contributes over a 24-hour curve and
+reaches zero after 24 hours.
 
 The `feed_statuses` response map emits only non-OK feed states:
 
@@ -259,9 +265,9 @@ briefs can read the same story pool.
 
 | Key | Type | Purpose | TTL |
 | --- | --- | --- | --- |
-| `story:track:v1:{titleHash}` | Hash | Current story metadata and classifier stamps. | 7 days |
-| `story:sources:v1:{titleHash}` | Set | Feed names that mentioned the story. | 7 days |
-| `story:peak:v1:{titleHash}` | ZSet | Single `peak` member holding the highest score seen. | 7 days |
+| `story:track:v1:{titleHash}` | Hash | Current story metadata and classifier stamps. | 7 days, or the feed's `maxAgeHours` window when that is longer (the Sumlator CVE feed uses 90 days so its `firstSeen` survives until the item leaves the feed window) |
+| `story:sources:v1:{titleHash}` | Set | Feed names that mentioned the story. | Same as the story track row. |
+| `story:peak:v1:{titleHash}` | ZSet | Single `peak` member holding the highest score seen. | Same as the story track row. |
 | `digest:accumulator:v1:{variant}:{lang}` | ZSet | Story hashes by last-seen time for digest windows. | 48 hours for the key; each publication removes members last seen more than 8 days ago. In production, `full:en` is pruned only once `FORECAST_EVIDENCE_CUTOVER_ENABLED` is enabled |
 
 The story-track hash fields written today are:
@@ -269,7 +275,7 @@ The story-track hash fields written today are:
 `firstSeen`, `lastSeen`, `mentionCount`, `currentScore`, `title`, `link`,
 `severity`, `lang`, `description`, `publishedAt`,
 `entityCorroborationCount`, `isOpinion`, `isFeelGood`,
-`isEphemeralLiveCoverage`, `category`, and `anchorEligible`.
+`isEphemeralLiveCoverage`, `category`, `maxAgeHours`, and `anchorEligible`.
 
 `anchorEligible` is `1` only when the mention has a curated tier-1/2 source
 or corroboration from at least two independent publisher families. Canonical
@@ -360,10 +366,15 @@ The digest notification cron reads `digest:accumulator:v1:{variant}:{lang}` for
 the user's digest window, then batch-reads story-track hashes.
 
 The read-time freshness floor is anchored to the user's own digest window and
-has a 24-hour buffer. Daily users have a 48-hour effective cutoff; weekly users
-have an 8-day effective cutoff. Legacy rows without `publishedAt` are kept for
-backward compatibility, but current rows with stale source publication times
-are dropped.
+has a 24-hour buffer. Daily users have a default 48-hour effective cutoff;
+weekly users have a default 8-day effective cutoff. A row from a feed whose
+catalog entry sets `maxAgeHours` (the Sumlator CVE feed uses 90 days) uses that
+feed window instead of the digest-window default for publication age, so a
+newly observed CVE published weeks ago still appears. Repeats stay bounded by
+the digest window: a `maxAgeHours` row whose first sighting predates the
+digest-window cutoff is dropped, so it cannot recur for 90 days. Legacy rows
+without `publishedAt` are kept for backward compatibility, but current rows
+with stale source publication times are dropped.
 
 The cron excludes rows that are not event-driven intelligence:
 

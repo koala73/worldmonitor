@@ -24,13 +24,13 @@ export const DIGEST_ACCUMULATOR_KEY_PREFIX = 'digest:accumulator:v1:';
  * Story tracking keys — written by list-feed-digest.ts, read by digest cron (E2).
  * All keys use 32-char SHA-256 hex prefix of the normalised title as ${titleHash}.
  *
- *   story:track:v1:${titleHash}     Hash   firstSeen/lastSeen/title/link/severity/mentionCount/currentScore/lang/description/publishedAt/entityCorroborationCount/isOpinion/isFeelGood/isEphemeralLiveCoverage/category/anchorEligible (always-written); corrState (full/en label history, #9093) and corroboration:${variant}:${lang} (the verdict that variant served, `state|publishers` or `unknown`, #9213)
+ *   story:track:v1:${titleHash}     Hash   firstSeen/lastSeen/title/link/severity/mentionCount/currentScore/lang/description/publishedAt/entityCorroborationCount/isOpinion/isFeelGood/isEphemeralLiveCoverage/category/maxAgeHours/anchorEligible (always-written); corrState (full/en label history, #9093) and corroboration:${variant}:${lang} (the verdict that variant served, `state|publishers` or `unknown`, #9213)
  *   story:sources:v1:${titleHash}   Set    feed IDs (SADD per appearance)
  *   story:peak:v1:${titleHash}      ZSet   single member "peak", score = highest importanceScore (ZADD GT)
  *   digest:accumulator:v1:${variant}:${lang} ZSet  member=titleHash, score=lastSeen_ms (updated every appearance)
  *
  * TTLs are split, not uniform:
- *   - story:track:v1 + story:sources:v1 + story:peak:v1 use STORY_TTL (7d) — sustained multi-day stories
+ *   - story:track:v1 + story:sources:v1 + story:peak:v1 use STORY_TTL (7d), extended to a feed's maxAgeHours window (e.g. Sumlator CVE 90d) so slow-cadence firstSeen survives its window
  *   - digest:accumulator:v1 uses DIGEST_ACCUMULATOR_TTL (48h) — lookback window for digest content
  * A previous comment here claimed "TTL for all: 48h" alongside a dead
  * `STORY_TRACKING_TTL_S = 172800` export; both were leftovers from before

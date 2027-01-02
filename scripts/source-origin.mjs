@@ -730,6 +730,7 @@ const HOST_ORIGINS = Object.freeze({
   'status.twilio.com': 'US',
   'storage.googleapis.com': 'US',
   'stratechery.com': 'US',
+  'sumlator.com': null,
   'taskandpurpose.com': 'US',
   'tech.eu': 'EU',
   'techafricanews.com': null,

@@ -87,7 +87,11 @@ RSS/Atom/RDF，系统会尝试位于 `/rss?url=...` 的 Railway 中继。中继
 
 解析后，摘要应用一个硬性新鲜度下限。默认的
 `NEWS_MAX_AGE_HOURS` 为 `96`；无效、未设置或非正值回退到 96 小时。
-该下限在佐证计数之前丢弃过时条目，因此旧副本无法抬高新聚类。时效性
+该下限在佐证计数之前丢弃过时条目，因此旧副本无法抬高新聚类。慢节奏来源
+可在目录条目上设置 `maxAgeHours`（Sumlator CVE 源使用 `2160` 小时，即 90 天，
+因为其条目的发布日期相隔数周）；该窗口替代该源条目在所有新闻读取器中的默认下限。
+摘要 cron 的读取时下限保留该发布时效窗口，但仍按摘要窗口限制重复出现
+（见“摘要与简报读取路径”）。时效性
 评分保持独立：它在 24 小时曲线上贡献，并在 24 小时后归零。
 
 `feed_statuses` 响应映射仅发出非 OK 的信息流状态：
@@ -215,9 +219,9 @@ LLM 降级会直接通过。当升级被限制时，系统会记录关键词级�
 
 | 键 | 类型 | 用途 | TTL |
 | --- | --- | --- | --- |
-| `story:track:v1:{titleHash}` | Hash | 当前报道元数据和分类器戳记。 | 7 天 |
-| `story:sources:v1:{titleHash}` | Set | 提及该报道的信息流名称。 | 7 天 |
-| `story:peak:v1:{titleHash}` | ZSet | 单个 `peak` 成员，保存所见的最高分数。 | 7 天 |
+| `story:track:v1:{titleHash}` | Hash | 当前报道元数据和分类器戳记。 | 7 天，或在信息流的 `maxAgeHours` 窗口更长时使用该窗口（Sumlator CVE 源使用 90 天，使 `firstSeen` 在条目仍在信息流窗口内时保留） |
+| `story:sources:v1:{titleHash}` | Set | 提及该报道的信息流名称。 | 与 story-track 行相同。 |
+| `story:peak:v1:{titleHash}` | ZSet | 单个 `peak` 成员，保存所见的最高分数。 | 与 story-track 行相同。 |
 | `digest:accumulator:v1:{variant}:{lang}` | ZSet | 按最后所见时间排列的报道哈希，用于摘要窗口。 | 键为 48 小时；每次发布会移除最后所见时间超过 8 天的成员。在生产环境中，只有启用 `FORECAST_EVIDENCE_CUTOVER_ENABLED` 后才会清理 `full:en` |
 
 今天写入的 story-track 哈希字段为：
@@ -225,7 +229,7 @@ LLM 降级会直接通过。当升级被限制时，系统会记录关键词级�
 `firstSeen`、`lastSeen`、`mentionCount`、`currentScore`、`title`、`link`、
 `severity`、`lang`、`description`、`publishedAt`、
 `entityCorroborationCount`、`isOpinion`、`isFeelGood`、
-`isEphemeralLiveCoverage`、`category`，以及 `anchorEligible`。
+`isEphemeralLiveCoverage`、`category`、`maxAgeHours`，以及 `anchorEligible`。
 
 仅当报道具有已整理的 1/2 级来源，或得到至少两个独立发布者家族的交叉印证时，
 `anchorEligible` 才为 `1`。规范化采用会忽略值为 `0` 或缺少旧版元数据的行。
@@ -289,7 +293,11 @@ LLM 降级会直接通过。当升级被限制时，系统会记录关键词级�
 `digest:accumulator:v1:{variant}:{lang}`，然后批量读取 story-track 哈希。
 
 读取时的新鲜度下限锚定于用户自己的摘要窗口，并有 24 小时缓冲。每日
-用户的有效截止为 48 小时；每周用户的有效截止为 8 天。没有 `publishedAt`
+用户的默认有效截止为 48 小时；每周用户的默认有效截止为 8 天。对于目录条目
+设置了 `maxAgeHours` 的信息流（Sumlator CVE 源使用 90 天），其行在发布时效上
+改用该信息流窗口而非摘要窗口默认值，因此新发现的数周前发布的 CVE 仍会出现。
+重复出现仍受摘要窗口约束：首次出现早于摘要窗口截止的 `maxAgeHours` 行会被丢弃，
+不会在 90 天内反复出现。没有 `publishedAt`
 的旧版行为向后兼容而保留，但发布来源时间过时的当前行会被丢弃。
 
 cron 排除非事件驱动情报的行：

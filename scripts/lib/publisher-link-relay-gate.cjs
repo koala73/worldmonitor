@@ -158,6 +158,7 @@ const PUBLISHER_LINK_DOMAINS = {
   'sp-global': ['spglobal.com'],
   'techcrunch': ['techcrunch.com'],
   'the-hacker-news': ['thehackernews.com'],
+  'sumlator': ['sumlator.com'],
   'the-independent': ['independent.co.uk'],
   'the-verge': ['theverge.com'],
   'ukrinform': ['ukrinform.net', 'ukrinform.ua'],
@@ -635,6 +636,7 @@ const PUBLISHER_LINK_LABELS = {
   "nos nieuws": "nos",
   "npr news": "npr",
   "the hacker news": "the-hacker-news",
+  "sumlator web cve": "sumlator",
 };
 
 /**

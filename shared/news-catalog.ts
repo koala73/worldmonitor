@@ -45,6 +45,8 @@ export interface CatalogFeed {
   channelDated?: boolean;
   linkHosts?: string[];
   excludePathSegments?: string[];
+  /** Per-feed override of NEWS_MAX_AGE_HOURS for slow-cadence feeds. */
+  maxAgeHours?: number;
   browser?: {
     url?: CatalogUrl;
     lang?: string | null;
@@ -91,6 +93,8 @@ export interface ServerCatalogFeed {
   channelDated?: boolean;
   linkHosts?: string[];
   excludePathSegments?: string[];
+  /** Per-feed override of NEWS_MAX_AGE_HOURS for slow-cadence feeds. */
+  maxAgeHours?: number;
 }
 
 function indexServerPlacements(catalog: NewsCatalog): Map<string, CatalogFeed[]> {
@@ -134,6 +138,7 @@ function toServerFeed(feed: CatalogFeed): ServerCatalogFeed {
   if (feed.channelDated !== undefined) entry.channelDated = feed.channelDated;
   if (feed.linkHosts !== undefined) entry.linkHosts = feed.linkHosts;
   if (feed.excludePathSegments !== undefined) entry.excludePathSegments = feed.excludePathSegments;
+  if (feed.maxAgeHours !== undefined) entry.maxAgeHours = feed.maxAgeHours;
   return entry;
 }
 
@@ -226,7 +231,7 @@ export function buildServerCatalog(): ServerNewsCatalog {
 }
 
 /** A feed claim search reads: its cache URL, source name and optional depth feed. */
-export type ClaimSearchFeed = Pick<ServerCatalogFeed, 'name' | 'url' | 'depthUrl'>;
+export type ClaimSearchFeed = Pick<ServerCatalogFeed, 'name' | 'url' | 'depthUrl' | 'maxAgeHours'>;
 
 /**
  * The feeds claim search (/verify, verify_claim) reads: every full-edition
@@ -239,8 +244,13 @@ export function buildClaimSearchFeeds(): ClaimSearchFeed[] {
   const feeds = [...Object.values(buildServerVariantFeeds().full ?? {}).flat(), ...buildServerIntelSources()]
     .filter((feed) => isServerFeedReachableForLanguage(feed, 'en'));
   const byUrl = new Map<string, ClaimSearchFeed>();
-  for (const { name, url, depthUrl } of feeds) {
-    byUrl.set(url, depthUrl === undefined ? { name, url } : { name, url, depthUrl });
+  for (const { name, url, depthUrl, maxAgeHours } of feeds) {
+    byUrl.set(url, {
+      name,
+      url,
+      ...(depthUrl === undefined ? {} : { depthUrl }),
+      ...(maxAgeHours === undefined ? {} : { maxAgeHours }),
+    });
   }
   return [...byUrl.values()];
 }

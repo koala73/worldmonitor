@@ -256,6 +256,25 @@ function capCategory(items: ParsedItem[]): ParsedItem[] {
   return items.slice(0, MAX_ITEMS_PER_CATEGORY);
 }
 
+/**
+ * Apply the digest freshness floor: feeds with a `maxAgeHours` override keep
+ * items up to their own window (Sumlator CVE publication dates are weeks
+ * apart); every other feed keeps the shared NEWS_MAX_AGE_HOURS cutoff.
+ */
+function filterFreshItems(
+  items: ParsedItem[],
+  feedMaxAgeHoursByName: ReadonlyMap<string, number>,
+  freshnessCutoff: number,
+): ParsedItem[] {
+  return items.filter((item) => {
+    const maxAgeHours = feedMaxAgeHoursByName.get(item.source);
+    const cutoff = maxAgeHours === undefined
+      ? freshnessCutoff
+      : Date.now() - resolveMaxAgeMs(maxAgeHours);
+    return item.publishedAt >= cutoff;
+  });
+}
+
 // Broad policy searches also return shopping deals and unrelated agency
 // reports. The AI Policy and Regulation panel keeps headlines about a digital
 // subject or a policy action, and never consumer offers.
@@ -2907,7 +2926,10 @@ interface StoryTrack {
   label?: string;
 }
 
-type PreviousStoryTrack = Pick<StoryTrack, 'firstSeen' | 'mentionCount' | 'label'>;
+type PreviousStoryTrack = Pick<StoryTrack, 'firstSeen' | 'mentionCount' | 'label'> & {
+  /** Persisted slow-cadence feed window kept for this shared story row. */
+  maxAgeHours?: number;
+};
 
 /**
  * Derive the wire lifecycle phase for a story appearing in THIS build cycle.
@@ -2976,7 +2998,9 @@ async function readStoryTracks(
   if (titleHashes.length === 0) return new Map();
   // This cycle supplies lastSeen and the cluster's sourceCount. Adoption
   // reads lastSeen separately to check freshness. See derivePhase for #7081.
-  const fields = ['firstSeen', 'mentionCount'];
+  // maxAgeHours is read so a shared hash written earlier by a slow feed keeps
+  // its longer TTL when an ordinary feed mentions it in a later cycle.
+  const fields = ['firstSeen', 'mentionCount', 'maxAgeHours'];
   if (recordsLabelHistory) fields.push(STORY_LABEL_FIELD);
   const commands = titleHashes.map(h => [
     'HMGET', STORY_TRACK_KEY(h), ...fields,
@@ -2998,10 +3022,14 @@ async function readStoryTracks(
     // label slot is not the explicit null Redis returns for an unset field.
     if (vals.length < fields.length) unread?.add(titleHashes[i]!);
     if (!vals[0]) continue; // firstSeen missing → new story
+    const persistedMaxAgeHours = Number.parseInt(vals[2] ?? '', 10);
     map.set(titleHashes[i]!, {
       firstSeen: Number(vals[0]),
       mentionCount: Number(vals[1] ?? 0),
-      ...(recordsLabelHistory && typeof vals[2] === 'string' && vals[2] !== '' ? { label: vals[2] } : {}),
+      ...(Number.isInteger(persistedMaxAgeHours) && persistedMaxAgeHours > 0
+        ? { maxAgeHours: persistedMaxAgeHours }
+        : {}),
+      ...(recordsLabelHistory && typeof vals[3] === 'string' && vals[3] !== '' ? { label: vals[3] } : {}),
     });
   }
   return map;
@@ -4338,6 +4366,7 @@ function buildStoryTrackHsetFields(
   nowStr: string,
   score: number,
   anchorEligible = isAnchorEligible(item),
+  maxAgeHours = maxAgeHoursForSource(item.source),
 ): Array<string | number> {
   return [
     'lastSeen', nowStr,
@@ -4400,7 +4429,34 @@ function buildStoryTrackHsetFields(
     // empty back to 'General' for graceful degradation. See plan
     // docs/plans/2026-05-17-002-fix-persist-story-track-category-plan.md.
     'category', typeof item.category === 'string' ? item.category : '',
+    // Slow-cadence feeds (Sumlator CVE) carry a publication-date age window;
+    // persisted so the digest cron's read-time freshness floor keeps their
+    // stories alongside the shared 96h floor. Defensive cast: '' when the feed
+    // has no override, so read-side parseInt('') -> NaN falls through to the
+    // shared floor instead of inventing a window.
+    'maxAgeHours', maxAgeHours === undefined ? '' : String(maxAgeHours),
   ];
+}
+
+/**
+ * Per-feed `maxAgeHours` override from the server catalog (Sumlator CVE marks
+ * rows dated weeks apart). Used at persist time so the story-track row keeps
+ * the feed's own age window downstream.
+ */
+const registeredFeedMaxAgeHoursBySource = new Map<string, number>();
+for (const categories of Object.values(VARIANT_FEEDS)) {
+  for (const feeds of Object.values(categories)) {
+    for (const feed of feeds) {
+      if (feed.maxAgeHours !== undefined) registeredFeedMaxAgeHoursBySource.set(feed.name, feed.maxAgeHours);
+    }
+  }
+}
+for (const feed of INTEL_SOURCES) {
+  if (feed.maxAgeHours !== undefined) registeredFeedMaxAgeHoursBySource.set(feed.name, feed.maxAgeHours);
+}
+
+function maxAgeHoursForSource(source: string): number | undefined {
+  return registeredFeedMaxAgeHoursBySource.get(source);
 }
 
 function groupByTitleHash(items: readonly ParsedItem[]): Map<string, ParsedItem[]> {
@@ -4606,6 +4662,10 @@ async function writeStoryTracking(
   labelByHash?: ReadonlyMap<string, string>,
   // #9213: this cycle's verdict per story for this variant, read by digest text.
   corroborationByHash?: ReadonlyMap<string, string>,
+  // Persisted rows read before this write. A shared hash written earlier by a
+  // slow feed keeps its longer TTL and maxAgeHours when an ordinary feed
+  // mentions it in a later cycle.
+  previousTracks?: ReadonlyMap<string, PreviousStoryTrack>,
 ): Promise<void> {
   if (items.length === 0) return;
   if (redisTimeoutForDeadline(deadlineAt) === undefined) {
@@ -4674,6 +4734,19 @@ async function writeStoryTracking(
     }
   }
 
+  // A story hash is shared by every feed that mentioned it. Keep the longest
+  // feed window seen for the hash in this cycle or its persisted row, so a
+  // later ordinary-feed mention cannot shrink a slow-cadence row's TTL or clear
+  // its maxAgeHours.
+  const maxAgeHoursByHash = new Map<string, number>();
+  for (let i = 0; i < items.length; i++) {
+    const hash = hashes[i]!;
+    const current = maxAgeHoursByHash.get(hash) ?? 0;
+    const feedHours = maxAgeHoursForSource(items[i]!.source) ?? 0;
+    const persistedHours = previousTracks?.get(hash)?.maxAgeHours ?? 0;
+    maxAgeHoursByHash.set(hash, Math.max(current, feedHours, persistedHours));
+  }
+
   const writtenHashes = new Set<string>();
   const aliasMembersByFinal = new Map<string, Set<string>>();
   const nowStr = String(now);
@@ -4691,7 +4764,11 @@ async function writeStoryTracking(
       const sourcesKey = STORY_SOURCES_KEY(hash);
       const peakKey = STORY_PEAK_KEY(hash);
       const score = item.importanceScore;
-      const ttl = STORY_TTL;
+      // Keep the track row alive at least as long as its feed's own age window,
+      // so a slow-cadence item that drops out of the served category and
+      // returns keeps its original firstSeen instead of masquerading as new.
+      const hashMaxAgeHours = maxAgeHoursByHash.get(hash) ?? 0;
+      const ttl = Math.max(STORY_TTL, hashMaxAgeHours * 60 * 60);
 
       if (!writtenHashes.has(hash)) {
         writtenHashes.add(hash);
@@ -4704,6 +4781,7 @@ async function writeStoryTracking(
           nowStr,
           representative.importanceScore,
           anchorEligible,
+          hashMaxAgeHours > 0 ? hashMaxAgeHours : undefined,
         );
         const label = labelByHash?.get(hash);
         const corroboration = corroborationByHash?.get(hash);
@@ -5152,12 +5230,17 @@ async function buildDigest(
     // (default 96h) BEFORE corroboration counting so a stale duplicate of a
     // fresh story can't inflate the cluster's source count. Runs after parse
     // (where U2 already dropped undated items) so every item here carries a
-    // real publishedAt. See R3.
+    // real publishedAt. See R3. A feed with `maxAgeHours` (slow CVE cadence)
+    // uses its own window; every other feed keeps the shared floor.
     const maxAgeMs = resolveMaxAgeMs();
     const freshnessCutoff = Date.now() - maxAgeMs;
+    const feedMaxAgeHoursByName = new Map(
+      allEntries.flatMap((entry) => entry.feed.maxAgeHours !== undefined
+        ? [[entry.feed.name, entry.feed.maxAgeHours] as const] : []),
+    );
     let droppedStaleTotal = 0;
     for (const [category, items] of results) {
-      const fresh = items.filter((it) => it.publishedAt >= freshnessCutoff);
+      const fresh = filterFreshItems(items, feedMaxAgeHoursByName, freshnessCutoff);
       droppedStaleTotal += items.length - fresh.length;
       results.set(category, fresh);
     }
@@ -5456,6 +5539,7 @@ async function buildDigest(
       clusterAnchorEligibleByFinalHash,
       labelByHash,
       corroborationByHash,
+      storyTracks,
     ).catch((err: unknown) =>
       console.warn('[digest] story tracking write failed:', err),
     );
@@ -5660,6 +5744,7 @@ export const __testing__ = {
     pendingDecisionAudits.set(response, audit);
   },
   resetDecisionAudit: decisionAuditTesting.resetSent,
+  filterFreshItems,
   withRefreshSlot,
   withDigestBuild,
   FEED_REFRESH_CONCURRENCY,

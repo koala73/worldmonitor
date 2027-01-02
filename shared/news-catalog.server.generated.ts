@@ -5939,6 +5939,11 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         {
           "name": "ACSC Advisories",
           "url": "https://www.cyber.gov.au/rss/advisories"
+        },
+        {
+          "name": "Sumlator Web CVE",
+          "url": "https://sumlator.com/cve/rss.xml",
+          "maxAgeHours": 2160
         }
       ],
       "policy": [

@@ -27,7 +27,7 @@ import { markNoCacheResponse } from '../../../_shared/response-headers';
 import { readRevokedUrlSet } from './_lastgood-store';
 import { INTEL_SOURCES, SERVER_EDITIONS, VARIANT_FEEDS, isServerFeedReachableForLanguage, type ServerFeed } from './_feeds';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
-import { FUTURE_DATE_TOLERANCE_MS, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS, readFeedBatch, resolveFeedMaxAgeMs, rssFeedCacheKey } from './_rss-cache';
 import { healthyRow, scoredRowItem } from './list-news-pool';
 
 export const SOURCE_ITEMS_MAX_SOURCES = 24;
@@ -102,9 +102,9 @@ async function readSources(query: SourceQuery, onReadError: () => void): Promise
     for (const edition of query.editions) {
       const feed = placedFeeds(edition, query.category)
         .find((entry) => entry.name === source && isServerFeedReachableForLanguage(entry, query.lang));
-      if (feed) return { source, edition, key: rssFeedCacheKey(edition, feed.url) };
+      if (feed) return { source, edition, key: rssFeedCacheKey(edition, feed.url), maxAgeHours: feed.maxAgeHours };
     }
-    return { source, edition: '', key: '' };
+    return { source, edition: '', key: '', maxAgeHours: undefined };
   });
   const keys = placements.flatMap((placement) => placement.key ? [placement.key] : []);
   const [revoked, rows] = await Promise.all([
@@ -112,14 +112,14 @@ async function readSources(query: SourceQuery, onReadError: () => void): Promise
     readFeedBatch(keys, onReadError),
   ]);
 
-  const oldest = nowMs - resolveMaxAgeMs();
   const newest = nowMs + FUTURE_DATE_TOLERANCE_MS;
   const items: NewsItem[] = [];
-  const sources: SourceItemsState[] = placements.map(({ source, edition, key }) => {
+  const sources: SourceItemsState[] = placements.map(({ source, edition, key, maxAgeHours }) => {
     if (!key) return { source, state: 'unplaced', edition: '', items: 0 };
     const parsed = healthyRow(rows.get(key));
     // Fail closed: no item goes out unchecked against operator revocations.
     if (!parsed || !revoked.readable) return { source, state: 'missing', edition: '', items: 0 };
+    const oldest = nowMs - resolveFeedMaxAgeMs({ maxAgeHours });
     const kept = filterRevokedUrls(parsed, revoked.urls).kept
       .filter((value) => value?.title && value.link && value.publishedAt >= oldest && value.publishedAt <= newest)
       .sort((a, b) => b.publishedAt - a.publishedAt)
