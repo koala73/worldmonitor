@@ -23,11 +23,11 @@
  * currencies that nothing read.
  */
 
-/** The Yahoo `{CCY}USD=X` close is USD per one unit of CCY. */
+/** Rates are USD per one unit of CCY. */
 export type FxStressRow = {
   countryCode: string;
   currency: string;
-  /** % change vs the bar 12 months ago; negative = depreciation. Null when the anchor bar was missing. */
+  /** % change over the 365 days to `asOf`; negative = depreciation. Null when the seeder could not price both days. */
   yoyChange: number | null;
   /** Worst peak-to-trough % loss over the last 24 monthly bars; never positive. */
   drawdown24m: number;
@@ -37,8 +37,10 @@ export type FxStressRow = {
   peakDate: string | null;
   troughRate: number | null;
   troughDate: string | null;
-  /** Date of the newest bar backing this row. */
+  /** Last day of the year-on-year window, the same for every currency in a run. */
   asOf: string | null;
+  /** Date of the newest Yahoo bar behind the drawdown. Null on payloads written before #13342, where `asOf` is that date. */
+  drawdownAsOf: string | null;
 };
 
 export type FxUsdSpotRow = {
@@ -195,9 +197,9 @@ function nonEmptyString(value: unknown): string | null {
  * A record is dropped rather than rendered when it has no country/currency or
  * no usable drawdown — the drawdown is the column the tab is built around, and
  * a row without it would render an empty cell that reads as "0% stress".
- * `yoyChange` is independent and may legitimately be null (the 12-month anchor
- * bar can be missing while 24 months of history still exist), so it does not
- * gate the row.
+ * `yoyChange` is independent and may legitimately be null (it comes from a
+ * different source than the drawdown, and that source can be down), so it does
+ * not gate the row.
  *
  * @param payload the `economic:fx:yoy:v1` value, enveloped or not
  */
@@ -235,6 +237,7 @@ export function toFxStressRows(payload: unknown): FxStressRow[] {
       troughRate: finiteNumber(entry.troughRate),
       troughDate: nonEmptyString(entry.troughDate),
       asOf: nonEmptyString(entry.asOf),
+      drawdownAsOf: nonEmptyString(entry.drawdownAsOf),
     });
   }
 
