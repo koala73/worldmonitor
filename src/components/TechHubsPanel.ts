@@ -4,6 +4,7 @@ import type { TechHubActivity } from '@/services/tech-activity';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { getCSSColor } from '@/utils';
 import { bindActivationKeys } from '@/utils/activation';
+import { closestEventTarget } from '@/utils/event-element';
 
 const COUNTRY_FLAGS: Record<string, string> = {
   'USA': '🇺🇸', 'United States': '🇺🇸',
@@ -78,7 +79,7 @@ export class TechHubsPanel extends Panel {
     // Delegated click survives Panel.setSafeContent's 150ms debounce; per-row
     // binds after render target the stale (often empty) DOM.
     this.content.addEventListener('click', (e) => {
-      const item = (e.target as HTMLElement | null)?.closest<HTMLElement>('.tech-hub-item');
+      const item = closestEventTarget<HTMLElement>(e.target, '.tech-hub-item');
       if (!item || !this.content.contains(item)) return;
       const hub = this.activities.find(a => a.hubId === item.dataset.hubId);
       if (hub && this.onHubClick) this.onHubClick(hub);

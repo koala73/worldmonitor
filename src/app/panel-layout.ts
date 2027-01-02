@@ -5,6 +5,7 @@ import {
   restoreFailedStylesheets,
   serverAnswers,
 } from '@/bootstrap/chunk-reload';
+import { getEventElement } from '@/utils/event-element';
 import { fillDeferredHeadlines } from '@/bootstrap/shell-headlines';
 import { reportOpenFailure } from '@/services/open-failure';
 import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
@@ -6322,15 +6323,14 @@ export class PanelLayoutManager implements AppModule {
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
       if (el.classList.contains('analyst-panel-docked')) return;
-      // A script can dispatch on a Text node, which has no closest().
-      const target = e.target instanceof Element ? e.target : (e.target instanceof Node ? e.target.parentElement : null);
+      const target = getEventElement(e.target);
       if (!target) return;
       if (el.dataset.resizing === 'true') return;
       if (
-        target.classList?.contains('panel-resize-handle') ||
-        target.closest?.('.panel-resize-handle') ||
-        target.classList?.contains('panel-col-resize-handle') ||
-        target.closest?.('.panel-col-resize-handle')
+        target.classList.contains('panel-resize-handle') ||
+        target.closest('.panel-resize-handle') ||
+        target.classList.contains('panel-col-resize-handle') ||
+        target.closest('.panel-col-resize-handle')
       ) return;
       if (target.closest('button:not(.panel-move-btn), a, input, select, textarea')) return;
 

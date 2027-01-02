@@ -16,6 +16,7 @@ import {
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { CHINA_COMTRADE_NATIONAL_CAPTION } from '../../shared/china-factory-clusters';
 import { getLocale } from '@/services/i18n';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 const FAMILY_LABELS: Record<ChinaCorridorSignalFamily, string> = {
   port: 'Ports',
@@ -227,7 +228,8 @@ export class ChinaCorridorPanel extends Panel {
   }
 
   private handleClick(event: Event): void {
-    const target = event.target as HTMLElement;
+    const target = getEventElement(event.target);
+    if (!target) return;
     const corridorButton = target.closest<HTMLElement>('[data-corridor-id]');
     if (corridorButton?.dataset.corridorId) {
       this.selectCorridor(corridorButton.dataset.corridorId);
@@ -242,7 +244,7 @@ export class ChinaCorridorPanel extends Panel {
   }
 
   private handleKeydown(event: KeyboardEvent): void {
-    const tab = (event.target as HTMLElement).closest<HTMLElement>('[role="tab"][data-corridor-id]');
+    const tab = closestEventTarget<HTMLElement>(event.target, '[role="tab"][data-corridor-id]');
     if (!tab || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
     const ids = this.response.corridors.map((corridor) => corridor.id);
     const current = ids.indexOf(tab.dataset.corridorId as ChinaLogisticsCorridorId);

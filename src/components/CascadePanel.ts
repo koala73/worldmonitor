@@ -12,6 +12,7 @@ import {
 } from '@/services/infrastructure-cascade';
 import type { CascadeResult, CascadeImpactLevel, InfrastructureNode } from '@/types';
 import { trustedHtml } from '@/utils/dom-utils';
+import { getEventElement } from '@/utils/event-element';
 
 
 type NodeFilter = 'all' | 'cable' | 'pipeline' | 'port' | 'chokepoint';
@@ -221,7 +222,8 @@ export class CascadePanel extends Panel {
    */
   private setupDelegatedListeners(): void {
     this.content.addEventListener('click', (e: Event) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
 
       const filterBtn = target.closest<HTMLElement>('.panel-tab');
       if (filterBtn) {
@@ -238,7 +240,8 @@ export class CascadePanel extends Panel {
     });
 
     this.content.addEventListener('change', (e: Event) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       if (target.closest('.cascade-select')) {
         const select = target as HTMLSelectElement;
         this.selectedNode = select.value || null;

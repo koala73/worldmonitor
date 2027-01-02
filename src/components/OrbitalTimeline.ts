@@ -14,6 +14,7 @@ import {
 import { getLocale, t } from '@/services/i18n';
 import { formatOrbitalTime, getOrbitalDisplayZone } from './OrbitalWatchPage';
 import { h, replaceChildren } from '@/utils/dom-utils';
+import { closestEventTarget } from '@/utils/event-element';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -339,7 +340,7 @@ export class OrbitalTimeline {
   }
 
   private readonly onPointerOver = (event: Event): void => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-tip]');
+    const target = closestEventTarget<HTMLElement>(event.target, '[data-tip]');
     if (!target) {
       this.hideTip();
       return;
@@ -392,14 +393,14 @@ export class OrbitalTimeline {
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    const key = (event.target as HTMLElement).closest<HTMLElement>('[data-pass]')?.dataset.pass;
+    const key = closestEventTarget<HTMLElement>(event.target, '[data-pass]')?.dataset.pass;
     if (!key) return;
     event.preventDefault();
     this.onSelect(key);
   };
 
   private readonly onClick = (event: MouseEvent): void => {
-    const key = (event.target as HTMLElement).closest<HTMLElement>('[data-pass]')?.dataset.pass;
+    const key = closestEventTarget<HTMLElement>(event.target, '[data-pass]')?.dataset.pass;
     if (key) this.onSelect(key);
   };
 }

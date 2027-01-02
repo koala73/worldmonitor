@@ -18,6 +18,7 @@ import {
   type SourceComparisonRow,
   type SourceVerdict,
 } from '@/services/infrastructure/outage-source-comparison';
+import { closestEventTarget } from '@/utils/event-element';
 
 const IODA_BADGE_CLASS: Record<IodaReading, string> = {
   blackout: 'severity-total',
@@ -70,7 +71,7 @@ export class InternetDisruptionsPanel extends Panel {
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.render() });
     this.content.addEventListener('click', (e: Event) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
+      const btn = closestEventTarget<HTMLElement>(e.target, '[data-tab]');
       if (btn?.dataset.tab) {
         this.tab = btn.dataset.tab as Tab;
         this.render();

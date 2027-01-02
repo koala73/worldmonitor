@@ -172,7 +172,7 @@ export class HeatmapPanel extends Panel {
   }
 
   private tabFromEvent(e: Event): HeatmapTab | null {
-    const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab;
+    const tab = closestEventTarget<HTMLElement>(e.target, '[data-tab]')?.dataset.tab;
     return tab === 'performance' || tab === 'valuations' ? tab : null;
   }
 
@@ -413,6 +413,7 @@ import type {
   PhysicalPremiumTrend,
   PhysicalPremium,
 } from '@/generated/client/worldmonitor/market/v1/service_client';
+import { closestEventTarget } from '@/utils/event-element';
 
 function physicalDivergenceStateCopy(
   state: PhysicalDivergenceState,
@@ -529,7 +530,7 @@ export class CommoditiesPanel extends Panel {
     super({ id: 'commodities', title: t('panels.commodities'), infoTooltip: t('components.commodities.infoTooltip') });
 
     this.content.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
+      const btn = closestEventTarget<HTMLElement>(e.target, '[data-tab]');
       const tab = btn?.dataset.tab;
       if (tab) this.selectTab(tab);
     });

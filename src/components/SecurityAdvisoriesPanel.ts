@@ -4,6 +4,7 @@ import { getLocale, t } from '@/services/i18n';
 import type { SecurityAdvisory } from '@/services/security-advisories';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
+import { getEventElement } from '@/utils/event-element';
 
 type AdvisoryFilter = 'all' | 'critical' | 'US' | 'AU' | 'UK' | 'health';
 
@@ -28,7 +29,8 @@ export class SecurityAdvisoriesPanel extends Panel {
     this.showLoading(t('components.securityAdvisories.loading'));
 
     this.content.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       const filterBtn = target.closest<HTMLElement>('.sa-filter');
       if (filterBtn) {
         this.activeFilter = (filterBtn.dataset.filter || 'all') as AdvisoryFilter;

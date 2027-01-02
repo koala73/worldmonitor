@@ -21,6 +21,7 @@ import { toApiUrl } from '@/services/runtime';
 import { resolveUserCountryCode } from '@/utils/user-location';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { showToast } from '@/utils/toast';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 
 /**
@@ -106,7 +107,8 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement, signal?:
 
     listEl.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       if (target.closest('input, button, textarea, select')) return;
       const row = target.closest('.live-news-manage-row') as HTMLElement | null;
       if (!row || row.classList.contains('live-news-manage-row-editing')) return;
@@ -184,7 +186,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement, signal?:
       if (isCustom) {
         row.addEventListener('click', (e) => {
           if (suppressRowClick || row.classList.contains('live-news-manage-row-dragging')) return;
-          if ((e.target as HTMLElement).closest('input, button, textarea, select, .live-news-manage-row-remove-x')) return;
+          if (closestEventTarget(e.target, 'input, button, textarea, select, .live-news-manage-row-remove-x')) return;
           e.preventDefault();
           showEditForm(row, ch, listEl);
         });

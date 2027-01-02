@@ -104,6 +104,7 @@ import {
   type RuleEnabledIntent,
   type RuleSaveResult,
 } from '../../shared/alert-rule-shape';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 
 const QUIET_HOURS_BATCH_ENABLED = import.meta.env.VITE_QUIET_HOURS_BATCH_ENABLED !== '0';
@@ -547,7 +548,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
 
       // Every locked rung routes here — the per-rung CTA is the upsell.
       container.addEventListener('click', (e) => {
-        if (!(e.target as HTMLElement).closest('[data-ladder-upgrade]')) return;
+        if (!closestEventTarget(e.target, '[data-ladder-upgrade]')) return;
         import('@/services/upgrade-flow').then(m => m.openUpgradePlans()).catch(() => {
           void openExternalUrl(`${WEB_APP_ORIGIN}/pro`);
         });
@@ -1741,7 +1742,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   }
                 }, { signal });
                 beatChipsRoot.addEventListener('click', async (ev) => {
-                  const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-notif-beat]');
+                  const btn = closestEventTarget<HTMLButtonElement>(ev.target, '[data-notif-beat]');
                   if (!btn || btn.disabled || beatMutating || signal.aborted || generation !== notifReloadGeneration) return;
                   if (getCurrentClerkUser()?.id !== renderedUserId) return;
                   const id = btn.dataset.notifBeat as BeatId;
@@ -2690,7 +2691,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       }, { signal });
 
       container.addEventListener('click', (e) => {
-        const target = e.target as HTMLElement;
+        const target = getEventElement(e.target);
+        if (!target) return;
 
         if (target.closest('[data-ios-install]')) {
           openIosInstallSheet();

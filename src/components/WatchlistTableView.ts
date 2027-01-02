@@ -18,6 +18,7 @@
 import { escapeHtml } from '@/utils/sanitize';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { bindActivationKeys } from '@/utils/activation';
+import { getEventElement } from '@/utils/event-element';
 
 const VIRTUALIZE_ROW_THRESHOLD = 100;
 
@@ -383,7 +384,7 @@ export class WatchlistTableView<T> {
       ?? 0;
     if (tableEl) {
       tableEl.addEventListener('click', (event) => {
-        const target = event.target as HTMLElement | null;
+        const target = getEventElement(event.target);
         const rowEl = target?.closest<HTMLElement>('.watchlist-row');
         if (!rowEl || !tableEl.contains(rowEl)) return;
         const key = rowEl.dataset.rowkey || '';

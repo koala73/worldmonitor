@@ -12,6 +12,7 @@ import { escapeHtml } from '@/utils/sanitize';
 import { getLocale, t } from '@/services/i18n';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { bindActivationKeys } from '@/utils/activation';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 interface InvestmentFilters {
   investingCountry: GulfInvestorCountry | 'ALL';
@@ -214,7 +215,7 @@ export class InvestmentsPanel extends Panel {
     });
 
     this.content.addEventListener('change', (e) => {
-      const sel = (e.target as HTMLElement).closest('.fdi-filter') as HTMLSelectElement | null;
+      const sel = closestEventTarget(e.target, '.fdi-filter') as HTMLSelectElement | null;
       if (sel) {
         const key = sel.dataset.filter as keyof InvestmentFilters;
         (this.filters as unknown as Record<string, string>)[key] = sel.value;
@@ -223,7 +224,8 @@ export class InvestmentsPanel extends Panel {
     });
 
     this.content.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
 
       const toggleBtn = target.closest('[data-action="toggle-filters"]') as HTMLElement | null;
       if (toggleBtn) {

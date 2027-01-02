@@ -6,6 +6,7 @@ import { escapeHtml } from '@/utils/sanitize';
 import { getDismissed, setDismissed } from '@/utils/cross-domain-storage';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { decideUpdateOutcome } from '@/utils/desktop-version';
+import { getEventElement } from '@/utils/event-element';
 
 
 interface DesktopRuntimeInfo {
@@ -193,7 +194,8 @@ export class DesktopUpdater implements AppModule {
     };
 
     toast.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
       if (action === 'download') {
         trackUpdateClicked(version);

@@ -4,6 +4,7 @@ import { escapeHtml } from '@/utils/sanitize';
 import { copyText } from '@/utils/copy-text';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import type { GetNetworkInfoResponse } from '@/generated/client/worldmonitor/cyber/v1/service_client';
+import { closestEventTarget } from '@/utils/event-element';
 
 const label = (key: string) => escapeHtml(t(`popups.cyberThreat.network.${key}`));
 const copyButton = (value: string) => `<button type="button" class="cyber-copy" data-copy-network="${escapeHtml(value)}" aria-label="${label('copy')}: ${escapeHtml(value)}">${label('copy')}</button>`;
@@ -61,7 +62,7 @@ export function bindCyberNetworkSection(popup: HTMLElement, ip: string, onResize
     onResize();
   });
   details.addEventListener('click', async (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-copy-network]');
+    const button = closestEventTarget<HTMLButtonElement>(event.target, '[data-copy-network]');
     if (!button?.dataset.copyNetwork) return;
     const status = details.querySelector<HTMLElement>('.cyber-copy-status');
     const copied = await copyText(button.dataset.copyNetwork);

@@ -1,4 +1,5 @@
 import { trackDashboardFirstInteraction, type DashboardInteractionTarget } from '@/services/analytics';
+import { getEventElement } from '@/utils/event-element';
 
 /** Most specific controls win over their surrounding panel or map. */
 export function dashboardInteractionTarget(target: Element): DashboardInteractionTarget | undefined {
@@ -33,8 +34,9 @@ export function observeDashboardFirstInteraction(root: HTMLElement): () => void 
     root.ownerDocument.removeEventListener('keydown', onInteraction, true);
   };
   const onInteraction = (event: Event) => {
-    if (!event.isTrusted || !(event.target instanceof Element)) return;
-    let target = dashboardInteractionTarget(event.target);
+    const targetEl = getEventElement(event.target);
+    if (!event.isTrusted || !targetEl) return;
+    let target = dashboardInteractionTarget(targetEl);
     if (event instanceof KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') target = 'search';
       else if (event.key !== 'Enter' && event.key !== ' ') return;

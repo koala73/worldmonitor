@@ -29,6 +29,7 @@ import {
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import { bindActivationKeys } from '@/utils/activation';
 import { getLocale } from '@/services/i18n';
+import { getEventElement } from '@/utils/event-element';
 
 const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient(getRpcBaseUrl(), {
   fetch: rpcFetch,
@@ -236,7 +237,7 @@ export class StorageFacilityMapPanel extends Panel {
   }
 
   private handleContentClick = (e: Event): void => {
-    const target = e.target as HTMLElement | null;
+    const target = getEventElement(e.target);
     if (!target) return;
     if (target.closest('.sf-drawer-close')) {
       this.closeDetail();

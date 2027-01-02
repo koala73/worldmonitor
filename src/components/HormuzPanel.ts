@@ -9,6 +9,7 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { onEntitlementChange } from '@/services/entitlements';
 import { semanticText } from '@/utils/theme-colors';
+import { closestEventTarget } from '@/utils/event-element';
 
 const CHART_COLORS = ['var(--semantic-high)', '#1abc9c', '#9b59b6', 'var(--semantic-normal)'];
 const LIVE_CHART_COLORS = ['var(--semantic-high)', 'var(--semantic-info)', 'var(--semantic-normal)', '#9b59b6'];
@@ -467,7 +468,7 @@ export class HormuzPanel extends Panel {
     this.tooltipBound = true;
 
     this.element.addEventListener('click', (e: Event) => {
-      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>('[data-hz-tab]');
+      const btn = closestEventTarget<HTMLButtonElement>(e.target, '[data-hz-tab]');
       const tab = btn?.dataset.hzTab;
       if ((tab === 'live' || tab === 'wto') && this.activeTab !== tab) {
         this.activeTab = tab;
