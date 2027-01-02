@@ -327,7 +327,7 @@ function locateReport(report) {
   // Do not collapse a nationwide/multi-region alert headline (e.g. "63 départements")
   // into a single region example mentioned only in the summary.
   if (base.precision === 'region' && titleBase.precision === 'unknown' && !titleCommune
-    && /\b(?:\d{2,}\s+départements|toute la France|balayer la France|traverse la France|plusieurs régions(?!\s+(?:épargnée?s?|préservée?s?|à l['’]écart|hors\b)))/iu.test(title)) {
+    && /\b(?:\d{2,}\s+départements|toute la France|balayer la France|traverse la France|plusieurs régions(?!\s+(?:(?:sont|restent|seront|demeurent)\s+)?(?:épargnée?s?|préservée?s?|à l['’]écart|hors\b)))/iu.test(title)) {
     return { ...titleBase, countryCode: 'FR', label: 'Unspecified location in FR', redactedPersonalAddress: redacted };
   }
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;

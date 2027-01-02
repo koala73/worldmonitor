@@ -131,13 +131,16 @@ const COURT_VENUE = new RegExp(
   `(?<!\\p{L})(?:(?:bientôt|prochainement|sera|seront)\\s+)?(?:jugé|condamné|rejugé)e?s?(?: ${COURT_MODIFIER})? (?:(?:devant le tribunal(?: correctionnel| judiciaire| administratif)?|à la cour d['’]appel|aux assises) (?:de |d['’])|(?:à|au|aux) )${ROUTE_ENDPOINT}`,
   'gu',
 );
+const ACTIVE_SETTING_FOLLOWUP = /^\s*(?:(?:ouvre|ouvrent|(?:a|ont)\s+ouvert)\s+le\s+feu|(?:tire|tirent|poignarde|agresse|attaque|prend\s+en\s+otage|met\s+le\s+feu|fait\s+exploser|menace|blesse|tue|frappe|s['’]évade)\b)/iu;
+const stripUnlessActiveSetting = (match, offset, input) =>
+  ACTIVE_SETTING_FOLLOWUP.test(input.slice(offset + match.length)) ? match : ' ';
 
 export function stripNearbyCities(text) {
   return text.replace(NEARBY, ' ')
     .replace(ROAD_DIRECTION, ' ')
     .replace(TOLL_OR_EXIT_REFERENCE, ' ')
-    .replace(MEDICAL_TRANSFER, ' ')
-    .replace(COURT_VENUE, ' ')
+    .replace(MEDICAL_TRANSFER, stripUnlessActiveSetting)
+    .replace(COURT_VENUE, stripUnlessActiveSetting)
     .replace(/\b[Hh]eure de Paris\b/gu, ' ')
     // A relative's place of refuge is not evidence of the incident site.
     .replace(/\b(?:sa famille|ses enfants|sa femme|sa fille|son fils|ses proches) (?:est |sont )?à l['’]abri (?:en|à) \p{Lu}[\p{L}’'-]*/gu, ' ')
@@ -195,6 +198,8 @@ export function frenchLocality(text, fullEvidence = text) {
     if (/^\s+(?:(?:sur|sous|de|du|des|la|le|les)\s+)*\p{Lu}/u.test(after)) continue;
     const key = normalize(name);
     if (/\bgare\s+(?:de|d['’])$/iu.test(cue) && nonCommuneGareNames.has(key)) continue;
+    if (/\bgare\s+(?:de|d['’]|du|des)$/iu.test(cue)
+      && /\b(?:partie?s?|en provenance|au depart|provenant|venant|venue?s?|a destination|en direction|vers|jusqu'a|reliant)\s+(?:de\s+(?:la\s+)?|du\s+|des\s+|d'|a\s+(?:la\s+)?)?gare\s+(?:de|d'|du|des)\s*$/.test(normBefore)) continue;
     const choices = index.get(key);
     if (!choices) continue;
     // Accept a local desk heading or a qualifier immediately after the place.

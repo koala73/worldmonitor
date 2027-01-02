@@ -100,7 +100,7 @@ function places() {
 const LOCAL_WEEKDAY_SUFFIX = / (?:on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:early |late )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: morning| afternoon| night)?|overnight|last night)$/i;
 const LOCAL_ATTRIBUTION_SUFFIX = /, (?:police|officials|authorities|firefighters)\b.*$/i;
 const OREGON_QUALIFIER_BEFORE_END = /, OR(?=[.!?]?$| (?:on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:early |late )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: morning| afternoon| night)?|overnight|last night)(?:, (?:police|officials|authorities|firefighters)\b.*)?[.!?]?$|, (?:police|officials|authorities|firefighters)\b)/;
-const MUNICIPAL_AGENCY_RE = /([\p{Lu}][\p{L}.' -]{1,40}?)\s+(?:(?:[Mm]etro\s+)?(?:[Ff]ire(?:\s+(?:[Dd]epartment|[Dd]ept\.?|crews?|fighters?))?|[Pp]olice(?:\s+(?:[Dd]epartment|[Dd]ept\.?|officers?))?)|FD|PD)\b/gu;
+const MUNICIPAL_AGENCY_RE = /([\p{Lu}][\p{L}.' -]{1,40}?)\s+(?:(?:[Mm]etro(?:politan)?\s+)?(?:[Ff]ire(?:fighters|\s+(?:[Dd]epartment|[Dd]ept\.?|crews?|fighters))?|[Pp]olice(?:\s+(?:[Dd]epartment|[Dd]ept\.?))?)|FD|PD)\b(?!\s+(?:[Oo]fficer|[Dd]eputy|[Dd]etective|[Ss]ergeant|[Cc]aptain|[Cc]hief|[Ll]ieutenant|[Ff]irefighter|[Pp]aramedic|[Ee]mployee|[Ww]orker|[Vv]eteran)\b)/gu;
 const MAX_MUNICIPAL_MUTUAL_AID_KM = 25;
 
 function distanceKm(lat1, lon1, lat2, lon2) {
@@ -117,14 +117,14 @@ function conflictsWithMunicipalAgency(prefix, state, place, index) {
     const words = match[1].trim().split(/\s+/);
     for (let i = 0; i < words.length; i++) {
       const candidate = words.slice(i).join(' ');
-      const agencyPlace = index.get(state + ':' + candidate);
-      if (agencyPlace && agencyPlace.lon !== undefined) {
-        if (agencyPlace.label !== place.label
-          && distanceKm(agencyPlace.lat, agencyPlace.lon, place.lat, place.lon) > MAX_MUNICIPAL_MUTUAL_AID_KM) {
-          return true;
-        }
-        break;
+      const key = state + ':' + candidate;
+      if (!index.has(key)) continue;
+      const agencyPlace = index.get(key);
+      if (agencyPlace && agencyPlace.lon !== undefined && agencyPlace.label !== place.label
+        && distanceKm(agencyPlace.lat, agencyPlace.lon, place.lat, place.lon) > MAX_MUNICIPAL_MUTUAL_AID_KM) {
+        return true;
       }
+      break;
     }
   }
   return false;

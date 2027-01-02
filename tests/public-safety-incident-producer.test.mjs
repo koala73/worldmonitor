@@ -1397,20 +1397,43 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
       '',
       'Granville', '50218',
     ],
+    [
+      'hospital-active-shooting-keeps-paris',
+      'Un homme hospitalisé à Paris ouvre le feu sur les soignants',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'court-active-shooting-keeps-paris',
+      'Un homme jugé à Paris ouvre le feu au tribunal',
+      '',
+      'Paris', '75056',
+    ],
+    [
+      'gare-site-deraillement-keeps-granville',
+      'Déraillement en gare de Granville : 3 blessés',
+      '',
+      'Granville', '50218',
+    ],
   ]) {
     const loc = await locate(id, title, summary);
     assert.equal(loc.label, expectedLabel, id);
     assert.equal(loc.adminCodes.inseeCode, expectedInsee, id);
   }
 
-  // Negative multi-region scope ("plusieurs régions épargnées") must keep the summary-derived region.
-  const sparedRegions = await locate(
-    'spared-regions-keeps-bretagne',
-    'Inondation : plusieurs régions épargnées',
-    'Les inondations touchent uniquement la Bretagne. Des maisons sont inondées.',
-  );
-  assert.equal(sparedRegions.precision, 'region');
-  assert.equal(sparedRegions.label, 'Bretagne');
+  // Negative multi-region scope ("plusieurs régions [sont] épargnées") must keep the summary-derived region.
+  for (const [id, title] of [
+    ['spared-regions-keeps-bretagne', 'Inondation : plusieurs régions épargnées'],
+    ['spared-regions-verb-keeps-bretagne', 'Inondation : plusieurs régions sont épargnées'],
+  ]) {
+    const sparedRegions = await locate(
+      id,
+      title,
+      'Les inondations touchent uniquement la Bretagne. Des maisons sont inondées.',
+    );
+    assert.equal(sparedRegions.precision, 'region', id);
+    assert.equal(sparedRegions.label, 'Bretagne', id);
+  }
 
   // Non-site mentions (road direction, tollbooth, court venue, timezone, foreign resort, nationwide storm) must not manufacture wrong pins.
   for (const [id, title, summary] of [
@@ -1452,6 +1475,16 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
     [
       'gare-de-lyon-not-lyon',
       'Trafic ferroviaire interrompu en gare de Lyon après un colis suspect',
+      '',
+    ],
+    [
+      'gare-departure-not-site',
+      'Déraillement : un train parti de la gare de Granville, 3 blessés',
+      '',
+    ],
+    [
+      'gare-destination-not-site',
+      'Déraillement : un train à destination de la gare de Granville, 3 blessés',
       '',
     ],
   ]) {
