@@ -1,5 +1,5 @@
 """
-Five questions per country for Earth Wrapped 2026, plus the "built to cope"
+Five questions per country for World Wrapped 2026, plus the "built to cope"
 scatter. Reads two committed inputs only (no network, no Redis):
 
 - scripts/data/wrapped-2026-lenses-snapshot.json, written by
@@ -40,16 +40,35 @@ SELF_SUPPLY_LOW = 0.4
 SELF_SUPPLY_HIGH = 1.5
 CONFLICT_DEATHS_FLOOR = 25
 CONFLICT_DEATHS_ALWAYS_LEADS = 1000
+# Conflict deaths take the lead outright from this many; below it they compete with the other figures.
+CONFLICT_DEATHS_FORCE_LEAD = 500
+# A strait counts as closed when its worst month carried a tenth or less of its usual ships.
+CHOKEPOINT_CLOSED_PCT = -90.0
 QUAKE_TELLING_MAG = 6.5
 HAZARD_TELLING_TAIL = 0.25
+HAZARD_MIN_COUNT = {"wildfires": 50, "floodsStorms": 6, "quakesM5": 5}
+WILDFIRE_BEATS_SMALL_FLOOD = 150
+IMF_FAST_GROWTH_PCT = 6.0
+IMF_SHRINK_PCT = -0.5
+IMF_HIGH_INFLATION_PCT = 10.0
+NEWS_SURGE_TELLING_RATIO = 3.0
+# What a spike month's headlines were about: shares of that month's headlines, in percent.
+SPIKE_WORLD_CUP_LINE_PCT = 25
+SPIKE_WORLD_CUP_HEADLINE_PCT = 50
+SPIKE_ALSO_NAMED_PCT = 50
+# One site supplying this share of a month's headlines is that site's output, not a spike in world coverage.
+SPIKE_SINGLE_SITE_PCT = 50
+RESILIENCE_HEADLINE_RANK = 20
 INSTABILITY_VERSION = "v14"
 INSTABILITY_TELLING_SCORE = 50
 
-# Lower is stronger. Harm to people outranks money, which outranks headlines.
+# Lower is stronger. Harm to people outranks money; ordinary sensor counts compete fairly with economy.
 # Self-supply figures are two or three years old, so they never lead a page
 # about 2026; they sit beside the 2026 figures.
-LEAD_WEIGHT = {"hit": 0.5, "economy": 1.0, "unstable": 1.0, "noticed": 2.0}
-QUESTION_ORDER = ["hit", "economy", "depend", "unstable", "noticed"]
+LEAD_WEIGHT = {"hit": 0.5, "economy": 1.0, "noticed": 2.0}
+SENSOR_HIT_KINDS = {"wildfires", "floodsStorms", "quakesM5"}
+SENSOR_HIT_WEIGHT = 1.2
+QUESTION_ORDER = ["hit", "economy", "depend", "noticed"]
 STAPLES = "wheat, corn, rice, soy, barley and palm oil"
 
 
@@ -274,11 +293,12 @@ def economy_question(iso2: str, name: str, ctx: dict[str, Any], direct_cp: dict[
 
     lines: list[str] = []
     has_2026_estimate = bool(imf and imf.get("growthYear") == 2026)
+    has_2026_inflation = bool(imf and imf.get("inflationYear") == 2026 and imf.get("inflationPct") is not None)
     if has_2026_estimate:
         g = imf["growthPct"]
         verb = "shrank" if g < 0 else "grew"
         estimate = f"IMF estimate for 2026 (published October): economy {verb} {abs(g):.1f}%"
-        if imf.get("inflationYear") == 2026 and imf.get("inflationPct") is not None:
+        if has_2026_inflation:
             p = imf["inflationPct"]
             estimate += f", prices {'rose' if p >= 0 else 'fell'} {abs(p):.1f}%"
     elif imf:
@@ -286,24 +306,59 @@ def economy_question(iso2: str, name: str, ctx: dict[str, Any], direct_cp: dict[
     else:
         estimate = ""
 
-    if lead is None:
-        if not has_2026_estimate:
+    # When no measured signal cleared its noise band, let a genuinely notable
+    # 2026 IMF growth or inflation estimate promote the economy card while
+    # keeping any measured port/FX/oil figure right underneath.
+    imf_growth_telling = bool(
+        has_2026_estimate
+        and (
+            imf["growthPct"] <= IMF_SHRINK_PCT
+            or imf["growthPct"] >= IMF_FAST_GROWTH_PCT
+            or (ctx["growthFallRank"][iso2] if imf["growthPct"] < 0 else ctx["growthRiseRank"][iso2]) / len(ctx["growthFallRank"]) <= 0.05
+        )
+    )
+    imf_inflation_telling = bool(has_2026_inflation and imf["inflationPct"] >= IMF_HIGH_INFLATION_PCT)
+
+    if not telling and (lead is None or imf_growth_telling or imf_inflation_telling):
+        if has_2026_estimate and (imf_growth_telling or (lead is None and not imf_inflation_telling)):
+            g = imf["growthPct"]
+            rank = ctx["growthFallRank"][iso2] if g < 0 else ctx["growthRiseRank"][iso2]
+            total = len(ctx["growthFallRank"])
+            imf_lines: list[str] = []
+            if lead is not None:
+                imf_lines.append(lead["asLine"])
+            if has_2026_inflation:
+                imf_lines.append(f"Prices {'rose' if imf['inflationPct'] >= 0 else 'fell'} {abs(imf['inflationPct']):.1f}% (same estimate)")
+            return {
+                "id": "economy", "kind": "imf", "dir": -1 if g < 0 else 1,
+                "big": pct_text(g),
+                "label": "IMF estimate of its economy's growth in 2026, published October",
+                "lines": imf_lines,
+                "rank": f"{nth(rank, 'largest fall' if g < 0 else 'fastest growth').capitalize()} of {total} countries",
+                "strip": "growth", "value": g,
+                "tail": rank / total * 2, "telling": imf_growth_telling,
+            }
+        if imf_inflation_telling:
+            p = imf["inflationPct"]
+            rank = ctx["inflationRank"][iso2]
+            total = len(ctx["inflationRank"])
+            inf_lines: list[str] = []
+            if has_2026_estimate:
+                g = imf["growthPct"]
+                inf_lines.append(f"Economy {'shrank' if g < 0 else 'grew'} {abs(g):.1f}% (same estimate)")
+            if lead is not None:
+                inf_lines.append(lead["asLine"])
+            return {
+                "id": "economy", "kind": "inflation", "dir": -1,
+                "big": f"{p:.1f}%",
+                "label": "IMF estimate of consumer price inflation in 2026, published October",
+                "lines": inf_lines,
+                "rank": f"{nth(rank, 'highest').capitalize()} of {total} countries",
+                "strip": "inflation", "value": p,
+                "tail": rank / total * 2, "telling": True,
+            }
+        if lead is None:
             return None
-        g = imf["growthPct"]
-        rank = ctx["growthFallRank"][iso2] if g < 0 else ctx["growthRiseRank"][iso2]
-        total = len(ctx["growthFallRank"])
-        q: dict[str, Any] = {
-            "id": "economy", "kind": "imf", "dir": -1 if g < 0 else 1,
-            "big": pct_text(g),
-            "label": "IMF estimate of its economy's growth in 2026, published October",
-            "lines": [],
-            "rank": f"{nth(rank, 'largest fall' if g < 0 else 'fastest growth').capitalize()} of {total} countries",
-            "strip": "growth", "value": g,
-            "tail": rank / total * 2, "telling": rank / total <= 0.05,
-        }
-        if imf.get("inflationYear") == 2026 and imf.get("inflationPct") is not None:
-            q["lines"].append(f"Prices {'rose' if imf['inflationPct'] >= 0 else 'fell'} {abs(imf['inflationPct']):.1f}% (same estimate)")
-        return q
 
     lines.append(lead["line"])
     for other in telling[1:] + [c for c in candidates if not c["telling"] and c is not lead]:
@@ -328,6 +383,19 @@ def economy_question(iso2: str, name: str, ctx: dict[str, Any], direct_cp: dict[
         q["note"] = estimate
     if lead.get("spark"):
         q["spark"] = lead["spark"]
+    # A strait at its door emptied, and both its ship calls and its oil output fell outside the usual range:
+    # the headline names the strait. The large figure stays the full-year ship calls, which never recovered.
+    oil_fall = next((c for c in candidates if c["kind"] == "oil" and c["telling"] and c["dir"] < 0), None)
+    if (
+        direct_cp is not None
+        and direct_cp["maxDropPct"] <= CHOKEPOINT_CLOSED_PCT
+        and lead["kind"] == "ports" and lead["telling"] and lead["dir"] < 0
+        and oil_fall is not None
+    ):
+        q["closedChokepoint"] = direct_cp["name"]
+        # The share images print the first one or two lines: put the two facts the headline names there.
+        named = [oil_fall["asLine"]] + [l for l in lines if l.startswith(f"{direct_cp['name']}: ")]
+        q["lines"] = named + [l for l in lines if l not in named]
     return q
 
 
@@ -338,7 +406,12 @@ def hit_question(iso2: str, win: dict[str, Any], ctx: dict[str, Any]) -> dict[st
     deaths = ctx["deaths"].get(iso2, 0)
     lines: list[str] = []
     hazards = []
-    for key, noun in (("wildfires", "wildfires"), ("floodsStorms", "floods and severe storms"), ("quakesM5", "earthquakes of magnitude 5 or more")):
+    flood_storm_noun = (
+        "floods" if s["storms"] == 0
+        else "severe storms" if s["floods"] == 0
+        else "floods and severe storms"
+    )
+    for key, noun in (("wildfires", "wildfires"), ("floodsStorms", flood_storm_noun), ("quakesM5", "earthquakes of magnitude 5 or more")):
         value = ctx["hazards"][key].get(iso2, 0)
         if value > 0:
             ranks = ctx["hazardRank"][key]
@@ -392,10 +465,17 @@ def hit_question(iso2: str, win: dict[str, Any], ctx: dict[str, Any]) -> dict[st
             "tail": ranks[iso2] / len(ranks), "telling": True,
         }
 
-    telling = sorted((h for h in hazards if h["tail"] <= HAZARD_TELLING_TAIL), key=lambda h: h["tail"])
+    telling = sorted(
+        (h for h in hazards if h["tail"] <= HAZARD_TELLING_TAIL and h["value"] >= HAZARD_MIN_COUNT[h["key"]]),
+        key=lambda h: h["tail"],
+    )
     if not telling:
         return None
     top = telling[0]
+    if top["key"] == "floodsStorms" and top["value"] < 10:
+        big_fire = next((h for h in telling if h["key"] == "wildfires" and h["value"] >= WILDFIRE_BEATS_SMALL_FLOOD), None)
+        if big_fire is not None:
+            top = big_fire
     lines += hazard_lines(top["key"])[:3]
     total = len(ctx["hazardRank"][top["key"]])
     return {
@@ -422,14 +502,21 @@ def depend_question(iso2: str, ctx: dict[str, Any]) -> dict[str, Any] | None:
         if not (r <= SELF_SUPPLY_LOW or r >= SELF_SUPPLY_HIGH):
             continue
         ranks = ctx["supplyRank"][key]
-        if key == "food":
-            label = (f"of its recorded staple crops ({STAPLES}) is grown at home ({entry['year']})" if r < 1
-                     else f"as much of its recorded staple crops ({STAPLES}) grown as it uses ({entry['year']})")
+        if r < 1:
+            import_pct = round((1 - r) * 100)
+            big = "~100%" if r < 0.005 else f"{import_pct}%"
+            if key == "food":
+                label = f"of its staple grains & oils ({STAPLES}) imported ({entry['year']})"
+            else:
+                label = f"of the energy it uses is imported ({entry['year']})"
         else:
-            label = (f"of the energy it uses is produced at home ({entry['year']})" if r < 1
-                     else f"as much energy produced as it uses ({entry['year']})")
+            big = ratio_text(r)
+            if key == "food":
+                label = f"as much staple grain & oil grown as it uses ({entry['year']})"
+            else:
+                label = f"as much energy produced at home as it uses ({entry['year']})"
         parts.append({
-            "key": key, "ratio": r, "big": ratio_text(r), "label": label,
+            "key": key, "ratio": r, "big": big, "label": label,
             "extremity": abs(math.log(max(r, 0.02))), "tail": ranks[iso2] / len(ranks),
         })
     if not parts:
@@ -479,22 +566,69 @@ def unstable_question(iso2: str, ctx: dict[str, Any]) -> dict[str, Any] | None:
 
 # ---------------------------------------------------------------- noticed ----
 
+def with_article(name: str) -> str:
+    takes_the = name.startswith("United ") or name.endswith((" Republic", " Islands")) or name in ("Netherlands", "Philippines", "Bahamas", "Gambia", "Maldives")
+    return f"the {name}" if takes_the else name
+
+
+def spike_reason(note: dict[str, Any] | None, month: str) -> tuple[str | None, str | None]:
+    """What the spike month's headlines were about, as (line, cause). Measured, never inferred."""
+    if not note:
+        return None, None
+    if note["worldCupPct"] >= SPIKE_WORLD_CUP_LINE_PCT:
+        cause = "worldCup" if note["worldCupPct"] >= SPIKE_WORLD_CUP_HEADLINE_PCT else None
+        return f"{note['worldCupPct']}% of its {month} headlines mentioned the World Cup", cause
+    named = [c for c in note["alsoNamed"] if c["pct"] >= SPIKE_ALSO_NAMED_PCT][:2]
+    if not named:
+        return None, None
+    line = f"{named[0]['pct']}% of its {month} headlines also named {with_article(named[0]['name'])}"
+    if len(named) > 1:
+        line += f", {named[1]['pct']}% {with_article(named[1]['name'])}"
+    return line, None
+
+
 def noticed_question(win: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any] | None:
     rank = win.get("attentionRank")
     if not rank or win["totalMentions"] <= 0:
         return None
     total = ctx["attentionTotal"]
-    lines = [f"{win['totalMentions']:,} mentions in headlines across {win['outlets']:,} news sites"]
     monthly = win["monthlyMentions"]
-    if win["surgeRatio"] >= 1.5 and max(monthly) > 0:
-        lines.append(f"Loudest month: {MONTHS[monthly.index(max(monthly))]}, {win['surgeRatio']:.1f} times a typical month")
+    surge = round(win["surgeRatio"], 1)
+    peak_month = MONTHS[monthly.index(max(monthly))] if max(monthly) > 0 else ""
+    note = ctx["spikeNotes"].get(win["code"])
+    if note and note["month"] != monthly.index(max(monthly)):
+        note = None
+    single_site = bool(note and note["topSitePct"] >= SPIKE_SINGLE_SITE_PCT)
+    if surge >= NEWS_SURGE_TELLING_RATIO and peak_month and not single_site:
+        surge_ranks = ctx["surgeRank"]
+        s_rank = surge_ranks[win["code"]]
+        s_total = len(surge_ranks)
+        reason, cause = spike_reason(note, peak_month)
+        return {
+            "id": "noticed", "kind": "attentionSurge", "dir": 1,
+            "big": f"{surge:.1f}×",
+            "label": f"normal monthly news coverage in {peak_month} 2026",
+            "lines": ([reason] if reason else []) + [
+                f"#{rank} of {total} countries and territories by news coverage in 2026",
+                f"{win['totalMentions']:,} mentions in headlines across {win['outlets']:,} news sites",
+            ],
+            "rank": f"{nth(s_rank, 'sharpest monthly spike').capitalize()} of {s_total} countries tracked",
+            "strip": "surge", "value": surge,
+            "tail": s_rank / s_total, "telling": True, "cause": cause,
+        }
+    lines = [f"{win['totalMentions']:,} mentions in headlines across {win['outlets']:,} news sites"]
+    if single_site:
+        lines.append(f"{note['topSitePct']}% of its {peak_month} headlines came from a single news site")
+    elif win["surgeRatio"] >= 1.5 and peak_month:
+        lines.append(f"Loudest month: {peak_month}, {win['surgeRatio']:.1f} times a typical month")
     return {
         "id": "noticed", "kind": "attention", "dir": 1,
         "big": f"#{rank}",
         "label": f"of {total} countries and territories by news coverage in 2026",
         "lines": lines,
         "strip": "attention", "value": win["totalMentions"],
-        "tail": rank / total, "telling": rank <= max(10, total // 10),
+        # Only #1 overall (US) leads on raw English-language volume; other countries lead on surges or events.
+        "tail": rank / total, "telling": rank == 1,
     }
 
 
@@ -538,11 +672,17 @@ HEADLINES = {
     "deaths": "Armed violence at home",
     "disasterHigh": "Thousands killed in a major disaster",
     "disaster": "Major disaster losses",
+    "heat": "A deadly summer of extreme heat",
+    "boat": "A migrant boat capsized off its coast",
+    "outbreakHigh": "Thousands killed in a disease outbreak",
+    "outbreak": "A deadly disease outbreak",
     "quake": "The ground shook",
     "wildfires": "A year of fire",
     "floodsStorms": "A year of floods and storms",
+    "floods": "A year of floods",
     "quakesM5": "A restless fault line",
     "ports-1": "Its ports went quiet",
+    "chokepointClosed": "The {name} closed on its oil and ports",
     "ports1": "Its ports got busier",
     "oil-1": "Its oil output collapsed",
     "oil1": "Its oil output surged",
@@ -550,8 +690,11 @@ HEADLINES = {
     "fx1": "Its currency climbed",
     "imf-1": "An economy that shrank",
     "imf1": "An economy that grew fast",
+    "inflation": "Prices climbed fast",
     "instability": "Among the least stable places tracked",
-    "attentionTop": "Constantly in the news",
+    "attentionTop": "At the center of world news",
+    "attentionSurge": "A sudden spike in world news",
+    "attentionWorldCup": "The World Cup put it in the news",
     "attentionMid": "In the news now and then",
     "attentionLow": "Mostly out of the headlines",
     "toll": "Forced from their homes",
@@ -564,23 +707,64 @@ ACCENT_FOR_LEAD = {"hit": "faultline", "economy": "chokepoint", "depend": "safeh
 ACCENT_FOR_KIND = {"quake": "seismic", "quakesM5": "seismic", "wildfires": "thermal", "floodsStorms": "thermal", "disaster": "seismic"}
 
 
-def headline_for(lead: dict[str, Any] | None, deaths: int, rank: int | None, total: int, disaster_count: int = 0) -> str:
+def headline_for(
+    lead: dict[str, Any] | None,
+    deaths: int,
+    rank: int | None,
+    total: int,
+    disaster: dict[str, Any] | None = None,
+    storms_count: int = 0,
+) -> str:
     if lead is None:
         return HEADLINES["steady"]
     kind = lead["kind"]
     if kind == "deaths":
         return HEADLINES["deathsHigh" if deaths >= CONFLICT_DEATHS_ALWAYS_LEADS else "deaths"]
     if kind == "disaster":
-        return HEADLINES["disasterHigh" if disaster_count >= CONFLICT_DEATHS_ALWAYS_LEADS else "disaster"]
+        cause = disaster["cause"] if disaster else "natural"
+        high = bool(disaster and disaster["count"] >= CONFLICT_DEATHS_ALWAYS_LEADS)
+        if cause in ("heat", "boat"):
+            return HEADLINES[cause]
+        if cause == "outbreak":
+            # "Thousands" needs at least two thousand: Bangladesh's toll is "1,000+".
+            return HEADLINES["outbreakHigh" if disaster["count"] >= 2 * CONFLICT_DEATHS_ALWAYS_LEADS else "outbreak"]
+        return HEADLINES["disasterHigh" if high else "disaster"]
+    if kind == "floodsStorms" and storms_count == 0:
+        return HEADLINES["floods"]
     if kind in ("ports", "oil", "fx", "imf"):
         if not lead["telling"]:
             return HEADLINES["steady"]
+        if lead.get("closedChokepoint"):
+            return HEADLINES["chokepointClosed"].format(name=lead["closedChokepoint"])
         return HEADLINES[f"{kind}{lead['dir']}"]
+    if kind == "inflation":
+        return HEADLINES["inflation"]
+    if kind == "attentionSurge":
+        return HEADLINES["attentionWorldCup" if lead.get("cause") == "worldCup" else "attentionSurge"]
     if kind == "attention":
-        if rank and rank <= max(10, total // 10):
+        if rank == 1:
             return HEADLINES["attentionTop"]
         return HEADLINES["attentionLow" if rank and rank > total / 2 else "attentionMid"]
     return HEADLINES[kind]
+
+
+STORY_NAME_FILLER = {"republic", "democratic", "north", "south", "united", "saint"}
+
+
+def story_headline(win: dict[str, Any]) -> str | None:
+    """The country's own top story, as a headline.
+
+    A story that does not name the country reads as an unattributed claim under the country's
+    name (North Korea's top story is a theft the FBI blamed on it), so the highest-ranked story
+    that names the country is used; when none does, the top story stands.
+    """
+    events = win.get("topEvents") or []
+    if not events:
+        return None
+    candidates = [c for c in [win.get("definingMoment"), *(e["headline"] for e in events)] if c]
+    stems = [w[:6].lower() for w in re.findall(r"[A-Za-z]+", win["name"]) if len(w) > 3 and w.lower() not in STORY_NAME_FILLER]
+    named = next((c for c in candidates if any(stem in c.lower() for stem in stems)), None)
+    return (named or candidates[0]).rstrip(".")
 
 
 # ------------------------------------------------------------------ apply ----
@@ -646,6 +830,7 @@ def apply_lenses(
     attention_total: int,
     toll_notes: dict[str, dict[str, str]],
     disaster_notes: dict[str, dict[str, Any]] | None = None,
+    spike_notes: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Attach questions, lead, headline and cope to every country window.
 
@@ -679,6 +864,10 @@ def apply_lenses(
     growth = {iso2: row["growthPct"] for iso2, row in snapshot["imf"].items() if row.get("growthYear") == 2026 and "growthPct" in row}
     growth_rise = competition_ranks(growth, reverse=True)
     growth_fall = competition_ranks(growth, reverse=False)
+    inflation = {iso2: row["inflationPct"] for iso2, row in snapshot["imf"].items() if row.get("inflationYear") == 2026 and row.get("inflationPct") is not None}
+    inflation_rank = rank_desc(inflation)
+    surges = {c: round(windows[c]["surgeRatio"], 1) for c in country_codes if windows[c].get("attentionRank") and windows[c]["totalMentions"] > 0}
+    surge_rank = rank_desc(surges)
     supply_values = {
         key: {iso2: row[key]["ratio"] for iso2, row in snapshot["selfSupply"].items() if key in row}
         for key in ("food", "energy")
@@ -704,11 +893,14 @@ def apply_lenses(
         "instabilityLowRank": competition_ranks({c: s["scores"][-1] for c, s in instability.items()}, reverse=False),
         "growthRiseRank": growth_rise,
         "growthFallRank": growth_fall,
+        "inflationRank": inflation_rank,
+        "surgeRank": surge_rank,
         "supplyRank": {
             key: rank_desc({c: abs(math.log(max(v, 0.02))) for c, v in vals.items()})
             for key, vals in supply_values.items()
         },
         "attentionTotal": attention_total,
+        "spikeNotes": spike_notes or {},
     }
 
     disaster_notes = disaster_notes or {}
@@ -720,7 +912,6 @@ def apply_lenses(
             add_toll(base_hit, toll_notes.get(iso2)),
             economy_question(iso2, win["name"], ctx, direct_chokepoints.get(iso2)),
             depend_question(iso2, ctx),
-            unstable_question(iso2, ctx),
             noticed_question(win, ctx),
         ]
         questions = [q for q in built if q]
@@ -732,15 +923,31 @@ def apply_lenses(
             win["cope"] = cope[iso2]
 
         lead = None
-        # Deaths and mass displacement always come before markets and coverage.
-        forced = next((q for q in questions if q["id"] == "hit" and q["kind"] in ("deaths", "disaster", "toll")), None)
+        # A large death toll, a major disaster and mass displacement come before markets and coverage.
+        # Fewer conflict deaths than CONFLICT_DEATHS_FORCE_LEAD compete with the other figures instead.
+        forced = next(
+            (
+                q for q in questions
+                if q["id"] == "hit" and (
+                    q["kind"] in ("disaster", "toll")
+                    or (q["kind"] == "deaths" and deaths.get(iso2, 0) >= CONFLICT_DEATHS_FORCE_LEAD)
+                )
+            ),
+            None,
+        )
         if forced:
             lead = forced
         else:
             current = [q for q in questions if q["id"] != "depend"]
             telling = [q for q in current if q["telling"]]
             if telling:
-                lead = min(telling, key=lambda q: (q["tail"] * LEAD_WEIGHT[q["id"]], QUESTION_ORDER.index(q["id"])))
+                lead = min(
+                    telling,
+                    key=lambda q: (
+                        q["tail"] * (SENSOR_HIT_WEIGHT if q["kind"] in SENSOR_HIT_KINDS else LEAD_WEIGHT[q["id"]]),
+                        QUESTION_ORDER.index(q["id"]),
+                    ),
+                )
             elif questions:
                 lead = next((q for q in current if q["id"] == "economy"), (current or questions)[0])
 
@@ -753,11 +960,18 @@ def apply_lenses(
             deaths.get(iso2, 0),
             win.get("attentionRank"),
             attention_total,
-            disaster["count"] if disaster else 0,
+            disaster,
+            win["sensors"].get("storms", 0),
         )
+        win["headlineIsStory"] = False
         if win["headline"] == HEADLINES["steady"]:
             rank = win.get("attentionRank")
-            if res and res["rank"] <= 10:
+            # No figure stands out: the country's own top story is the headline, and the page prints it once.
+            story = story_headline(win)
+            if story:
+                win["headline"] = story
+                win["headlineIsStory"] = True
+            elif res and res["rank"] <= RESILIENCE_HEADLINE_RANK:
                 win["headline"] = HEADLINES["resilient"]
             elif rank and rank > attention_total / 2:
                 win["headline"] = HEADLINES["quiet"]
@@ -768,6 +982,8 @@ def apply_lenses(
             q.pop("tail", None)
             q.pop("telling", None)
             q.pop("dir", None)
+            q.pop("cause", None)
+            q.pop("closedChokepoint", None)
         win["questions"] = questions
 
     def strip(values: list[float], scale: str, lo: str, hi: str) -> dict[str, Any]:
@@ -784,9 +1000,10 @@ def apply_lenses(
             "oil": strip([r["pct"] for r in oil.values()], "linear", "less oil", "more oil"),
             "fx": strip([r["pct"] for r in fx.values()], "linear", "weaker", "stronger"),
             "growth": strip(list(growth.values()), "linear", "shrank", "grew"),
+            "inflation": strip(list(inflation.values()), "linear", "lower", "higher"),
+            "surge": strip(list(surges.values()), "linear", "steady", "spiked"),
             "food": strip([max(v, 0.02) for v in supply_values["food"].values()], "log", "imports it", "grows a surplus"),
             "energy": strip([max(v, 0.02) for v in supply_values["energy"].values()], "log", "imports it", "produces a surplus"),
-            "instability": strip([s["scores"][-1] for s in instability.values()], "linear", "calmer", "less stable"),
             "attention": strip([w["totalMentions"] for c, w in windows.items() if c != "GLOBAL" and w["totalMentions"] > 0], "log", "less coverage", "more coverage"),
         },
         "scatter": {"points": scatter_points, "of": resilience_total, "resilienceAsOf": RESILIENCE_AS_OF},

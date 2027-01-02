@@ -157,9 +157,9 @@ export const BEATS: readonly BeatDefinition[] = [
     index: 7,
     code: '08',
     eyebrow: 'THE LIFT',
-    headline: 'Still, you left my gravity—and from Artemis II, looked back at a blue sphere with no borders.',
-    heroStat: 'Artemis II',
-    heroCaption: 'Four astronauts launched April 1 and circled the Moon April 6 · Starship reached orbit',
+    headline: 'Still, you left my gravity—four astronauts circled the Moon, and Starship reached orbit and recovered both stages.',
+    heroStat: 'Moon & Orbit',
+    heroCaption: 'Artemis II lunar flyby (Apr 6) · Starship first orbit (Sep 28) & full stage recovery (Dec 22)',
     footnote: '13 major space milestones tracked in 2026',
     wmCtaLabel: 'Track satellites live →',
     wmUrl: buildWorldMonitorLiveUrl('/dashboard', {
@@ -178,8 +178,8 @@ export const BEATS: readonly BeatDefinition[] = [
     code: '09',
     eyebrow: 'YOUR COUNTRY IN 2026',
     headline: 'That was my year. Pick your country to see what shaped your 2026—and share your card.',
-    heroStat: '171 Countries',
-    heroCaption: 'Five questions about any country, answered with its own 2026 figures. Save the card, no login.',
+    heroStat: '168 Countries',
+    heroCaption: 'Four questions about any country, answered with its own 2026 figures. Save the card, no login.',
     footnote: 'Conflict deaths to 30 Nov · Ship calls to 27 Dec · Oil output to October · Resilience ranking 1 Jan 2027',
     wmCtaLabel: 'Open live WorldMonitor →',
     wmUrl: buildWorldMonitorLiveUrl('/dashboard', {

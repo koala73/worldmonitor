@@ -12,7 +12,6 @@ export const QUESTION_TITLES: Record<CountryQuestionId, string> = {
   hit: 'What hit it?',
   economy: 'What happened to its economy?',
   depend: 'What does it depend on?',
-  unstable: 'How unstable did it get?',
   noticed: 'Who noticed?',
 };
 

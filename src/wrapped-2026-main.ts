@@ -9,12 +9,13 @@ import { createInspectDrawer } from './wrapped/inspect-drawer';
 import { renderInstrument } from './wrapped/instruments';
 import { buildExplorerUrl } from './wrapped/links';
 import {
+  ensureCardFontsLoaded,
   exportShareCardPng,
   exportStoryPackPng,
   type EvidenceCardKind,
   type ShareCardFormat,
 } from './wrapped/share-card-renderer';
-import type { BeatDefinition, Wrapped2026Core, Wrapped2026Inspect } from './wrapped/types';
+import type { BeatDefinition, ChronicleEvent, Wrapped2026Chronicle, Wrapped2026Core, Wrapped2026Inspect } from './wrapped/types';
 import { WorldStage } from './wrapped/world-stage';
 
 const AUTO_ADVANCE_MS = 10500;
@@ -64,11 +65,20 @@ function syncUrlQuery(beatIndex: number, windowCode: string): void {
   }
 }
 
+const BEAT_CARD_KINDS: readonly EvidenceCardKind[] = [
+  'pulse',
+  'hormuz',
+  'decoy',
+  'hazards',
+  'conflicts',
+  'blindspot',
+  'markets',
+  'artemis',
+  'receipt',
+];
+
 function evidenceKindForBeat(beatIndex: number): EvidenceCardKind {
-  if (beatIndex === 2) return 'decoy';
-  if (beatIndex === 5) return 'blindspot';
-  if (beatIndex === 7) return 'artemis';
-  return 'receipt';
+  return BEAT_CARD_KINDS[beatIndex] ?? 'receipt';
 }
 
 async function boot(): Promise<void> {
@@ -111,7 +121,24 @@ async function boot(): Promise<void> {
     return inspectPromise;
   };
 
-  const schedulePrefetch = () => { void loadInspect(); };
+  // Every verified story of the year: fetched the first time a country page needs more than its five.
+  let chroniclePromise: Promise<ChronicleEvent[] | null> | null = null;
+  const loadChronicle = (): Promise<ChronicleEvent[] | null> => {
+    if (!chroniclePromise) {
+      chroniclePromise = fetchJson<Wrapped2026Chronicle>('/data/wrapped-2026/chronicle.json')
+        .then((d) => d.events)
+        .catch(() => {
+          chroniclePromise = null;
+          return null;
+        });
+    }
+    return chroniclePromise;
+  };
+
+  const schedulePrefetch = () => {
+    void loadInspect();
+    void ensureCardFontsLoaded();
+  };
   const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
   if (typeof ric === 'function') ric(schedulePrefetch, { timeout: 1500 });
   else globalThis.setTimeout(schedulePrefetch, 700);
@@ -190,12 +217,15 @@ async function boot(): Promise<void> {
     if (!state.paused) ensureProgressLoop();
   });
 
+  const shareBeatIcon = el('span', { className: 'top-save-icon', 'aria-hidden': 'true' }, '↓');
+  const shareBeatLabel = el('span', { className: 'top-save-label' }, 'Save card');
   const shareBeatBtn = el('button', {
     type: 'button',
-    className: 'top-icon-btn',
-    title: 'Download PNG share card for this slide',
-    'aria-label': 'Share slide as PNG',
-  }, '↗');
+    className: 'top-pill top-save-btn',
+    'data-testid': 'top-save-card-btn',
+    title: 'Save PNG card for this slide (S)',
+    'aria-label': 'Save current slide card as PNG',
+  }, shareBeatIcon, shareBeatLabel) as HTMLButtonElement;
 
   const topBar = el('header', { className: 'wrapped-topbar' },
     el('div', { className: 'brand-group' },
@@ -204,7 +234,7 @@ async function boot(): Promise<void> {
         el('span', { className: 'wm-brand-text' }, 'WORLDMONITOR'),
       ),
       el('span', { className: 'brand-sep', 'aria-hidden': 'true' }, '·'),
-      el('span', { className: 'brand-title' }, 'EARTH WRAPPED 2026'),
+      el('span', { className: 'brand-title' }, 'WORLD WRAPPED 2026'),
       beatCounterEl,
     ),
     chapterRail,
@@ -317,10 +347,31 @@ async function boot(): Promise<void> {
     });
   };
 
-  shareBeatBtn.addEventListener('click', (e) => {
+  shareBeatBtn.addEventListener('click', async (e) => {
     e.stopPropagation();
     const fmt: ShareCardFormat = window.innerWidth < 768 ? '9:16' : '16:9';
-    void handleExportCard(fmt, evidenceKindForBeat(state.beatIndex));
+    shareBeatBtn.disabled = true;
+    shareBeatIcon.textContent = '…';
+    shareBeatLabel.textContent = 'Saving';
+    try {
+      const res = await handleExportCard(fmt, evidenceKindForBeat(state.beatIndex));
+      if (res.method !== 'cancelled') {
+        shareBeatIcon.textContent = '✓';
+        shareBeatLabel.textContent = 'Saved';
+        window.setTimeout(() => {
+          shareBeatIcon.textContent = '↓';
+          shareBeatLabel.textContent = 'Save card';
+        }, 1600);
+      } else {
+        shareBeatIcon.textContent = '↓';
+        shareBeatLabel.textContent = 'Save card';
+      }
+    } catch {
+      shareBeatIcon.textContent = '↓';
+      shareBeatLabel.textContent = 'Save card';
+    } finally {
+      shareBeatBtn.disabled = false;
+    }
   });
 
   function renderNarrative(beat: BeatDefinition): void {
@@ -346,6 +397,41 @@ async function boot(): Promise<void> {
     }, beat.wmCtaLabel);
     liveLink.addEventListener('click', (e) => e.stopPropagation());
 
+    // Every beat (01–08) gets direct, unmistakable 16:9 and 9:16 PNG card save buttons for that exact beat.
+    // (Beat 09 already renders its dedicated country card dock with 9:16, 16:9, and 4-card pack buttons.)
+    let saveGroup: HTMLElement | null = null;
+    if (beat.index < BEATS.length - 1) {
+      const kind = evidenceKindForBeat(beat.index);
+      const makeBeatSaveBtn = (label: string, fmt: ShareCardFormat, testId: string) => {
+        const btn = el('button', {
+          type: 'button',
+          className: 'btn-save-card',
+          'data-testid': testId,
+          'aria-label': `Save slide ${beat.code} as ${fmt} PNG card`,
+        }, label) as HTMLButtonElement;
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          btn.disabled = true;
+          const prevText = btn.textContent ?? label;
+          btn.textContent = 'Saving…';
+          try {
+            const res = await handleExportCard(fmt, kind);
+            btn.textContent = res.method === 'cancelled' ? prevText : '✓ Saved';
+            window.setTimeout(() => { btn.textContent = prevText; }, 1600);
+          } catch {
+            btn.textContent = prevText;
+          } finally {
+            btn.disabled = false;
+          }
+        });
+        return btn;
+      };
+      saveGroup = el('div', { className: 'beat-save-group' },
+        makeBeatSaveBtn('↓ Save 16:9', '16:9', 'beat-export-16x9'),
+        makeBeatSaveBtn('9:16', '9:16', 'beat-export-9x16'),
+      );
+    }
+
     const explorerLink = explorerHref
       ? el('a', {
           href: explorerHref,
@@ -362,7 +448,7 @@ async function boot(): Promise<void> {
       el('div', { className: `hero-stat-sculpture tone-${beat.tone}` }, beat.heroStat),
       el('h1', { className: 'beat-headline', 'data-testid': 'beat-headline' }, beat.headline),
       el('p', { className: 'beat-caption' }, beat.heroCaption),
-      el('div', { className: 'beat-actions' }, inspectBtn, liveLink),
+      el('div', { className: 'beat-actions' }, saveGroup, inspectBtn, liveLink),
       explorerLink ? el('div', { className: 'beat-explorer-row' }, explorerLink) : null,
       beat.footnote ? el('div', { className: 'beat-footnote' }, beat.footnote) : null,
     ]);
@@ -383,6 +469,8 @@ async function boot(): Promise<void> {
     shell.dataset.beat = beat.code;
     shell.dataset.tone = beat.tone;
     beatCounterEl.textContent = `${beat.code} / 0${BEATS.length}`;
+    shareBeatBtn.title = `Save slide ${beat.code} PNG card (S)`;
+    shareBeatBtn.setAttribute('aria-label', `Save slide ${beat.code} card as PNG`);
     prevBtn.disabled = state.beatIndex === 0;
     sidePrev.disabled = state.beatIndex === 0;
     nextBtn.disabled = false;
@@ -448,6 +536,7 @@ async function boot(): Promise<void> {
       onExportCard: handleExportCard,
       onExportStoryPack: handleExportStoryPack,
       onOpenInspect: () => { void openCurrentInspect(); },
+      loadChronicle,
     });
     instrumentSlot.appendChild(inst);
     stageBody.scrollTop = 0;
@@ -488,6 +577,18 @@ async function boot(): Promise<void> {
   };
   if (!reduced) ensureProgressLoop();
 
+  // A box that scrolls keeps the wheel and the up and down arrows: the story list, the country page.
+  // Checking one named box was not enough. On the country page that box does not scroll and the
+  // one around it does, so every upward wheel dropped back a card.
+  const isInsideScrollingBox = (target: EventTarget | null): boolean => {
+    for (let node = target instanceof HTMLElement ? target : null; node && node !== shell; node = node.parentElement) {
+      if (node.scrollHeight <= node.clientHeight + 2) continue;
+      const overflowY = getComputedStyle(node).overflowY;
+      if (overflowY === 'auto' || overflowY === 'scroll') return true;
+    }
+    return false;
+  };
+
   // Keyboard navigation
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -497,6 +598,8 @@ async function boot(): Promise<void> {
       return;
     }
     if (drawer.isOpen()) return;
+    // Up and down scroll the box that holds the focus. Left and right always turn the card.
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && isInsideScrollingBox(e.target)) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
       goToBeat(state.beatIndex + 1);
@@ -523,11 +626,10 @@ async function boot(): Promise<void> {
   });
 
   // Desktop wheel beat switch (never hijack vertical scrolling inside a scrollable panel like Beat 9)
-  let lastWheelMs = 0;
+  let lastWheelMs = -Infinity; // 0 would swallow a wheel in the first half second after load
   shell.addEventListener('wheel', (e) => {
     if (drawer.isOpen() || window.innerWidth < 900) return;
-    const scrollHost = (e.target as HTMLElement | null)?.closest<HTMLElement>('.instrument-slot, .wrapped-stage-grid');
-    if (scrollHost && scrollHost.scrollHeight > scrollHost.clientHeight + 2) return;
+    if (isInsideScrollingBox(e.target)) return;
     if (Math.abs(e.deltaY) < 30) return;
     const now = performance.now();
     if (now - lastWheelMs < 500) return;

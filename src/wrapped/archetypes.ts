@@ -53,7 +53,7 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   signal: {
     id: 'signal',
     title: 'The Signal Seeker',
-    tagline: 'You looked past the media noise to see what actually moved the planet.',
+    tagline: 'You looked past the media noise to see what actually moved the world.',
     accent: '#44ff88',
     glow: 'rgba(68, 255, 136, 0.22)',
     label: 'Global View',

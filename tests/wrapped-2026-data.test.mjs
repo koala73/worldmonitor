@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib';
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const CORE_PATH = path.join(REPO_ROOT, 'public/data/wrapped-2026/core.json');
 const INSPECT_PATH = path.join(REPO_ROOT, 'public/data/wrapped-2026/inspect.json');
+const CHRONICLE_PATH = path.join(REPO_ROOT, 'public/data/wrapped-2026/chronicle.json');
 const ATLAS_PATH = path.join(REPO_ROOT, 'public/data/countries-110m.json');
 const LINKS_PATH = path.join(REPO_ROOT, 'src/wrapped/links.ts');
 
@@ -15,7 +16,7 @@ const inspectRaw = readFileSync(INSPECT_PATH, 'utf8');
 const core = JSON.parse(coreRaw);
 const inspect = JSON.parse(inspectRaw);
 
-test('Earth Wrapped 2026 payload stays well under 1.5 MB initial budget', () => {
+test('World Wrapped 2026 payload stays well under 1.5 MB initial budget', () => {
   const coreBytes = statSync(CORE_PATH).size;
   const atlasBytes = statSync(ATLAS_PATH).size;
   const coreGz = gzipSync(coreRaw).length;
@@ -85,7 +86,7 @@ test('Zero fabricated telemetry series exist in core.json', () => {
     assert.ok(!keys.includes(forbidden), `Forbidden synthetic telemetry key found: ${forbidden}`);
   }
   assert.match(core.meta.caveats.noFabricated, /No AIS tracks/);
-  assert.match(core.meta.caveats.noFabricated, /21 Oct to 31 Dec 2026/);
+  assert.match(core.meta.caveats.noFabricated, /historical CII series/);
   assert.match(core.meta.caveats.suezNote, /Suez Canal transits rose/);
 });
 
@@ -111,14 +112,20 @@ test('Each country answers up to five questions with its own measured figures', 
   // Kuwait: the economy leads with a measured 2026 figure, the estimate sits underneath.
   const kw = core.windows.KW;
   assert.equal(kw.lead, 'economy');
-  assert.equal(kw.headline, 'Its ports went quiet');
+  assert.equal(kw.headline, 'The Strait of Hormuz closed on its oil and ports');
   assert.equal(questionOf('KW', 'economy').big, '−76.9%');
   assert.equal(questionOf('KW', 'economy').rank, '2nd-largest fall of 146 countries');
   assert.match(questionOf('KW', 'economy').note, /IMF estimate for 2026 \(published October\): economy shrank 16\.7%/);
   assert.deepEqual(questionOf('KW', 'economy').spark.a, [218, 212, 72, 4, 1, 23, 49, 10, 8, 16, 7, 7]);
-  assert.equal(questionOf('KW', 'depend').big, '0%');
-  assert.match(questionOf('KW', 'depend').label, /wheat, corn, rice, soy, barley and palm oil/);
+  assert.equal(questionOf('KW', 'depend').big, '~100%');
+  assert.match(questionOf('KW', 'depend').label, /wheat, corn, rice, soy, barley and palm oil.*imported/);
   assert.equal(questionOf('KW', 'depend').big2, '3.2×');
+  assert.equal(questionOf('AE', 'depend').big, '~100%');
+  assert.equal(questionOf('AE', 'depend').big2, '2.4×');
+  for (const w of countryWindows()) {
+    const dep = w.questions.find((q) => q.id === 'depend');
+    if (dep) assert.notEqual(dep.big, '0%', `${w.code} depend card should never print backwards 0%`);
+  }
   assert.deepEqual([kw.cope.rank, kw.cope.growthPct, kw.cope.outlier], [37, -16.7, true]);
 
   assert.equal(questionOf('UA', 'economy').big, '−78.0%');
@@ -135,7 +142,7 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.match(questionOf('US', 'economy').rank, /Inside the usual year-to-year swing/);
   assert.equal(questionOf('US', 'noticed').big, '#1');
   assert.equal(core.windows.CH.resilience.rank, 1);
-  assert.equal(core.windows.CH.headline, 'Among the most resilient countries');
+  assert.equal(core.windows.IS.headline, 'Among the most resilient countries');
   assert.equal(questionOf('CH', 'hit'), undefined, 'A question with no honest answer is left out');
   assert.equal(core.windows.CH.leadStandsOut, false, 'An ordinary figure is not set as the headline number');
 
@@ -150,7 +157,7 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.ok(core.windows.TR.definingMoment.length > 20);
   assert.equal(core.windows.RS.events2026.total, 2);
 
-  // Major 2026 disasters and conflict deaths always outrank markets and estimates,
+  // Major 2026 disasters and conflict deaths of 500 or more outrank markets and estimates,
   // including country-qualified clauses in multi-country events (France 7,000; Spain 5,232).
   assert.equal(core.windows.NP.lead, 'hit');
   assert.equal(questionOf('NP', 'hit').big, '4,568');
@@ -166,14 +173,13 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.equal(core.windows.SY.lead, 'hit');
   assert.equal(questionOf('SY', 'hit').big, '829');
 
-  // Shared Israel/Palestine death record is counted once in the population (matching the deaths strip length),
-  // and tied measurements share the same competition rank in both directions.
+  // Shared Israel/Palestine death record is counted once in the population (matching the deaths strip length).
   assert.equal(core.lenses.strips.deaths.values.length, 80);
   assert.equal(questionOf('UA', 'hit').rank, `Highest of ${core.lenses.strips.deaths.values.length} countries with recorded conflict deaths`);
-  assert.equal(questionOf('PK', 'unstable').rank, '5th-highest of the 31 countries scored daily');
-  assert.equal(questionOf('MX', 'unstable').rank, '5th-highest of the 31 countries scored daily');
-  assert.equal(questionOf('BR', 'unstable').rank, '12th-lowest of the 31 countries scored daily');
-  assert.equal(questionOf('AE', 'unstable').rank, '12th-lowest of the 31 countries scored daily');
+
+  // No partial-year 10-week instability sparkline ships on any country card.
+  assert.equal(countryWindows().filter((w) => w.questions.some((q) => q.id === 'unstable')).length, 0);
+  assert.equal(core.lenses.strips.instability, undefined);
 
   // USD-pegged currencies (QAR, SAR) are excluded from floating-currency moves.
   assert.ok(!/QAR|SAR/.test(JSON.stringify(questionOf('QA', 'economy') ?? {})));
@@ -189,7 +195,7 @@ test('Each country answers up to five questions with its own measured figures', 
 
   // Inspect payload stays in sync with core payload and carries current caveats.
   assert.equal(inspect.schemaVersion, core.schemaVersion);
-  assert.ok(inspect.invariants.some((s) => s.includes('21 Oct to 31 Dec 2026')));
+  assert.ok(inspect.invariants.some((s) => s.includes('historical CII series')));
   assert.ok(inspect.invariants.some((s) => s.includes('Ship calls compare 1 Jan to 27 Dec')));
 
   // Static PNG social preview card exists and starts with the PNG signature.
@@ -204,20 +210,39 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.match(core.windows.PS.ucdp.caveat, /Israel/);
   assert.match(questionOf('PS', 'hit').label, /Israel, Gaza and the West Bank together/);
 
-  // Instability: one method only, ending on 31 Dec.
-  const unstable = questionOf('UA', 'unstable');
-  assert.match(unstable.label, /31 Dec/);
-  assert.match(unstable.lines[1], /from 21 Oct to 31 Dec 2026/);
-  assert.equal(unstable.spark.a.length, 72);
-  assert.equal(countryWindows().filter((w) => w.questions.some((q) => q.id === 'unstable')).length, 31);
+  // Empty non-country polygons (Antarctica, Western Sahara, Kosovo) are excluded from the selector,
+  // and minor flood counts (< 6) never hijack a country's 2026 headline.
+  assert.equal(core.windows.AQ, undefined);
+  assert.equal(core.windows.EH, undefined);
+  assert.equal(core.windows.XK, undefined);
+  assert.ok(countryWindows().every((w) => w.questions.length > 0), 'Every selectable country must have at least one 2026 figure');
+  assert.doesNotMatch(core.windows.DE.headline, /floods|constantly in the news/i);
+  assert.equal(core.windows.DE.headlineIsStory, true);
+  assert.equal(core.windows.CA.headline, 'A year of fire');
+  assert.equal(core.windows.US.headline, 'At the center of world news');
+  assert.equal(core.windows.GL.headline, 'A sudden spike in world news');
+  assert.equal(questionOf('GL', 'noticed').big, '12.7×');
+  assert.equal(core.windows.TW.headline, 'An economy that grew fast');
+  assert.equal(core.windows.IE.headline, 'An economy that shrank');
+  assert.equal(core.windows.MW.headline, 'Prices climbed fast');
+  assert.equal(core.windows.TR.lead, 'economy');
+  const genericCount = countryWindows().filter(
+    (w) => w.headline === 'A steadier year than most' || w.headline === 'A quiet year, mostly out of the headlines',
+  ).length;
+  assert.ok(genericCount / countryWindows().length <= 0.26, `Generic catch-all share too high: ${genericCount}/${countryWindows().length}`);
+  for (const w of countryWindows()) {
+    const hit = w.questions.find((q) => q.id === 'hit');
+    if (hit && hit.kind === 'floodsStorms') {
+      assert.ok(w.sensors.floods + w.sensors.storms >= 6, `${w.code} led with < 6 floods/storms`);
+    }
+  }
 
   const jargon = /UCDP|UNHCR|PortWatch|FRED|ERA5|NOAA|USGS|GDACS|EONET|JODI|CII\b|\b[1-5]\/5\b/;
   for (const w of countryWindows()) {
-    assert.ok(w.questions.length <= 5);
+    assert.ok(w.questions.length <= 4);
     assert.equal(new Set(w.questions.map((q) => q.id)).size, w.questions.length, `Repeated question for ${w.code}`);
-    if (w.questions.length > 0) assert.ok(w.questions.some((q) => q.id === w.lead), `Lead missing for ${w.code}`);
+    assert.ok(w.questions.some((q) => q.id === w.lead), `Lead missing for ${w.code}`);
     assert.ok(w.headline.length > 5, `Missing headline for ${w.code}`);
-    if (w.questions.length === 0) assert.equal(w.headline, 'No figures recorded for 2026');
     for (const q of w.questions) {
       const text = [q.big, q.label, q.big2, q.label2, q.rank, q.note, ...q.lines].filter(Boolean).join(' | ');
       assert.ok(q.big && q.big !== '0' && q.label.length > 8, `Empty answer ${w.code}/${q.id}`);
@@ -238,6 +263,130 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.ok(topCount / countryWindows().length <= 0.35, `"${topHeadline}" covers ${topCount} countries`);
 });
 
+test('A closed strait is named in the headline only where the country sits on it and lost both ports and oil', () => {
+  const closedHeadline = 'The Strait of Hormuz closed on its oil and ports';
+  const portsQuiet = 'Its ports went quiet';
+  const oilFell = (w) => questionOf(w.code, 'economy')?.lines.some((l) => /^Oil output in \w+: .+, down from /.test(l));
+
+  // The six oil producers on the strait: ship calls and oil output both fell far outside the usual range.
+  for (const code of ['BH', 'IQ', 'KW', 'QA', 'SA', 'AE']) {
+    const w = core.windows[code];
+    assert.equal(w.headline, closedHeadline, `${code} is headlined "${w.headline}"`);
+    assert.equal(w.lead, 'economy');
+    assert.equal(questionOf(code, 'economy').kind, 'ports', `${code} keeps its full-year ship-call figure as the large number`);
+  }
+
+  // The headline needs all three: a strait at its door that emptied, a ship-call fall, an oil-output fall.
+  for (const w of countryWindows()) {
+    if (w.headline !== closedHeadline) continue;
+    assert.equal(w.chokepoint.direct, true, `${w.code} does not sit on the strait`);
+    assert.equal(w.chokepoint.name, 'Strait of Hormuz');
+    assert.ok(w.chokepoint.dropPct <= -90, `${w.code}: traffic through the strait fell ${w.chokepoint.dropPct}%`);
+    assert.ok(questionOf(w.code, 'economy').value < 0);
+    assert.ok(oilFell(w), `${w.code} has no oil-output fall on the page`);
+    // The share images print the first one or two lines, so the two facts the headline names come first.
+    const [first, second] = questionOf(w.code, 'economy').lines;
+    assert.match(first, /^Oil output in \w+: .+, down from /, `${w.code} does not put its oil fall first`);
+    assert.match(second, /^Strait of Hormuz: ships a day fell from 78 \(February\) to 3$/, `${w.code} does not put the strait second`);
+  }
+
+  // "Closed" rests on the verified closure, not on the traffic count alone.
+  const closure = core.beat01.monthHighlights.flat().find((e) => e.id === 'hormuz-closure');
+  assert.match(closure.headline, /Strait of Hormuz closed/);
+
+  // Smaller port falls with no strait and no oil fall keep the plain label; Russia's strait emptied but its oil did not fall.
+  for (const code of ['CU', 'MD', 'NC', 'SL', 'RU']) {
+    assert.equal(core.windows[code].headline, portsQuiet, `${code} is headlined "${core.windows[code].headline}"`);
+  }
+  // Oman sits on the strait and lost neither ports nor oil; Iran leads with its war dead.
+  assert.notEqual(core.windows.OM.headline, closedHeadline);
+  assert.equal(core.windows.IR.headline, 'Thousands killed in armed violence');
+  for (const q of countryWindows().flatMap((w) => w.questions)) {
+    assert.equal(q.closedChokepoint, undefined, 'The internal flag stays out of the payload');
+  }
+});
+
+test('Country headlines say what happened: stories, spike reasons, death-toll wording and one currency window', () => {
+  const generic = new Set([
+    'A steadier year than most',
+    'A quiet year, mostly out of the headlines',
+    'Among the most resilient countries',
+  ]);
+
+  // A country with a verified story of its own and no stand-out figure is headlined by that story.
+  for (const w of countryWindows()) {
+    assert.notEqual(w.headline, 'Shaped by major events', `${w.code} carries the empty "major events" label`);
+    if (generic.has(w.headline)) {
+      assert.equal(w.topEvents.length, 0, `${w.code} is called "${w.headline}" above a story of its own`);
+    }
+    if (w.headlineIsStory) {
+      assert.equal(w.leadStandsOut, false, `${w.code}: a stand-out figure outranks a story headline`);
+      const own = [w.definingMoment, ...w.topEvents.map((e) => e.headline)].map((t) => t.replace(/\.$/, ''));
+      assert.ok(own.includes(w.headline), `${w.code} story headline is not one of its own stories`);
+      assert.ok(!/…|\.\.\./.test(w.headline), `${w.code} story headline is truncated`);
+    }
+  }
+  assert.equal(core.windows.HK.headline, 'A Hong Kong court jailed Jimmy Lai for 20 years');
+  assert.equal(core.windows.HU.headline, 'Hungary ended 16 years of rule by Viktor Orbán on 12 April');
+  assert.equal(core.windows.JO.headline, 'An Iranian attack in Jordan killed two US service members');
+  // A story that does not name the country is passed over for one that does.
+  assert.equal(core.windows.KP.headline, 'Xi Jinping visited North Korea for talks with Kim Jong Un');
+  assert.equal(core.windows.IS.headlineIsStory, false);
+
+  // A news spike that leads the page says what the coverage was about.
+  const spikeLed = countryWindows().filter((w) => w.lead === 'noticed' && questionOf(w.code, 'noticed').kind === 'attentionSurge');
+  assert.ok(spikeLed.length >= 4);
+  for (const w of spikeLed) {
+    assert.match(questionOf(w.code, 'noticed').lines[0], /^\d+% of its \w+ headlines /, `${w.code} spike gives no reason`);
+  }
+  assert.equal(core.windows.PY.headline, 'The World Cup put it in the news');
+  assert.equal(questionOf('PY', 'noticed').lines[0], '78% of its June headlines mentioned the World Cup');
+  // One site supplied 78% of Ghana's December headlines: that is not a spike in world coverage.
+  assert.equal(questionOf('GH', 'noticed').big, '#47');
+  assert.match(JSON.stringify(questionOf('GH', 'noticed').lines), /78% of its December headlines came from a single news site/);
+  assert.equal(core.windows.CY.headline, 'A sudden spike in world news');
+  assert.equal(questionOf('CY', 'noticed').lines[0], '81% of its March headlines also named Iran, 76% the United Kingdom');
+  assert.equal(questionOf('DK', 'noticed').lines[0], '83% of its January headlines also named the United States, 77% Greenland');
+
+  // Conflict deaths force the lead only from 500; below that a larger measured shock can lead.
+  for (const w of countryWindows()) {
+    const hit = questionOf(w.code, 'hit');
+    if (hit?.kind === 'deaths' && w.sensors.conflictDeaths >= 500) assert.equal(w.lead, 'hit', `${w.code} has 500+ deaths and does not lead with them`);
+  }
+  assert.deepEqual([core.windows.IQ.lead, core.windows.IQ.headline], ['economy', 'The Strait of Hormuz closed on its oil and ports']);
+  assert.deepEqual([core.windows.SA.lead, core.windows.SA.headline], ['economy', 'The Strait of Hormuz closed on its oil and ports']);
+  assert.deepEqual([core.windows.IN.lead, core.windows.IN.headline], ['economy', 'Its ports got busier']);
+  assert.equal(questionOf('IQ', 'hit').big, '242', 'The deaths stay on the page when they no longer lead');
+
+  // Death tolls are worded as what they were.
+  for (const code of ['FR', 'ES', 'GB']) assert.equal(core.windows[code].headline, 'A deadly summer of extreme heat');
+  assert.match(questionOf('FR', 'hit').label, /^excess deaths counted over the summer/);
+  assert.match(questionOf('ES', 'hit').label, /^deaths attributed to heat/);
+  assert.match(questionOf('GB', 'hit').label, /^estimated heat-linked deaths in England/);
+  for (const code of ['DJ', 'MR']) {
+    assert.equal(core.windows[code].headline, 'A migrant boat capsized off its coast');
+    assert.match(questionOf(code, 'hit').label, /^people killed when a migrant boat capsized off its coast/);
+  }
+  assert.equal(core.windows.CD.headline, 'Thousands killed in a disease outbreak');
+  assert.equal(core.windows.BD.headline, 'A deadly disease outbreak', 'A toll of 1,000+ is not "thousands"');
+  assert.match(questionOf('BD', 'hit').label, /^children killed in a measles outbreak/);
+  assert.match(questionOf('NP', 'hit').label, /^people killed in floods/);
+  for (const w of countryWindows()) {
+    assert.ok(!/disaster or outbreak/.test(questionOf(w.code, 'hit')?.label ?? ''), `${w.code} death toll does not say what caused it`);
+  }
+
+  // Every currency is measured over the same calendar year, and the page prints those dates.
+  const fx = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/data/wrapped-2026-lenses-snapshot.json'), 'utf8')).fx;
+  assert.deepEqual([...new Set(Object.values(fx).map((r) => `${r.from}>${r.to}`))], ['2025-12-31>2026-12-31']);
+  for (const w of countryWindows()) {
+    const text = JSON.stringify(questionOf(w.code, 'economy') ?? {});
+    if (/against the US dollar/.test(text) && /\d{4} to \d/.test(text)) {
+      assert.match(text, /31 Dec 2025 to 31 Dec 2026/, `${w.code} prints a different currency window`);
+    }
+  }
+  assert.match(JSON.stringify(questionOf('SE', 'economy').lines), /Its currency \(SEK\): −13\.1% against the US dollar, 31 Dec 2025 to 31 Dec 2026/);
+});
+
 test('Built to cope scatter: dated ranking against the 2026 estimate, outliers only where earned', () => {
   const { points, of, resilienceAsOf } = core.lenses.scatter;
   assert.equal(of, 167);
@@ -250,9 +399,67 @@ test('Built to cope scatter: dated ranking against the 2026 estimate, outliers o
   }
 });
 
+test('The full year of stories: every verified story once, credited to one country, in complete plain sentences', () => {
+  const chronicleRaw = readFileSync(CHRONICLE_PATH, 'utf8');
+  const { events } = JSON.parse(chronicleRaw);
+
+  // The World list is every verified story; the file loads on the country page, outside the first-paint budget.
+  assert.equal(events.length, core.meta.verifiedEvents);
+  assert.equal(new Set(events.map((e) => e.id)).size, events.length, 'A story appears twice');
+  assert.equal(events.filter((e) => e.tier === 'Major').length, core.meta.majorEvents);
+  assert.ok(Buffer.byteLength(chronicleRaw) < 250_000, `chronicle.json is ${Buffer.byteLength(chronicleRaw)} B`);
+  assert.ok(gzipSync(chronicleRaw).length < 60_000);
+  assert.deepEqual(events.map((e) => e.date), events.map((e) => e.date).sort(), 'Stories are not in date order');
+
+  // Each country's list is its own stories only: the same count the page prints, and the five in core.json among them.
+  const byCountry = new Map();
+  for (const e of events) {
+    if (e.country === null) continue;
+    assert.ok(core.windows[e.country] && e.country !== 'GLOBAL', `${e.id} is credited to ${e.country}, which has no page`);
+    byCountry.set(e.country, [...(byCountry.get(e.country) ?? []), e]);
+  }
+  for (const w of countryWindows()) {
+    const own = byCountry.get(w.code) ?? [];
+    assert.equal(own.length, w.events2026.total, `${w.code} prints ${w.events2026.total} verified events and lists ${own.length}`);
+    for (const top of w.topEvents) {
+      const row = own.find((e) => e.id === top.id);
+      assert.ok(row, `${w.code} top story ${top.id} is missing from its full list`);
+      assert.equal(row.headline, top.headline);
+    }
+  }
+  assert.equal(byCountry.get('US').length, 113);
+  assert.equal(events.filter((e) => e.country === null).length, 16, 'Stories with no country appear under World only');
+  for (const top of core.windows.GLOBAL.topEvents) assert.ok(events.some((e) => e.id === top.id));
+
+  // Every sentence is complete and in plain words, including the 600-odd that were never on screen before.
+  const jargon = /UCDP|UNHCR|PortWatch|FRED|ERA5|NOAA|USGS|GDACS|EONET|JODI|CII\b/;
+  for (const e of events) {
+    assert.equal(e.month, Number(e.date.slice(5, 7)));
+    assert.ok(e.headline.length >= 20 && /[.!?][”"’)]?$/.test(e.headline), `Incomplete sentence for ${e.id}: ${e.headline}`);
+    assert.ok(!/…|\.\.\./.test(e.headline), `Truncated sentence for ${e.id}: ${e.headline}`);
+    assert.ok(!/\b[A-Z]\.$/.test(e.headline), `Sentence for ${e.id} is cut at an initial: ${e.headline}`);
+    assert.ok(!jargon.test(`${e.headline} ${e.toll} ${e.tag} ${e.source}`), `Database name in ${e.id}: ${e.headline} | ${e.toll} | ${e.source}`);
+    assert.ok(e.tag.length > 2 && e.source.length > 2, `${e.id} has no topic or source`);
+  }
+  assert.match(events.find((e) => e.id === '182').headline, /USS Gerald R\. Ford/);
+  assert.match(events.find((e) => e.id === 'kutum-wedding').toll, /^60 killed \(best estimate from conflict records\)$/);
+  // Market stories are credited to the site they were read from, like every news story, and claim no other owner.
+  assert.match(events.find((e) => e.id === '11').headline, /its lowest daily spot price of 2026 in data to 29 December\.$/);
+  assert.equal(events.find((e) => e.id === '251').source, 'fred.stlouisfed.org');
+  assert.ok(!events.some((e) => /Federal Reserve data/.test(`${e.headline} ${e.source}`)));
+});
+
 test('Country stories are the country\'s own, complete, and never borrowed from the region', () => {
   assert.equal(core.windows.US.events2026.total, 113);
   assert.equal(core.windows.US.events2026.involved, 191);
+  assert.equal(core.windows.US.topEvents.length, 5);
+  assert.equal(core.windows.AE.topEvents.length, 5);
+  assert.equal(core.windows.LB.topEvents.length, 5);
+  assert.equal(core.windows.ES.topEvents.length, 5);
+  assert.equal(core.windows.GLOBAL.topEvents.length, 5);
+  // Countries with fewer than 5 domestic events keep their exact verified count (never padded).
+  assert.equal(core.windows.CH.topEvents.length, 1);
+  assert.equal(core.windows.KW.topEvents.length, 2);
   assert.match(core.windows.VE.definingMoment, /7\.5/);
   assert.equal(core.windows.US.attentionRank, 1);
   assert.ok(core.windows.US.sensors.wildfires > 1500);
@@ -279,6 +486,40 @@ test('Country stories are the country\'s own, complete, and never borrowed from 
     }
     assert.equal(w.watch2027, undefined);
     assert.equal(w.highlights, undefined);
+  }
+});
+
+test('The product is named World Wrapped 2026 on the page, the share images and the outbound links', () => {
+  const read = (rel) => readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  const html = read('wrapped-2026.html');
+  assert.match(html, /<title>WorldMonitor: World Wrapped 2026 — /);
+  assert.match(html, /property="og:title" content="WorldMonitor: World Wrapped 2026"/);
+  assert.match(html, /name="twitter:title" content="WorldMonitor: World Wrapped 2026"/);
+  assert.match(html, /<strong>WORLDMONITOR \/\/ WORLD WRAPPED 2026<\/strong>/);
+  // The page speaks as the world. "Planet" and "planetary" are a different voice.
+  assert.doesNotMatch(html, /planet/i);
+  assert.doesNotMatch(html, /\bEarth\b/);
+
+  const sources = ['wrapped-2026.html', 'src/wrapped-2026-main.ts', ...readdirSync(path.join(REPO_ROOT, 'src/wrapped')).map((f) => `src/wrapped/${f}`)];
+  for (const rel of sources) {
+    assert.doesNotMatch(read(rel), /earth[ _-]?wrapped/i, `${rel} still carries the old product name`);
+  }
+  assert.match(read('src/wrapped-2026-main.ts'), /'WORLD WRAPPED 2026'/);
+  assert.match(read('src/wrapped/share-card-renderer.ts'), /'WORLDMONITOR · WORLD WRAPPED 2026'/);
+  assert.match(read('src/wrapped/share-card-renderer.ts'), /worldmonitor-world-wrapped-2026-/);
+  assert.match(read(path.relative(REPO_ROOT, LINKS_PATH)), /'utm_source', 'world_wrapped_2026'/);
+  // The all-countries share image is not "one country".
+  assert.match(read('src/wrapped/share-card-renderer.ts'), /'THE WORLD, ONE YEAR'/);
+});
+
+test('Share image map caption: a count of a thousand or more carries a separator, so it cannot read as a year', async () => {
+  const { buildSensorHudParts } = await import('../src/wrapped/share-card-renderer.ts');
+  assert.ok(core.windows.GLOBAL.sensors.quakesM5 >= 1000, 'the World view is the case with a four-digit quake count');
+  assert.ok(buildSensorHudParts(core.windows.GLOBAL).includes('2,023 QUAKES OF M5 OR MORE'));
+  for (const w of Object.values(core.windows)) {
+    for (const part of buildSensorHudParts(w)) {
+      assert.doesNotMatch(part, /^\d{4,} /, `${w.code}: "${part}"`);
+    }
   }
 });
 

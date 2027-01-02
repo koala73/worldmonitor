@@ -3,7 +3,7 @@ import { buildCopeCard, buildQuestionCard, orderedQuestions, ordinal } from './c
 import { appendChildren, clearNode, el, formatInt, svgEl } from './dom';
 import { buildExplorerHash, buildExplorerUrl, buildWorldMonitorLiveUrl } from './links';
 import type { EvidenceCardKind, ShareCardFormat } from './share-card-renderer';
-import type { CountryWindow2026, Wrapped2026Core } from './types';
+import type { ChronicleEvent, CountryTopEvent, CountryWindow2026, Wrapped2026Core } from './types';
 import type { WorldStage } from './world-stage';
 
 export interface InstrumentContext {
@@ -15,7 +15,14 @@ export interface InstrumentContext {
   onExportCard: (format: ShareCardFormat, kind: EvidenceCardKind) => Promise<{ method: 'share' | 'download' | 'cancelled' }>;
   onExportStoryPack: () => Promise<{ method: 'share' | 'download' | 'cancelled' }>;
   onOpenInspect: () => void;
+  /** Every verified story of the year, loaded on demand; null when the file could not be fetched. */
+  loadChronicle: () => Promise<ChronicleEvent[] | null>;
 }
+
+/** A list longer than this gets a month heading above each month's events. */
+const CHRONICLE_MONTH_HEADERS_FROM = 12;
+/** A list longer than this scrolls inside its own box instead of stretching the page; up to eight rows show in full. */
+const CHRONICLE_SCROLL_FROM = 8;
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_FULL = [
@@ -837,7 +844,7 @@ function buildBeat08Lift(ctx: InstrumentContext): HTMLElement {
   const { artemis } = ctx.core.beat08;
   const wrap = isolateInteractive(el('div', { className: 'visual-panel orbital-panel' }), ctx.onUserInteract);
 
-  let activeStep = 1;
+  let activeStep = 0;
   const detailBox = el('div', { className: 'orbital-card-detail' });
   const stepBtns: HTMLButtonElement[] = [];
 
@@ -871,9 +878,9 @@ function buildBeat08Lift(ctx: InstrumentContext): HTMLElement {
     type: 'range',
     min: 8,
     max: 98,
-    value: 48,
+    value: Math.round((artemis.milestones[0]?.t ?? 0.2) * 100),
     className: 'inst-slider',
-    'aria-label': 'Slide Artemis II journey to the Moon',
+    'aria-label': 'Slide 2026 space milestones from Artemis II to Starship recovery',
   }) as HTMLInputElement;
   slider.addEventListener('input', () => {
     ctx.onUserInteract();
@@ -897,9 +904,9 @@ function buildBeat08Lift(ctx: InstrumentContext): HTMLElement {
     tabs,
     detailBox,
     el('div', { className: 'scrubber-bar' },
-      el('span', { className: 'mono-dim' }, 'EARTH'),
+      el('span', { className: 'mono-dim' }, 'APR · MOON'),
       slider,
-      el('span', { className: 'mono-dim' }, 'MOON'),
+      el('span', { className: 'mono-dim' }, 'DEC · ORBIT'),
     ),
   );
   return wrap;
@@ -917,7 +924,7 @@ function formatShortDate(iso: string): string {
 
 function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
   const { windows } = ctx.core;
-  const wrap = isolateInteractive(el('div', { className: 'visual-panel country-poster' }), ctx.onUserInteract);
+  const wrap = isolateInteractive(el('div', { className: 'country-edition country-poster' }), ctx.onUserInteract);
 
   const win: CountryWindow2026 = windows[ctx.selectedWindowCode] ?? windows['GLOBAL']!;
   ctx.stage.setActiveWindow(win);
@@ -925,14 +932,27 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
   wrap.style.setProperty('--poster-accent', arch.accent);
   wrap.style.setProperty('--poster-glow', arch.glow);
 
-  // Clean country selector row + popular quick chips
-  const quickCodes = ['GLOBAL', 'US', 'GB', 'FR', 'AE', 'LB', 'UA', 'JP', 'IN', 'BR', 'AU', 'VE'];
+  // Data-driven quick picks: World + top 10 countries by verified 2026 event count (plus active country if outside top 10)
+  const topByEvents = Object.values(windows)
+    .filter((w) => w.code !== 'GLOBAL' && w.events2026.total > 0)
+    .sort((a, b) => (b.events2026.total - a.events2026.total) || ((a.attentionRank ?? 999) - (b.attentionRank ?? 999)))
+    .slice(0, 10)
+    .map((w) => w.code);
+  const quickCodes = ['GLOBAL', ...topByEvents];
+  if (win.code !== 'GLOBAL' && !quickCodes.includes(win.code)) {
+    quickCodes.splice(1, 0, win.code);
+  }
+  const chipsLabel = el(
+    'span',
+    { className: 'mono-dim country-chips-label' },
+    `MOST VERIFIED EVENTS IN 2026 · OR PICK ANY OF ${Object.keys(windows).length - 1} COUNTRIES`,
+  );
   const chips = el('div', { className: 'country-chips' });
   for (const code of quickCodes) {
     const item = windows[code];
     if (!item) continue;
     const short = code === 'GLOBAL'
-      ? 'Earth'
+      ? 'World'
       : item.name
         .replace('United Arab Emirates', 'UAE')
         .replace('United Kingdom', 'UK')
@@ -960,16 +980,188 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
   }
   select.addEventListener('change', () => ctx.onSelectWindow(select.value));
 
-  const posterHead = el('div', { className: 'poster-identity' },
-    el('span', { className: 'poster-country-name', 'data-testid': 'country-poster-name' }, win.name),
-    el('span', { className: 'poster-headline', 'data-testid': 'country-headline' }, win.headline),
-    win.definingMoment ? el('p', { className: 'poster-defining' }, win.definingMoment) : null,
+  const editionMetaBits = [
+    win.code === 'GLOBAL' ? 'WORLD EDITION' : win.region.toUpperCase(),
+    win.attentionRank ? `#${win.attentionRank} IN WORLD NEWS` : null,
+    win.events2026.total > 0 ? `${win.events2026.total} VERIFIED ${win.events2026.total === 1 ? 'EVENT' : 'EVENTS'}` : null,
+  ].filter(Boolean).join('  ·  ');
+
+  const posterHead = el('header', { className: 'poster-identity' },
+    el('div', { className: 'poster-meta-line' }, editionMetaBits),
+    el('h2', { className: 'poster-country-name', 'data-testid': 'country-poster-name' }, win.name),
+    el('div', { className: `poster-headline${win.headlineIsStory ? ' is-story' : ''}`, 'data-testid': 'country-headline' }, win.headline),
+    // A story headline is the country's own top story: it is printed once, not repeated underneath.
+    win.definingMoment && !win.headlineIsStory ? el('p', { className: 'poster-defining' }, win.definingMoment) : null,
   );
+
+  // Interactive month highlight syncing Chronicle stories <-> 12-Month Coverage Waveform
+  const waveCols: HTMLElement[] = [];
+  const chronicleRows: HTMLElement[] = [];
+  let lockedMonth: number | null = null;
+  // A long list is read by scrolling: a tap jumps to a month and the chart follows the scroll,
+  // so nothing is pinned and no row is dimmed. A short list keeps its tap-to-pin highlight.
+  let longList = false;
+  let followScroll = (): void => {};
+
+  const applyMonthHighlight = (monthNum: number | null) => {
+    if (longList && monthNum === null) {
+      followScroll();
+      return;
+    }
+    waveCols.forEach((col, idx) => {
+      col.classList.toggle('linked', monthNum !== null && idx + 1 === monthNum);
+    });
+    chronicleRows.forEach((row) => {
+      const m = Number(row.dataset.storyMonth || '0');
+      row.classList.toggle('linked', !longList && monthNum !== null && m === monthNum);
+      row.classList.toggle('dimmed', !longList && monthNum !== null && m !== monthNum);
+    });
+  };
+
+  // 2026 Chronicle: the country's own verified events in Jan->Dec order. The five in core.json paint first;
+  // a country with more gets its full year from the lazily loaded list, in a box that scrolls inside the page.
+  const totalStories = win.events2026.total;
+  const definingId = win.topEvents[0]?.id ?? '';
+  const storyMonths = new Set<number>();
+  let syncWaveStories = (): void => {};
+  let chronicleSection: HTMLElement | null = null;
+  let chronicleScroller: HTMLElement | null = null;
+  const monthAnchors = new Map<number, HTMLElement>();
+
+  /** Scroll the list (never the page) so the month's first story sits at the top of the box. */
+  const scrollChronicleToMonth = (monthNum: number) => {
+    const target = monthAnchors.get(monthNum);
+    if (!chronicleScroller || !target) return;
+    const top = chronicleScroller.scrollTop
+      + target.getBoundingClientRect().top - chronicleScroller.getBoundingClientRect().top;
+    chronicleScroller.scrollTo({ top, behavior: 'smooth' });
+  };
+
+  if (win.topEvents.length > 0) {
+    const timeline = el('ol', { className: 'chronicle-list' });
+    const countEl = el('span', { className: 'chronicle-count' });
+    const subEl = el('span', { className: 'chronicle-sub' });
+    const scroller = el('div', { className: 'chronicle-scroll' }, timeline);
+    chronicleScroller = scroller;
+
+    const fillTimeline = (events: CountryTopEvent[]) => {
+      const ordered = [...events].sort((a, b) => a.date.localeCompare(b.date));
+      const isFullYear = ordered.length > CHRONICLE_MONTH_HEADERS_FROM;
+      clearNode(timeline);
+      chronicleRows.length = 0;
+      monthAnchors.clear();
+      storyMonths.clear();
+      const perMonth = new Map<number, number>();
+      for (const ev of ordered) perMonth.set(ev.month, (perMonth.get(ev.month) ?? 0) + 1);
+
+      for (const ev of ordered) {
+        if (!storyMonths.has(ev.month) && isFullYear) {
+          const n = perMonth.get(ev.month) ?? 0;
+          timeline.appendChild(el('li', { className: 'chronicle-month', 'data-month': String(ev.month) },
+            el('span', null, (MONTH_FULL[ev.month - 1] ?? '').toUpperCase()),
+            el('span', { className: 'chronicle-month-count' }, `${n} ${n === 1 ? 'EVENT' : 'EVENTS'}`),
+          ));
+        }
+        const row = buildChronicleRow(ev);
+        const li = el('li', { className: 'chronicle-li' }, row);
+        if (!storyMonths.has(ev.month)) {
+          monthAnchors.set(ev.month, isFullYear ? (timeline.lastElementChild as HTMLElement) : li);
+          storyMonths.add(ev.month);
+        }
+        chronicleRows.push(row);
+        timeline.appendChild(li);
+      }
+
+      const shown = ordered.length;
+      countEl.textContent = shown >= totalStories
+        ? `${shown} VERIFIED ${shown === 1 ? 'EVENT' : 'EVENTS'}`
+        : `${shown} OF ${totalStories} VERIFIED EVENTS`;
+      longList = shown > CHRONICLE_SCROLL_FROM;
+      if (longList) lockedMonth = null;
+      scroller.classList.toggle('is-long', longList);
+      subEl.textContent = longList
+        ? 'Scroll through the year, or tap a month in the coverage chart to jump to it'
+        : 'Tap a moment to highlight its month in coverage';
+      syncWaveStories();
+      applyMonthHighlight(lockedMonth);
+    };
+
+    const buildChronicleRow = (ev: CountryTopEvent): HTMLElement => {
+      const isDefining = ev.id === definingId;
+      const itemBtn = el('button', {
+        type: 'button',
+        className: `chronicle-item${isDefining ? ' is-defining' : ''}`,
+        'data-story-month': String(ev.month),
+      },
+        el('span', { className: 'chronicle-node', 'aria-hidden': 'true' }),
+        el('div', { className: 'chronicle-content' },
+          el('div', { className: 'chronicle-meta' },
+            el('span', { className: 'chronicle-date' }, formatShortDate(ev.date)),
+            el('span', { className: 'chronicle-tag' }, ev.tag),
+            ev.toll ? el('span', { className: 'chronicle-toll' }, ev.toll.split(';')[0]!.trim()) : null,
+            ev.source ? el('span', { className: 'chronicle-source' }, ev.source) : null,
+          ),
+          el('p', { className: 'chronicle-headline' }, ev.headline),
+        ),
+      );
+      itemBtn.addEventListener('mouseenter', () => {
+        if (lockedMonth === null) applyMonthHighlight(ev.month);
+      });
+      itemBtn.addEventListener('mouseleave', () => {
+        if (lockedMonth === null) applyMonthHighlight(null);
+      });
+      itemBtn.addEventListener('click', () => {
+        if (longList) {
+          applyMonthHighlight(ev.month);
+          return;
+        }
+        lockedMonth = lockedMonth === ev.month ? null : ev.month;
+        applyMonthHighlight(lockedMonth);
+      });
+      return itemBtn;
+    };
+
+    // In a long list the coverage chart lights the month at the top of the box and follows the scroll.
+    followScroll = () => {
+      if (!longList) return;
+      const edge = scroller.getBoundingClientRect().top + 34;
+      const current = chronicleRows.find((row) => row.getBoundingClientRect().bottom > edge);
+      const m = Number(current?.dataset.storyMonth || '0');
+      waveCols.forEach((col, idx) => col.classList.toggle('linked', idx + 1 === m));
+    };
+    let spyFrame = 0;
+    scroller.addEventListener('scroll', () => {
+      if (!longList || spyFrame) return;
+      spyFrame = requestAnimationFrame(() => {
+        spyFrame = 0;
+        followScroll();
+      });
+    }, { passive: true });
+
+    chronicleSection = el('section', { className: 'chronicle-panel', 'data-testid': 'country-chronicle' },
+      el('div', { className: 'chronicle-head' },
+        el('div', { className: 'chronicle-head-left' },
+          el('h3', { className: 'q-title' }, '2026 CHRONICLE'),
+          subEl,
+        ),
+        countEl,
+      ),
+      scroller,
+    );
+
+    fillTimeline(win.topEvents);
+    if (totalStories > win.topEvents.length) {
+      void ctx.loadChronicle().then((all) => {
+        if (!all) return;
+        const own = win.code === 'GLOBAL' ? all : all.filter((ev: ChronicleEvent) => ev.country === win.code);
+        if (own.length > win.topEvents.length) fillTimeline(own);
+      });
+    }
+  }
 
   // Dual Intelligence Grid: 12-Month Global Attention Waveform + 2026 Geopolitical Orbit (Co-Mentions)
   const intelGrid = el('div', { className: 'dossier-intel-grid' });
 
-  // Panel 1: 12-Month Global Attention Waveform (from 36.8M articles)
   const monthly = win.monthlyMentions.length === 12 ? win.monthlyMentions : Array(12).fill(0);
   const maxM = Math.max(...monthly, 1);
   let peakIdx = 0;
@@ -980,15 +1172,42 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
   monthly.forEach((val, idx) => {
     const pct = Math.max(8, Math.round((val / maxM) * 100));
     const isPeak = idx === peakIdx && val > 0;
-    waveBars.appendChild(
-      el('div', { className: `att-col${isPeak ? ' peak' : ''}`, title: `${MONTH_FULL[idx]}: ${formatInt(val)} mentions` },
-        el('div', { className: 'att-bar-wrap' },
-          el('div', { className: 'att-bar', style: `height:${pct}%` }),
-        ),
-        el('span', { className: 'att-lbl' }, (MONTH_SHORT[idx] ?? 'J').slice(0, 1)),
+    // Every month is a button when the country has stories; months without one are switched off below.
+    const colEl = el(
+      totalStories > 0 ? 'button' : 'div',
+      {
+        type: totalStories > 0 ? 'button' : undefined,
+        className: `att-col${isPeak ? ' peak' : ''}`,
+        title: `${MONTH_FULL[idx]}: ${formatInt(val)} mentions`,
+      },
+      el('div', { className: 'att-bar-wrap' },
+        el('div', { className: 'att-bar', style: `height:${pct}%` }),
       ),
+      el('span', { className: 'att-lbl' }, (MONTH_SHORT[idx] ?? 'J').slice(0, 1)),
     );
+    if (totalStories > 0) {
+      colEl.addEventListener('click', () => {
+        const mNum = idx + 1;
+        if (!storyMonths.has(mNum)) return;
+        if (longList) {
+          scrollChronicleToMonth(mNum);
+          return;
+        }
+        lockedMonth = lockedMonth === mNum ? null : mNum;
+        applyMonthHighlight(lockedMonth);
+      });
+    }
+    waveCols.push(colEl);
+    waveBars.appendChild(colEl);
   });
+  syncWaveStories = () => {
+    waveCols.forEach((col, idx) => {
+      const has = storyMonths.has(idx + 1);
+      col.classList.toggle('has-story', has);
+      if (col instanceof HTMLButtonElement) col.disabled = !has;
+    });
+  };
+  syncWaveStories();
 
   const peakBadge = win.surgeRatio >= 1.5
     ? `${(MONTH_SHORT[peakIdx] ?? 'MAR').toUpperCase()}: ${win.surgeRatio.toFixed(1)}× A TYPICAL MONTH`
@@ -1038,21 +1257,18 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
       el('span', { className: 'mono-dim' }, 'SAME HEADLINES'),
     ),
     orbitRows,
-    el('div', { className: 'dossier-subfoot' }, 'Share of its 2026 headlines that also name each country · tap to open'),
+    el('div', { className: 'dossier-subfoot' }, 'Share of its 2026 headlines naming each country · tap to jump'),
   );
 
   intelGrid.append(waveCard, orbitCard);
 
-  // Up to five questions, each answered with one figure; the lead goes first.
+  // Up to four full-year questions, each answered with one verified figure; the lead goes first.
   const questionList = el('div', { className: 'q-list', 'data-testid': 'country-questions' });
-  let intelPlaced = false;
   const ordered = orderedQuestions(win);
-  // Cards that share a two-column row; an odd one out takes the full width.
-  const paired = ordered.filter((q) => !(q.id === win.lead && win.leadStandsOut) && q.id !== 'noticed');
+  const paired = ordered.filter((q) => !(q.id === win.lead && win.leadStandsOut));
   for (const q of ordered) {
-    const isNoticed = q.id === 'noticed';
-    if (isNoticed) intelPlaced = true;
-    const card = buildQuestionCard(q, ctx.core.lenses, q.id === win.lead && win.leadStandsOut, isNoticed ? intelGrid : null);
+    const isLead = q.id === win.lead && win.leadStandsOut;
+    const card = buildQuestionCard(q, ctx.core.lenses, isLead, null);
     if (paired.length % 2 === 1 && q === paired[paired.length - 1]) card.classList.add('q-wide');
     questionList.appendChild(card);
   }
@@ -1061,21 +1277,11 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
       el('p', { className: 'q-empty' }, `No country-level figures were recorded for ${win.name} in 2026.`),
     );
   }
+
   const copeCard = buildCopeCard(win, ctx.core.lenses);
   const resilienceLine = !copeCard && win.resilience
     ? el('p', { className: 'q-note' }, `Resilience: ranked ${ordinal(win.resilience.rank)} of ${win.resilience.of} countries on ${win.resilience.asOf}.`)
     : null;
-
-  // Top 2 verified dated headlines in that country
-  const topList = el('div', { className: 'country-headlines' });
-  for (const ev of win.topEvents.slice(0, 2)) {
-    topList.appendChild(
-      el('div', { className: 'country-hl-row' },
-        el('span', { className: 'mono-dim' }, formatShortDate(ev.date)),
-        el('span', { className: 'country-hl-text' }, ev.headline),
-      ),
-    );
-  }
 
   // Share buttons (9:16 Story Dossier + 16:9 Social Dossier + 4-Card Pack)
   const shareStatus = el('span', { className: 'share-status', role: 'status', 'aria-live': 'polite' });
@@ -1114,32 +1320,19 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
       : buildExplorerHash({ tab: 'Overview', month: 0 }),
   );
 
-  appendChildren(wrap, [
-    el('div', { className: 'country-picker-top' },
-      el('span', { className: 'kicker-text' }, 'YOUR COUNTRY IN 2026'),
-      select,
-    ),
-    chips,
-    posterHead,
-    questionList,
-    intelPlaced || win.totalMentions <= 0 ? null : intelGrid,
-    copeCard,
-    resilienceLine,
-    topList.childElementCount > 0 ? el('h3', { className: 'q-title' }, 'Its biggest stories of 2026') : null,
-    topList.childElementCount > 0 ? topList : null,
+  const actionDock = el('div', { className: 'edition-actions' },
     el('div', { className: 'share-actions' },
-      makeShareBtn('Save tall image (9:16)', 'export-9x16', () => ctx.onExportCard('9:16', 'receipt')),
-      makeShareBtn('Save wide image (16:9)', 'export-16x9', () => ctx.onExportCard('16:9', 'receipt')),
-      makeShareBtn('Save all four cards', 'export-pack', () => ctx.onExportStoryPack()),
+      makeShareBtn('Save 9:16 card', 'export-9x16', () => ctx.onExportCard('9:16', 'receipt')),
+      makeShareBtn('Save 16:9 card', 'export-16x9', () => ctx.onExportCard('16:9', 'receipt')),
+      makeShareBtn('Save 4-card pack', 'export-pack', () => ctx.onExportStoryPack()),
     ),
-    shareStatus,
     el('div', { className: 'window-ctas' },
       el('a', {
         href: liveUrl,
         target: '_blank',
         rel: 'noopener noreferrer',
         className: 'btn-primary-live',
-      }, `Track ${win.code === 'GLOBAL' ? 'Earth' : win.name} live →`),
+      }, `Track ${win.code === 'GLOBAL' ? 'the world' : win.name} live →`),
       explorerHref
         ? el('a', {
             href: explorerHref,
@@ -1150,6 +1343,33 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
           }, 'Explore full 2026 archive →')
         : null,
     ),
+    shareStatus,
+  );
+
+  const leftCol = el('div', { className: 'edition-col-left' },
+    posterHead,
+    questionList,
+    actionDock,
+  );
+
+  const rightCol = el('div', { className: 'edition-col-right' },
+    chronicleSection,
+    win.totalMentions > 0 ? intelGrid : null,
+    copeCard,
+    resilienceLine,
+  );
+
+  const switcher = el('div', { className: 'edition-switcher' },
+    el('div', { className: 'country-picker-top' },
+      el('span', { className: 'kicker-text' }, 'EDITION'),
+      select,
+    ),
+    el('div', { className: 'edition-chips-bar' }, chipsLabel, chips),
+  );
+
+  appendChildren(wrap, [
+    switcher,
+    el('div', { className: 'edition-spread' }, leftCol, rightCol),
   ]);
   return wrap;
 }

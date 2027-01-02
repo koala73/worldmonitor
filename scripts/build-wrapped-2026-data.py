@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pre-compiles verified 2026 Earth Wrapped static JSON payloads from the read-only
+Pre-compiles verified 2026 World Wrapped static JSON payloads from the read-only
 WorldMonitor-2026 archive into public/data/wrapped-2026/{core,inspect}.json.
 
 Strictly read-only against /Users/elie/Documents/WorldMonitor-2026/.
@@ -23,7 +23,7 @@ from typing import Any
 
 import duckdb
 
-from wrapped_2026_lenses import apply_lenses, day_month
+from wrapped_2026_lenses import NEWS_SURGE_TELLING_RATIO, apply_lenses, day_month
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_ROOT = Path(
@@ -265,13 +265,32 @@ def split_sentences(text: str) -> list[str]:
     for i in range(len(s) - 1):
         if s[i] == "." and s[i + 1] == " ":
             seg = s[start : i + 1].strip()
-            if len(seg) >= 24 and not seg.endswith(("U.S.", "U.K.", "U.N.", "St.", "Dr.", "Mr.", "Ms.")):
+            # A lone capital before the full stop is an initial ("USS Gerald R. Ford"), not a sentence end.
+            if len(seg) >= 24 and not seg.endswith(("U.S.", "U.K.", "U.N.", "St.", "Dr.", "Mr.", "Ms.")) and not re.search(r"\b[A-Z]\.$", seg):
                 out.append(seg)
                 start = i + 2
     tail = s[start:].strip()
     if tail:
         out.append(tail if tail.endswith(".") else tail + ".")
     return out
+
+
+# Database names in the verified accounts, said in plain words on the page.
+PLAIN_SOURCE_NAMES = [
+    (re.compile(r"\(UCDP best estimate\)"), "(best estimate from conflict records)"),
+    (re.compile(r"\(UCDP\)"), "(conflict records)"),
+    (re.compile(r"\bin FRED data\b"), "in data"),
+]
+
+
+# A story's source credit names the site it was read from, as the news stories do.
+PLAIN_SOURCE_CREDITS = {"FRED": "fred.stlouisfed.org"}
+
+
+def plain_source_names(text: str) -> str:
+    for pattern, plain in PLAIN_SOURCE_NAMES:
+        text = pattern.sub(plain, text)
+    return text
 
 
 def complete_first_sentence(text: str) -> str:
@@ -609,6 +628,44 @@ def build() -> None:
             """
         ).fetchall()
 
+        # What each spike month's headlines were about. A country's spike month is the month its coverage
+        # reached NEWS_SURGE_TELLING_RATIO times its median month; for those months only, count the headlines
+        # that mention the World Cup, the other countries named beside it, and the largest single site's share.
+        monthly_by_fips: dict[str, list[int]] = defaultdict(lambda: [0] * 12)
+        for fips_code, ym, cnt in monthly_fips_rows:
+            if fips_code and ym and len(ym) == 7 and ym.startswith("2026-"):
+                monthly_by_fips[fips_code.strip().upper()][int(ym[5:7]) - 1] = int(cnt)
+        spike_month_by_fips: dict[str, int] = {}
+        for fips_code, months in monthly_by_fips.items():
+            non_zero = sorted(v for v in months if v > 0)
+            median_month = non_zero[len(non_zero) // 2] if non_zero else 0
+            if fips_code in FIPS_TO_ISO2 and median_month > 0 and round(max(months) / median_month, 1) >= NEWS_SURGE_TELLING_RATIO:
+                spike_month_by_fips[fips_code] = months.index(max(months))
+        spike_months_sql = ", ".join(f"'2026-{m + 1:02d}'" for m in sorted(set(spike_month_by_fips.values()))) or "''"
+        spike_combo_rows = con.sql(
+            f"""
+            SELECT strftime(file_time, '%Y-%m') AS ym, mentioned_fips, count(*) AS cnt,
+                   count(*) FILTER (WHERE lower(title) LIKE '%world cup%') AS world_cup
+            FROM articles
+            WHERE mentioned_fips IS NOT NULL AND mentioned_fips != ''
+              AND strftime(file_time, '%Y-%m') IN ({spike_months_sql})
+            GROUP BY 1, 2
+            """
+        ).fetchall()
+        spike_site_rows = con.sql(
+            f"""
+            WITH exploded AS (
+              SELECT strftime(file_time, '%Y-%m') AS ym, publisher,
+                     unnest(string_split(mentioned_fips, ',')) AS code
+              FROM articles
+              WHERE mentioned_fips IS NOT NULL AND mentioned_fips != ''
+                AND strftime(file_time, '%Y-%m') IN ({spike_months_sql})
+            ),
+            per_site AS (SELECT ym, code, publisher, count(*) AS cnt FROM exploded GROUP BY 1, 2, 3)
+            SELECT ym, code, max(cnt) FROM per_site GROUP BY 1, 2
+            """
+        ).fetchall()
+
         daily_headlines = [[r["day"], int(r["articles"])] for r in daily_rows]
         peak_news_day = max(daily_headlines, key=lambda x: x[1])
         peak_day_global_outlets = int(
@@ -626,6 +683,32 @@ def build() -> None:
         if iso and ym and len(ym) == 7 and ym.startswith("2026-"):
             m_idx = int(ym[5:7]) - 1
             monthly_mentions_iso[iso][m_idx] = max(monthly_mentions_iso[iso][m_idx], int(cnt))
+
+    spike_tally: dict[str, dict[str, Any]] = {
+        fips_code: {"month": month_idx, "total": 0, "worldCup": 0, "also": Counter(), "topSite": 0}
+        for fips_code, month_idx in spike_month_by_fips.items()
+    }
+    for ym, combo, cnt, world_cup in spike_combo_rows:
+        month_idx = int(ym[5:7]) - 1
+        codes = {tok.strip().upper() for tok in combo.split(",") if tok.strip()}
+        for fips_code in codes:
+            if spike_month_by_fips.get(fips_code) != month_idx:
+                continue
+            tally = spike_tally[fips_code]
+            tally["total"] += int(cnt)
+            tally["worldCup"] += int(world_cup)
+            own_iso = FIPS_TO_ISO2[fips_code]
+            for other_iso in {FIPS_TO_ISO2[c] for c in codes if c in FIPS_TO_ISO2} - {own_iso}:
+                tally["also"][other_iso] += int(cnt)
+    for ym, fips_code, top_cnt in spike_site_rows:
+        fips_code = (fips_code or "").strip().upper()
+        if spike_month_by_fips.get(fips_code) == int(ym[5:7]) - 1:
+            spike_tally[fips_code]["topSite"] = int(top_cnt)
+    spike_tally_by_iso: dict[str, dict[str, Any]] = {}
+    for fips_code, tally in spike_tally.items():
+        iso = FIPS_TO_ISO2[fips_code]
+        if tally["total"] > spike_tally_by_iso.get(iso, {"total": 0})["total"]:
+            spike_tally_by_iso[iso] = tally
 
     peak_day_iso: dict[str, dict[str, Any]] = {}
     for fips_code, d_str, cnt, pubs in peak_day_fips_rows:
@@ -911,10 +994,10 @@ def build() -> None:
             "breadth": int(events_by_id["artemis-ii"]["event_breadth"]),
             "account": events_by_id["artemis-ii"]["account"],
             "milestones": [
-                {"t": 0.08, "label": "Apr 1 · Liftoff", "detail": "Four Artemis II astronauts leave Florida for the Moon."},
-                {"t": 0.48, "label": "Far-Side Flyby", "detail": "First humans to circle the Moon in over half a century."},
-                {"t": 0.78, "label": "Sep 28 · Starship", "detail": "Starship reaches orbit for the first time."},
-                {"t": 0.98, "label": "Nov 26 · Orbit Era", "detail": "US regulator clears plans for up to 1M orbital data-center satellites."},
+                {"t": 0.20, "label": "Apr 6 · Artemis II", "detail": "Four astronauts flew around the far side of the Moon on 6 April and splashed down in the Pacific on 10 April."},
+                {"t": 0.50, "label": "Sep 28 · Starship Orbit", "detail": "After flying its largest version on 22 May, Starship reached orbit for the first time on 28 September."},
+                {"t": 0.75, "label": "Nov 26 · 1M Satellites", "detail": "US regulator FCC cleared SpaceX to deploy up to 1 million satellites for orbital data centres."},
+                {"t": 0.98, "label": "Dec 22 · Full Recovery", "detail": "Both Starship stages were recovered intact on 22 December, achieving full reusability after a November catch abort."},
             ],
         },
         "spaceEventCount": topic_totals["Space"],
@@ -953,19 +1036,24 @@ def build() -> None:
     for e in events:
         events_by_region[place_to_region.get(e["place"], "Global")].append(e)
 
-    def pick_top_events(ev_list: list[dict[str, str]], limit: int = 3) -> list[dict[str, Any]]:
+    def event_row(ev: dict[str, str]) -> dict[str, Any]:
+        return {
+            "id": ev["id"],
+            "date": ev["event_date"],
+            "month": int(ev["event_date"][5:7]),
+            "tag": PLAIN_TOPIC.get(ev["topic"], ev["topic"]),
+            "headline": plain_source_names(dated_event_headline(ev)),
+            "toll": plain_source_names(ev["toll"]),
+            "source": PLAIN_SOURCE_CREDITS.get(ev["source_primary"], ev["source_primary"]),
+            "tier": ev["tier"],
+        }
+
+    def pick_top_events(ev_list: list[dict[str, str]], limit: int = 5) -> list[dict[str, Any]]:
         ranked = sorted(ev_list, key=event_rank, reverse=True)
-        out = []
-        for ev in ranked[:limit]:
-            out.append({
-                "id": ev["id"],
-                "date": ev["event_date"],
-                "month": int(ev["event_date"][5:7]),
-                "tag": PLAIN_TOPIC.get(ev["topic"], ev["topic"]),
-                "headline": dated_event_headline(ev),
-                "toll": ev["toll"],
-            })
-        return out
+        return [event_row(ev) for ev in ranked[:limit]]
+
+    # The country each story is credited to, for the full year-long list loaded on the country page.
+    chronicle_owner: dict[str, str] = {}
 
     # Spatial point-in-polygon assignment for ALL 32,495 geocoded records (EONET, USGS, GDACS, UCDP)
     iso_to_name: dict[str, str] = {c["iso2"]: c["name"] for c in countries_geo}
@@ -1081,10 +1169,10 @@ def build() -> None:
             global_monthly_mentions[int(d_str[5:7]) - 1] += a_cnt
 
     windows: dict[str, dict[str, Any]] = {}
-    global_top3 = pick_top_events(events, 3)
+    global_top3 = pick_top_events(events, 5)
     windows["GLOBAL"] = {
         "code": "GLOBAL",
-        "name": "All of Earth",
+        "name": "The World",
         "region": "Global",
         "centroid": [15.0, 20.0],
         "bbox": [-168.0, -56.0, 178.0, 74.0],
@@ -1120,7 +1208,8 @@ def build() -> None:
         "definingMoment": "Hormuz shipping fell 95.9%, oil hit $138, gold crossed $5,000, and Artemis II circled the Moon.",
         "lead": "hit",
         "leadStandsOut": True,
-        "headline": "The whole planet's year",
+        "headline": "The whole world's year",
+        "headlineIsStory": False,
         "questions": [
             {"id": "hit", "kind": "deaths", "big": f"{sum(u['best'] for u in ucdp_events):,}", "label": "people killed in armed violence worldwide, 1 Jan to 30 Nov",
              "lines": [f"{len(ucdp_events):,} recorded attacks and clashes", f"{int(series_map['unhcr:idps'][0][1] or 0) / 1e6:.1f} million people displaced inside their own country at midyear"]},
@@ -1198,12 +1287,6 @@ def build() -> None:
                 continue
             plus = m.group(2)
             kind_word = m.group(3).lower()
-            if "heat" in kind_word or "excess" in kind_word:
-                label = f"estimated heat-linked deaths reported in 2026 (as of {when})"
-            elif "children" in clause.lower():
-                label = f"children killed in a verified 2026 outbreak (as of {when})"
-            else:
-                label = f"people killed in a verified 2026 disaster or outbreak (as of {when})"
             target: tuple[str, str] | None = None
             if len(resolved_countries) == 1:
                 target = resolved_countries[0]
@@ -1223,10 +1306,44 @@ def build() -> None:
             if not target:
                 continue
             t_iso, t_name = target
+            # Say what the toll was, in the source's own terms: excess deaths, deaths attributed to heat,
+            # an estimate for part of the country, a named outbreak, a boat that sank off the coast.
+            account = ev["account"]
+            victims = "children" if "children" in clause.lower() else "people"
+            if "excess" in kind_word:
+                cause, label = "heat", "excess deaths counted over the summer"
+            elif "heat" in kind_word:
+                cause = "heat"
+                if "estimate" in clause.lower():
+                    part = re.search(r"\bdeaths in ([A-Z][\w-]+)", account)
+                    where = f" in {part.group(1)}" if part and part.group(1) != t_name else ""
+                    label = f"estimated heat-linked deaths{where}"
+                else:
+                    label = "deaths attributed to heat"
+            elif ev["stage"] == "shipwreck" and re.search(r"migrant boat capsized off", account, re.IGNORECASE):
+                cause, label = "boat", "people killed when a migrant boat capsized off its coast"
+            elif ev["stage"] == "outbreak":
+                cause = "outbreak"
+                disease = re.search(r"\b(measles|ebola|cholera|mpox|dengue)\b", account, re.IGNORECASE)
+                named = {"measles": "a measles", "ebola": "an Ebola", "cholera": "a cholera", "mpox": "an mpox", "dengue": "a dengue"}
+                label = f"{victims} killed in {named[disease.group(1).lower()] if disease else 'a disease'} outbreak"
+            else:
+                cause = "natural"
+                hazard = next(
+                    (
+                        words for pattern, words in (
+                            (r"\bearthquakes\b", "earthquakes"), (r"\bearthquake\b", "an earthquake"),
+                            (r"\bflood", "floods"), (r"\blandslide", "landslides"), (r"\bstorm", "storms"),
+                        ) if re.search(pattern, account, re.IGNORECASE)
+                    ),
+                    "a disaster",
+                )
+                label = f"{victims} killed in {hazard}"
             cand = {
                 "count": count,
+                "cause": cause,
                 "big": f"{count:,}{plus}",
-                "label": label,
+                "label": f"{label} (as of {when})",
                 "detail": sentence_for_country(ev["account"], t_name) if len(resolved_countries) > 1 else complete_first_sentence(ev["account"]),
             }
             prev = disaster_notes.get(t_iso)
@@ -1253,8 +1370,10 @@ def build() -> None:
             ev_scope = "domestic"
             ev_total = len(cevts)
             ev_major = sum(1 for e in cevts if e["tier"] == "Major")
-            top_evts = pick_top_events(cevts, 3)
+            top_evts = pick_top_events(cevts, 5)
             explorer_country = cname
+            for e in cevts:
+                chronicle_owner[e["id"]] = iso2
         else:
             # No story of its own: say so instead of borrowing the region's.
             ev_scope = "none"
@@ -1375,7 +1494,27 @@ def build() -> None:
             "explorerCountry": explorer_country,
         }
 
-    lenses = apply_lenses(windows, direct_chokepoints, len(attention_rank_by_iso2), toll_notes, disaster_notes)
+    spike_notes: dict[str, dict[str, Any]] = {}
+    for iso2, tally in spike_tally_by_iso.items():
+        if iso2 not in windows or tally["total"] <= 0:
+            continue
+        spike_notes[iso2] = {
+            "month": tally["month"],
+            "worldCupPct": round(tally["worldCup"] * 100 / tally["total"]),
+            "topSitePct": round(tally["topSite"] * 100 / tally["total"]),
+            "alsoNamed": [
+                {"name": iso_to_name[other], "pct": round(cnt * 100 / tally["total"])}
+                for other, cnt in tally["also"].most_common(3) if other in iso_to_name
+            ],
+        }
+    lenses = apply_lenses(windows, direct_chokepoints, len(attention_rank_by_iso2), toll_notes, disaster_notes, spike_notes)
+
+    # Drop map polygons that have no country-level figures, stories, or coverage (e.g. AQ, EH, XK).
+    for code in [
+        k for k, w in windows.items()
+        if k != "GLOBAL" and not w.get("questions") and w["events2026"]["total"] == 0 and w["totalMentions"] == 0
+    ]:
+        del windows[code]
 
     core_payload = {
         "schemaVersion": 5,
@@ -1409,8 +1548,8 @@ def build() -> None:
                 "era5Through": "2026-12-30",
                 "noaaThrough": "2026-11",
                 "suezNote": "Suez Canal transits rose slightly in 2026 (39.1 Jan → 45.0 Nov); no 2026 Suez collapse.",
-                "noFabricated": "No AIS tracks, NOTAM archive, Cloudflare outage series, or FRED gold/policy-rate series exist in this archive. The instability score is only shown from 21 Oct to 31 Dec 2026, the period WorldMonitor scored daily with one method.",
-                "lensNotes": "Ship calls compare 1 Jan to 27 Dec in 2025 and 2026. Oil output stops at October 2026; later months are provisional. Staple crops are wheat, corn, rice, soy, barley and palm oil, counting whichever of them a country has records for; those figures and energy self-supply are from the year shown beside them, not 2026. Fuel demand is one month against the same month a year earlier. The resilience ranking is dated 1 Jan 2027. Growth figures are the IMF's October 2026 estimates.",
+                "noFabricated": "No AIS tracks, NOTAM archive, Cloudflare outage series, historical CII series, or FRED gold/policy-rate series exist in this archive.",
+                "lensNotes": "Ship calls compare 1 Jan to 27 Dec in 2025 and 2026. Oil output stops at October 2026; later months are provisional. Staple crops are wheat, corn, rice, soy, barley and palm oil, counting whichever of them a country has records for; those figures and energy self-supply are from the year shown beside them, not 2026. Fuel demand is one month against the same month a year earlier. Currency moves compare 31 Dec 2025 with 31 Dec 2026 for every currency. A month's news coverage counts as a spike only when no single site supplied most of it. The resilience ranking is dated 1 Jan 2027. Growth figures are the IMF's October 2026 estimates.",
             },
         },
         "beat01": {
@@ -1475,6 +1614,19 @@ def build() -> None:
     core_gz = len(gzip.compress(core_bytes, compresslevel=9, mtime=0))
     print(f"Wrote core.json: {len(core_bytes):,} B raw ({core_gz:,} B gzip), {len(windows)} windows")
     assert len(core_bytes) < 1_500_000
+
+    # Every verified story once, in date order, with the country it is credited to (none: World only).
+    # The country page loads this file when a country has more stories than the five in core.json.
+    chronicle_rows = []
+    for ev in sorted(events, key=lambda e: (e["event_date"], tuple(-x for x in event_rank(e)), e["id"])):
+        owner = chronicle_owner.get(ev["id"])
+        chronicle_rows.append({**event_row(ev), "country": owner if owner in windows else None})
+    chronicle_bytes = json.dumps(
+        {"schemaVersion": 1, "generatedAt": verified["built_utc"], "events": chronicle_rows},
+        separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")
+    (OUT_DIR / "chronicle.json").write_bytes(chronicle_bytes)
+    print(f"Wrote chronicle.json: {len(chronicle_bytes):,} B raw ({len(gzip.compress(chronicle_bytes, compresslevel=9, mtime=0)):,} B gzip), {len(chronicle_rows)} stories")
 
     featured_ids = [
         "hormuz-closure", "176", "g7-oil-release", "saudi-pipeline-shutdown",

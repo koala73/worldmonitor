@@ -19,7 +19,7 @@ const median = (values) => {
 // The project serves each day's tables from a dated subdomain of this host.
 const CURRENCY_API_BASE = 'https://currency-api.pages.dev';
 
-async function fetchCurrencyApiSnapshot(date) {
+export async function fetchCurrencyApiSnapshot(date) {
   const snapshotUrl = `${CURRENCY_API_BASE.replace('https://', `https://${date}.`)}/v1/currencies/usd.min.json`;
   const resp = await fetch(snapshotUrl, { headers: { Accept: 'application/json', 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(CURRENCY_API_TIMEOUT_MS) });
   if (!resp.ok) throw new Error(`currency-api ${date} HTTP ${resp.status}`);

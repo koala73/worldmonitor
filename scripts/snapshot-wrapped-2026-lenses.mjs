@@ -1,21 +1,23 @@
 #!/usr/bin/env node
-// One-off, read-only snapshot of the year-end figures the Earth Wrapped 2026
+// One-off, read-only snapshot of the year-end figures the World Wrapped 2026
 // country page needs beyond the event archive: port calls, oil output, fuel
 // demand, currency moves, IMF estimates, staple-crop and energy self-supply,
 // and the instability history.
 //
 // Run by hand when the figures should be refreshed:
 //   node scripts/snapshot-wrapped-2026-lenses.mjs
-// It only reads (GET / HGET / HMGET / ZRANGE plus one public query service)
+//   node scripts/snapshot-wrapped-2026-lenses.mjs --only-fx   (currency moves only; no Redis read)
+// It only reads (GET / HGET / HMGET / ZRANGE plus two public services)
 // and writes scripts/data/wrapped-2026-lenses-snapshot.json, which
 // scripts/build-wrapped-2026-data.py then reads. The Python build itself
 // never touches the network.
 
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHROME_UA, getRedisCredentials, loadEnvFile, loadSharedConfig } from './_seed-utils.mjs';
 import { upstashCommand } from './_upstash-rest.mjs';
+import { fetchCurrencyApiSnapshot } from './_currency-api.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -25,10 +27,14 @@ const PORTS_URL = 'https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/ser
 // Port data for 2026 ends on 27 December, so every year is cut at the same day.
 const PORT_LAST_DECEMBER_DAY = 27;
 const YEAR_END = '2026-12-31';
+// Every currency is measured between the same two days, so the moves can be ranked against each other.
+const FX_FROM = '2025-12-31';
+const FX_TO = YEAR_END;
+const ONLY_FX = process.argv.includes('--only-fx');
 
 const ISO3_TO_ISO2 = loadSharedConfig('iso3-to-iso2.json');
 
-const creds = getRedisCredentials();
+const creds = ONLY_FX ? null : getRedisCredentials();
 async function redis(command) {
   const res = await upstashCommand({ restUrl: creds.url, token: creds.token }, command);
   return res && Object.hasOwn(res, 'result') ? res.result : res;
@@ -120,14 +126,37 @@ async function snapshotFuel() {
   return out;
 }
 
-async function snapshotFx() {
-  const fx = await getJson('economic:fx:yoy:v1');
+// The currency seeder's year-on-year figure compares monthly bars, and on 2 Jan 2027 some
+// currencies had a January bar and others did not: 14 of 45 were measured over eleven months
+// and the rest over the calendar year. Each currency is priced here from the two dated daily
+// tables instead. `currencies` maps country code to currency code.
+async function snapshotFx(currencies) {
+  const [from, to] = await Promise.all([fetchCurrencyApiSnapshot(FX_FROM), fetchCurrencyApiSnapshot(FX_TO)]);
+  if (from.date !== FX_FROM || to.date !== FX_TO) throw new Error(`Currency tables are dated ${from.date} and ${to.date}, expected ${FX_FROM} and ${FX_TO}`);
   const out = {};
-  for (const r of fx?.rates ?? []) {
-    if (!r?.countryCode || !Number.isFinite(r.yoyChange)) continue;
-    out[r.countryCode] = { currency: r.currency, pct: r.yoyChange, from: r.yearAgo, to: r.asOf, rate: r.currentRate, yearAgoRate: r.yearAgoRate };
+  for (const [countryCode, currency] of Object.entries(currencies)) {
+    const code = currency.toLowerCase();
+    // The tables quote units of the currency per US dollar; the page shows US dollars per unit.
+    const yearAgoRate = 1 / from.usd[code];
+    const rate = 1 / to.usd[code];
+    if (!Number.isFinite(yearAgoRate) || !Number.isFinite(rate) || yearAgoRate <= 0) continue;
+    out[countryCode] = { currency, pct: round((rate / yearAgoRate - 1) * 100), from: FX_FROM, to: FX_TO, rate, yearAgoRate };
   }
   return out;
+}
+
+async function fxCurrencies() {
+  const fx = await getJson('economic:fx:yoy:v1');
+  return Object.fromEntries((fx?.rates ?? []).filter((r) => r?.countryCode && r?.currency).map((r) => [r.countryCode, r.currency]));
+}
+
+if (ONLY_FX) {
+  const existing = JSON.parse(readFileSync(OUT, 'utf8'));
+  const currencies = Object.fromEntries(Object.entries(existing.fx).map(([iso2, row]) => [iso2, row.currency]));
+  existing.fx = await snapshotFx(currencies);
+  writeFileSync(OUT, `${JSON.stringify(existing)}\n`);
+  console.log(`wrote ${OUT} (currency moves only: ${Object.keys(existing.fx).length} currencies, ${FX_FROM} to ${FX_TO})`);
+  process.exit(0);
 }
 
 async function snapshotImf() {
@@ -188,7 +217,7 @@ const snapshot = {
   ports: { lastDecemberDay: PORT_LAST_DECEMBER_DAY, countries: await snapshotPorts() },
   oil: await snapshotOil(),
   fuel: await snapshotFuel(),
-  fx: await snapshotFx(),
+  fx: await snapshotFx(await fxCurrencies()),
   imf: await snapshotImf(),
   selfSupply: await snapshotSelfSupply(),
   instability: await snapshotInstability(INSTABILITY_COUNTRIES),

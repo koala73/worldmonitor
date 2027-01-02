@@ -126,6 +126,19 @@ export interface CountryTopEvent {
   tag: string;
   headline: string;
   toll: string;
+  source?: string;
+  tier?: string;
+}
+
+/** One row of the lazily loaded full-year story list; `country` is null for stories credited to no country. */
+export interface ChronicleEvent extends CountryTopEvent {
+  country: string | null;
+}
+
+export interface Wrapped2026Chronicle {
+  schemaVersion: number;
+  generatedAt: string;
+  events: ChronicleEvent[];
 }
 
 export interface CountrySensors2026 {
@@ -184,6 +197,8 @@ export interface CountryWindow2026 {
   /** False when the lead figure is ordinary; it is then set at normal size. */
   leadStandsOut: boolean;
   headline: string;
+  /** True when no figure stands out and the headline is the country's own top story, a full sentence. */
+  headlineIsStory: boolean;
   questions: CountryQuestion[];
   resilience?: { rank: number; of: number; asOf: string };
   cope?: { rank: number; of: number; growthPct: number; outlier: boolean; verdict: string };
@@ -220,7 +235,7 @@ export interface CountryWindow2026 {
   explorerCountry: string;
 }
 
-export type CountryQuestionId = 'hit' | 'economy' | 'depend' | 'unstable' | 'noticed';
+export type CountryQuestionId = 'hit' | 'economy' | 'depend' | 'noticed';
 
 export interface QuestionSpark {
   a: Array<number | null>;

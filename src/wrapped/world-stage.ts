@@ -522,24 +522,30 @@ export class WorldStage {
     ctx.arc(cx, cy, r, Math.PI * 1.15, Math.PI * 1.85);
     ctx.stroke();
 
-    // Artemis II trajectory curve lifting off Earth's limb toward Moon target
+    // Space trajectory curve lifting off Earth's limb toward Moon / Orbit target
+    const isNarrow = w < 700;
     const startX = w * 0.24;
     const startY = h * 0.84;
     const ctrlX = w * 0.46;
-    const ctrlY = h * 0.22;
-    const endX = w * 0.84;
-    const endY = h * 0.24;
+    const ctrlY = isNarrow ? h * 0.36 : h * 0.22;
+    const endX = isNarrow ? w * 0.88 : w * 0.84;
+    const endY = isNarrow ? h * 0.16 : h * 0.24;
+
+    ctx.save();
+    if (isNarrow) ctx.globalAlpha = 0.45;
 
     // Moon disc
     ctx.beginPath();
-    ctx.arc(endX, endY, 16, 0, Math.PI * 2);
+    ctx.arc(endX, endY, isNarrow ? 12 : 16, 0, Math.PI * 2);
     ctx.fillStyle = '#cbd5e1';
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(endX - 4, endY - 3, 16, 0, Math.PI * 2);
+    ctx.arc(endX - 4, endY - 3, isNarrow ? 12 : 16, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
     ctx.fill();
-    this.drawTag(ctx, endX - 24, endY - 24, 'MOON · FAR-SIDE FLYBY', '#cbd5e1');
+    if (!isNarrow) {
+      this.drawTag(ctx, endX - 24, endY - 24, this.artemisProgress < 0.36 ? 'MOON · FAR-SIDE FLYBY' : 'ORBIT · FULL RECOVERY', '#cbd5e1');
+    }
 
     // Dashed full trajectory
     ctx.save();
@@ -570,7 +576,9 @@ export class WorldStage {
     const curX = (1 - t) * (1 - t) * startX + 2 * (1 - t) * t * ctrlX + t * t * endX;
     const curY = (1 - t) * (1 - t) * startY + 2 * (1 - t) * t * ctrlY + t * t * endY;
     const pulse = this.reduced ? 0.5 : (Math.sin((now - this.startMs) * 0.004) + 1) / 2;
-    this.drawBeacon(ctx, curX, curY, '#44ff88', pulse, 'ARTEMIS II');
+    const craftLabel = isNarrow ? undefined : (t < 0.36 ? 'ARTEMIS II' : 'STARSHIP');
+    this.drawBeacon(ctx, curX, curY, '#44ff88', pulse, craftLabel);
+    ctx.restore();
   }
 
   private drawBeacon(

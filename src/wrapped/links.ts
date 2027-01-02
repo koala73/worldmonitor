@@ -131,7 +131,7 @@ export function buildWorldMonitorLiveUrl(
   for (const [k, v] of Object.entries(params)) {
     if (v) url.searchParams.set(k, v);
   }
-  url.searchParams.set('utm_source', 'earth_wrapped_2026');
+  url.searchParams.set('utm_source', 'world_wrapped_2026');
   url.searchParams.set('utm_medium', `beat_${beatCode}`);
   return url.toString();
 }
