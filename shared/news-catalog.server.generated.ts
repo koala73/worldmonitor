@@ -5942,7 +5942,8 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Sumlator Web CVE",
-          "url": "https://sumlator.com/cve/rss.xml"
+          "url": "https://sumlator.com/cve/rss.xml",
+          "maxAgeHours": 2160
         }
       ],
       "policy": [

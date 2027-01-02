@@ -43,6 +43,12 @@ export interface ServerFeed {
    * whose link path has one of these segments is dropped before ranking.
    */
   excludePathSegments?: string[];
+  /**
+   * Per-feed override of NEWS_MAX_AGE_HOURS for slow-cadence feeds whose item
+   * dates are publication dates weeks apart (the Sumlator CVE feed). Applied to
+   * every age filter that decides whether a row reaches a reader.
+   */
+  maxAgeHours?: number;
 }
 
 /**

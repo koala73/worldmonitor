@@ -214,6 +214,19 @@ describe('ListSourceItems', () => {
     assert.equal(drainResponseHeaders(req)?.['X-No-Cache'], '1', 'active revocations must mark list-source-items non-cacheable');
   });
 
+  it('keeps Sumlator CVE items under the feed maxAgeHours window in the tech security panel', async () => {
+    const sumlator = VARIANT_FEEDS.tech!.security!.find(feed => feed.name === 'Sumlator Web CVE')!;
+    feedRow('tech', sumlator, 2);
+    const row = cache.get(rssFeedCacheKey('tech', sumlator.url)) as { items: Array<{ publishedAt: number }> };
+    row.items[0]!.publishedAt = Date.now() - 30 * 24 * 3600_000;
+    row.items[1]!.publishedAt = Date.now() - 100 * 24 * 3600_000;
+
+    const { payload } = await request({ editions: 'tech', category: 'security', sources: [sumlator.name], lang: 'en' });
+    assert.deepEqual(payload.sources.map(s => s.state), ['found']);
+    assert.equal(payload.items.length, 1, 'only the item inside the 90-day window is kept');
+    assert.equal(payload.items[0]!.source, 'Sumlator Web CVE');
+  });
+
   it('answers the same for the same set in any order, with duplicates', async () => {
     feedRow('full', EUROPE_A!, 1);
     feedRow('full', EUROPE_B!, 1);

@@ -256,6 +256,25 @@ function capCategory(items: ParsedItem[]): ParsedItem[] {
   return items.slice(0, MAX_ITEMS_PER_CATEGORY);
 }
 
+/**
+ * Apply the digest freshness floor: feeds with a `maxAgeHours` override keep
+ * items up to their own window (Sumlator CVE publication dates are weeks
+ * apart); every other feed keeps the shared NEWS_MAX_AGE_HOURS cutoff.
+ */
+function filterFreshItems(
+  items: ParsedItem[],
+  feedMaxAgeHoursByName: ReadonlyMap<string, number>,
+  freshnessCutoff: number,
+): ParsedItem[] {
+  return items.filter((item) => {
+    const maxAgeHours = feedMaxAgeHoursByName.get(item.source);
+    const cutoff = maxAgeHours === undefined
+      ? freshnessCutoff
+      : Date.now() - resolveMaxAgeMs(maxAgeHours);
+    return item.publishedAt >= cutoff;
+  });
+}
+
 // Broad policy searches also return shopping deals and unrelated agency
 // reports. The AI Policy and Regulation panel keeps headlines about a digital
 // subject or a policy action, and never consumer offers.
@@ -4400,7 +4419,36 @@ function buildStoryTrackHsetFields(
     // empty back to 'General' for graceful degradation. See plan
     // docs/plans/2026-05-17-002-fix-persist-story-track-category-plan.md.
     'category', typeof item.category === 'string' ? item.category : '',
+    // Slow-cadence feeds (Sumlator CVE) carry a publication-date age window;
+    // persisted so the digest cron's read-time freshness floor keeps their
+    // stories alongside the shared 96h floor. Defensive cast: '' when the feed
+    // has no override, so read-side parseInt('') -> NaN falls through to the
+    // shared floor instead of inventing a window.
+    'maxAgeHours', maxAgeHoursForSource(item.source) === undefined
+      ? ''
+      : String(maxAgeHoursForSource(item.source)),
   ];
+}
+
+/**
+ * Per-feed `maxAgeHours` override from the server catalog (Sumlator CVE marks
+ * rows dated weeks apart). Used at persist time so the story-track row keeps
+ * the feed's own age window downstream.
+ */
+const registeredFeedMaxAgeHoursBySource = new Map<string, number>();
+for (const categories of Object.values(VARIANT_FEEDS)) {
+  for (const feeds of Object.values(categories)) {
+    for (const feed of feeds) {
+      if (feed.maxAgeHours !== undefined) registeredFeedMaxAgeHoursBySource.set(feed.name, feed.maxAgeHours);
+    }
+  }
+}
+for (const feed of INTEL_SOURCES) {
+  if (feed.maxAgeHours !== undefined) registeredFeedMaxAgeHoursBySource.set(feed.name, feed.maxAgeHours);
+}
+
+function maxAgeHoursForSource(source: string): number | undefined {
+  return registeredFeedMaxAgeHoursBySource.get(source);
 }
 
 function groupByTitleHash(items: readonly ParsedItem[]): Map<string, ParsedItem[]> {
@@ -5152,12 +5200,17 @@ async function buildDigest(
     // (default 96h) BEFORE corroboration counting so a stale duplicate of a
     // fresh story can't inflate the cluster's source count. Runs after parse
     // (where U2 already dropped undated items) so every item here carries a
-    // real publishedAt. See R3.
+    // real publishedAt. See R3. A feed with `maxAgeHours` (slow CVE cadence)
+    // uses its own window; every other feed keeps the shared floor.
     const maxAgeMs = resolveMaxAgeMs();
     const freshnessCutoff = Date.now() - maxAgeMs;
+    const feedMaxAgeHoursByName = new Map(
+      allEntries.flatMap((entry) => entry.feed.maxAgeHours !== undefined
+        ? [[entry.feed.name, entry.feed.maxAgeHours] as const] : []),
+    );
     let droppedStaleTotal = 0;
     for (const [category, items] of results) {
-      const fresh = items.filter((it) => it.publishedAt >= freshnessCutoff);
+      const fresh = filterFreshItems(items, feedMaxAgeHoursByName, freshnessCutoff);
       droppedStaleTotal += items.length - fresh.length;
       results.set(category, fresh);
     }
@@ -5660,6 +5713,7 @@ export const __testing__ = {
     pendingDecisionAudits.set(response, audit);
   },
   resetDecisionAudit: decisionAuditTesting.resetSent,
+  filterFreshItems,
   withRefreshSlot,
   withDigestBuild,
   FEED_REFRESH_CONCURRENCY,

@@ -36,7 +36,7 @@ import { NEWS_POOL_LAYOUT } from '../../../../shared/news-pool-layout.generated'
 import { classifyStaleSnapshot, isAcceptableDigest } from './_lastgood';
 import { readAcceptedSnapshot, readRevokedUrlSet } from './_lastgood-store';
 import { INTEL_SOURCES, VARIANT_FEEDS } from './_feeds';
-import { FUTURE_DATE_TOLERANCE_MS, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS, readFeedBatch, resolveFeedMaxAgeMs, rssFeedCacheKey } from './_rss-cache';
 import {
   computeImportanceScore,
   computeItemCredibilityScore,
@@ -107,6 +107,7 @@ interface FeedRead {
   category: string;
   name: string;
   key: string;
+  maxAgeHours?: number;
 }
 
 /** The non-English feeds the requested editions place, one row read per (edition, feed). */
@@ -115,16 +116,16 @@ function feedReads(query: PoolQuery): FeedRead[] {
   if (wanted.size === 0) return [];
   const reads: FeedRead[] = [];
   for (const edition of query.editions) {
-    const placed: Array<[string, { name: string; url: string }]> = Object.entries(VARIANT_FEEDS[edition] ?? {})
-      .flatMap(([category, feeds]) => feeds.map((feed) => [category, feed] as [string, { name: string; url: string }]));
-    if (edition === 'full') placed.push(...INTEL_SOURCES.map((feed) => ['intel', feed] as [string, { name: string; url: string }]));
+    const placed: Array<[string, { name: string; url: string; maxAgeHours?: number }]> = Object.entries(VARIANT_FEEDS[edition] ?? {})
+      .flatMap(([category, feeds]) => feeds.map((feed) => [category, feed] as [string, { name: string; url: string; maxAgeHours?: number }]));
+    if (edition === 'full') placed.push(...INTEL_SOURCES.map((feed) => ['intel', feed] as [string, { name: string; url: string; maxAgeHours?: number }]));
     const seen = new Set<string>();
     for (const [category, feed] of placed) {
       if (query.category && category !== query.category) continue;
       const language = sourceLanguage(feed.name);
       if (!wanted.has(language) || seen.has(feed.url)) continue;
       seen.add(feed.url);
-      reads.push({ edition, language, category, name: feed.name, key: rssFeedCacheKey(edition, feed.url) });
+      reads.push({ edition, language, category, name: feed.name, key: rssFeedCacheKey(edition, feed.url), maxAgeHours: feed.maxAgeHours });
     }
   }
   return reads;
@@ -248,13 +249,13 @@ async function readPool(query: PoolQuery): Promise<ListNewsPoolResponse> {
     };
   });
 
-  const oldest = nowMs - resolveMaxAgeMs();
   const newest = nowMs + FUTURE_DATE_TOLERANCE_MS;
   for (const row of rows) {
     const parsed = healthyRow(cachedRows.get(row.key));
     if (!parsed) continue;
     const tally = rowCells.get(`${row.edition}:${row.language}`)!;
     tally.cached += 1;
+    const oldest = nowMs - resolveFeedMaxAgeMs(row);
     for (const value of filterRevokedUrls(parsed, revoked.urls).kept) {
       if (!value?.title || !value.link) continue;
       if (!(value.publishedAt >= oldest && value.publishedAt <= newest)) continue;

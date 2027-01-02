@@ -30,6 +30,7 @@ export const BASE_STORY_TRACK_FIELDS = Object.freeze([
   'currentScore',
   'category',
   'entityCorroborationCount',
+  'maxAgeHours',
 ]);
 
 /**

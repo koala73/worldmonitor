@@ -5058,6 +5058,7 @@
     {
       "name": "Sumlator Web CVE",
       "url": "https://sumlator.com/cve/rss.xml",
+      "maxAgeHours": 2160,
       "placements": [
         {
           "edition": "tech",

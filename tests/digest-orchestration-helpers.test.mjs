@@ -573,6 +573,22 @@ describe('shouldDropTrackByAge — predicate matrix', () => {
       'Months-old residue with a real publishedAt must be dropped',
     );
   });
+
+  it('keeps a slow-cadence row under its own maxAgeHours window and drops it past that window', () => {
+    const now = Date.UTC(2026, 3, 26, 8, 0, 0);
+    const dailyCutoff = readTimeAgeCutoffMs(now - 24 * 60 * 60 * 1000); // = now - 48h
+    const thirtyDaysAgo = now - 30 * 86_400_000;
+    assert.equal(
+      shouldDropTrackByAge({ publishedAt: String(thirtyDaysAgo), maxAgeHours: '2160' }, dailyCutoff, now),
+      false,
+      'Sumlator CVE rows older than the 96h floor must survive the read-time floor',
+    );
+    assert.equal(
+      shouldDropTrackByAge({ publishedAt: String(now - 100 * 86_400_000), maxAgeHours: '2160' }, dailyCutoff, now),
+      true,
+      'rows past the feed window still drop',
+    );
+  });
 });
 
 // ── selectCanonicalSendRule — Sprint 1 U2 (option (a)) ─────────────────────
