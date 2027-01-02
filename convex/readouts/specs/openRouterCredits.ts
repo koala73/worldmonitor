@@ -35,21 +35,24 @@ const TOP_UP = "Top up the OpenRouter account at https://openrouter.ai/settings/
 const CHECK_KEYS =
   "Check OPENROUTER_API_KEY (and OPENROUTER_MANAGEMENT_API_KEY if /api/v1/credits needs a management key) in the Convex environment";
 
-/** One dated reading of the relay key's all-time `usage`, taken each UTC day. */
-interface KeyUsageSample {
+/** One timestamped reading of the account's all-time `total_usage`, taken once each UTC day. */
+interface UsageSample {
   day: string;
+  /** Epoch ms when the reading was taken; spend spans use this, not the calendar day. */
+  at: number;
   usage: number;
 }
 
 /**
  * Carried between daily runs: the open alert episode, so a continuing low
- * balance sends one email, and the dated usage samples behind the burn rate.
- * OpenRouter's `usage_weekly` restarts every Monday, so it is not a rolling
- * seven-day total and is not divided by seven.
+ * balance sends one email, and the timestamped usage samples behind the burn
+ * rate. Samples come from the account-wide `total_usage` on `/api/v1/credits`,
+ * so spend by any key on the account counts; `usage_weekly` restarts every
+ * Monday and is only a first-run fallback.
  */
 interface OpenRouterCreditsReadoutSnapshot {
   episode: { eventKey: string; seenAt: number } | null;
-  samples: KeyUsageSample[];
+  samples: UsageSample[];
 }
 
 const fmtUsd = (value: number): string => `$${value.toFixed(2)}`;
@@ -61,12 +64,18 @@ const fmtSpan = (days: number): string => {
   return Number.isInteger(days) ? `${days} ${days === 1 ? "day" : "days"}` : `${days.toFixed(1)} days`;
 };
 
-function snapshotSamples(source: unknown): KeyUsageSample[] {
+function snapshotSamples(source: unknown): UsageSample[] {
   const raw = (source as Partial<OpenRouterCreditsReadoutSnapshot> | undefined)?.samples;
   if (!Array.isArray(raw)) return [];
   return raw.filter(
-    (s): s is KeyUsageSample =>
-      typeof s === "object" && s !== null && typeof s.day === "string" && typeof s.usage === "number",
+    (s): s is UsageSample =>
+      typeof s === "object" &&
+      s !== null &&
+      typeof s.day === "string" &&
+      typeof s.at === "number" &&
+      Number.isFinite(s.at) &&
+      typeof s.usage === "number" &&
+      Number.isFinite(s.usage),
   );
 }
 
@@ -78,25 +87,26 @@ function snapshotEpisode(source: unknown): { eventKey: string; seenAt: number } 
 }
 
 /**
- * One sample per day, oldest first, capped at {@link KEPT_SAMPLE_DAYS}. A key
- * replaced with a fresh one reads lower than the old samples, so those are
- * dropped instead of read as negative spend.
+ * One sample per UTC day, oldest first, capped at {@link KEPT_SAMPLE_DAYS}.
+ * `total_usage` is all-time account spend and only rises, so a reading lower
+ * than an older one is a reset or a bad payload and is dropped rather than read
+ * as negative spend.
  */
-function appendSample(samples: KeyUsageSample[], current: KeyUsageSample): KeyUsageSample[] {
+function appendSample(samples: UsageSample[], current: UsageSample): UsageSample[] {
   const byDay = new Map(samples.map((s) => [s.day, s]));
   byDay.set(current.day, current);
   return [...byDay.values()]
-    .filter((s) => s.usage <= current.usage)
-    .sort((a, b) => a.day.localeCompare(b.day))
+    .filter((s) => s.usage <= current.usage && s.at <= current.at)
+    .sort((a, b) => a.at - b.at)
     .slice(-KEPT_SAMPLE_DAYS);
 }
 
-function mergeSamples(...sources: unknown[]): KeyUsageSample[] {
-  const byDay = new Map<string, KeyUsageSample>();
+function mergeSamples(...sources: unknown[]): UsageSample[] {
+  const byDay = new Map<string, UsageSample>();
   for (const source of sources) {
     for (const sample of snapshotSamples(source)) byDay.set(sample.day, sample);
   }
-  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-KEPT_SAMPLE_DAYS);
+  return [...byDay.values()].sort((a, b) => a.at - b.at).slice(-KEPT_SAMPLE_DAYS);
 }
 
 /**
@@ -156,22 +166,24 @@ export function evaluateOpenRouterCredits(
     };
   }
 
-  const { totalCredits, totalUsage, keyUsage, usageWeekly, limitRemaining, limit } = result.value;
+  const { totalCredits, totalUsage, usageWeekly, limitRemaining, limit } = result.value;
   const remaining = Math.max(0, totalCredits - totalUsage);
   const today = new Date(opts.now).toISOString().slice(0, 10);
-  const samples = appendSample(history, { day: today, usage: keyUsage });
+  // Account-wide spend: every key billing this account reduces the same balance.
+  const samples = appendSample(history, { day: today, at: opts.now, usage: totalUsage });
 
-  const baseline = samples.find((s) => s.day < today) ?? null;
-  const sampleSpanDays = baseline
-    ? (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${baseline.day}T00:00:00Z`)) / DAY_MS
-    : 0;
-  // Dated samples of all-time `usage` give spend over the actual elapsed window.
-  const sampledSpan = baseline !== null && sampleSpanDays > 0 && keyUsage >= baseline.usage
-    ? { burn: (keyUsage - baseline.usage) / sampleSpanDays, spanDays: sampleSpanDays, source: "samples" as const }
+  const baseline = samples.find((s) => s.at < opts.now) ?? null;
+  const sampleSpanDays = baseline ? (opts.now - baseline.at) / DAY_MS : 0;
+  // Timestamped samples of account-wide `total_usage` give spend over the actual
+  // elapsed time, not over calendar days.
+  const sampledSpan = baseline !== null && sampleSpanDays > 0 && totalUsage >= baseline.usage
+    ? { burn: (totalUsage - baseline.usage) / sampleSpanDays, spanDays: sampleSpanDays, source: "samples" as const }
     : null;
-  // On the first run, or before an earlier sample is available, `usage_weekly`
-  // divided by the time elapsed since Monday is the only measured span. It is
-  // never divided by seven: early in the week that would overstate runway.
+  // On the first run, or before an earlier sample is available, the relay key's
+  // `usage_weekly` divided by the time elapsed since Monday is the only measured
+  // span. It is never divided by seven: early in the week that would overstate
+  // runway. It leaves out any other key billing this account, so it is a
+  // fallback only and never clears an open episode.
   const weekSpanDays = utcWeekElapsedDays(opts.now);
   const weekSpan = sampledSpan === null && weekSpanDays > 0
     ? { burn: usageWeekly / weekSpanDays, spanDays: weekSpanDays, source: "week" as const }
@@ -187,7 +199,12 @@ export function evaluateOpenRouterCredits(
   // the estimate is too short to say the balance recovered.
   const measuredFromSamples = sampledSpan !== null;
   const episode = low
-    ? { eventKey: previousEpisode?.eventKey ?? `openrouter_credit_low_${opts.period}`, seenAt: opts.now }
+    ? {
+        // Unique per episode: a same-day top-up can clear an episode and a later
+        // recompute can open a new one, which must not reuse the sent key.
+        eventKey: previousEpisode?.eventKey ?? `openrouter_credit_low_${opts.period}_${opts.now}`,
+        seenAt: opts.now,
+      }
     : previousEpisode && !measuredFromSamples
       ? { eventKey: previousEpisode.eventKey, seenAt: opts.now }
       : null;
@@ -252,7 +269,7 @@ export function evaluateOpenRouterCredits(
           { label: "Days of credit left", value: runwayDays === null ? burnText : runwayDays.toFixed(1) },
           { label: "Relay key limit remaining", value: keyLimitText },
         ],
-        note: `Days left divides the account balance by measured daily spend: the rise in the key's all-time usage between daily samples, over the actual elapsed span. Up to ${KEPT_SAMPLE_DAYS} days of samples are kept. The key's own limit can still show budget left when the account is empty.`,
+        note: `Days left divides the account balance by measured daily spend: the rise in the account's all-time total_usage between daily samples, over the actual elapsed time. Up to ${KEPT_SAMPLE_DAYS} days of samples are kept. The key's own limit can still show budget left when the account is empty.`,
       },
     ],
     immediateAlerts,

@@ -15,10 +15,9 @@ const OPENROUTER_UA = "worldmonitor-convex/1.0 (readout-openrouter)";
 export interface OpenRouterCreditSnapshot {
   /** Credits bought on the account, from GET /api/v1/credits. */
   totalCredits: number;
+  /** Account-wide all-time spend, from GET /api/v1/credits. Sampled daily for the run rate. */
   totalUsage: number;
-  /** The relay key's all-time spend, from GET /api/v1/key. Sampled daily for the run rate. */
-  keyUsage: number;
-  /** Spend in the current UTC week (starting Monday 00:00 UTC), from GET /api/v1/key. */
+  /** Spend in the current UTC week (starting Monday 00:00 UTC), from GET /api/v1/key. First-run fallback only. */
   usageWeekly: number;
   /** The key's own remaining limit. It can stay high after the account is empty. */
   limitRemaining: number | null;
@@ -41,15 +40,15 @@ export function parseOpenRouterCredits(body: unknown): { totalCredits: number; t
 
 export function parseOpenRouterKey(
   body: unknown,
-): { keyUsage: number; usageWeekly: number; limitRemaining: number | null; limit: number | null } | null {
+): { usageWeekly: number; limitRemaining: number | null; limit: number | null } | null {
   if (!isRecord(body) || !isRecord(body.data)) return null;
   const data = body.data;
-  // `usage` is all-time. `usage_weekly` restarts every Monday 00:00 UTC, not a
-  // rolling seven days, so the readout samples `usage` day by day instead.
-  if (!isMoney(data.usage) || !isMoney(data.usage_weekly)) return null;
+  // `usage_weekly` restarts every Monday 00:00 UTC, not a rolling seven days, so
+  // it is only a first-run fallback; the run rate samples account-wide
+  // `total_usage` from /api/v1/credits instead.
+  if (!isMoney(data.usage_weekly)) return null;
   const optionalMoney = (value: unknown) => (isMoney(value) ? value : null);
   return {
-    keyUsage: data.usage,
     usageWeekly: data.usage_weekly,
     limitRemaining: optionalMoney(data.limit_remaining),
     limit: optionalMoney(data.limit),
@@ -69,7 +68,7 @@ export function resolveOpenRouterTokens(env?: Record<string, string | undefined>
   return { relayKey, managementKey };
 }
 
-/** Reads the account balance and the relay key's all-time spend. Both are needed to report days left. */
+/** Reads the account-wide balance and usage plus the relay key's limit. Both are needed to report days left. */
 export async function fetchOpenRouterCreditSnapshot(params: {
   env?: Record<string, string | undefined>;
   fetchImpl?: FetchLike;
