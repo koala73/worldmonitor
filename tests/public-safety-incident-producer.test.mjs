@@ -1550,6 +1550,7 @@ test('French department and region fallback resolves regional alerts while quara
     ['maine-et-loire-east', 'Tempête Éric. Annulations et retards de trains : le point dans l’est du Maine-et-Loire', '', 'Maine-et-Loire', 'Pays de la Loire', 'Maine-et-Loire'],
     ['ain-origin-belgique', 'Un homme originaire de Belgique poignardé dans l’Ain', '', 'Ain', 'Auvergne-Rhône-Alpes', 'Ain'],
     ['nouvelle-aquitaine-region', 'Tempête Éric : le trafic ferroviaire perturbé en Nouvelle-Aquitaine', '', 'Nouvelle-Aquitaine', 'Nouvelle-Aquitaine', undefined],
+    ['nouvelle-aquitaine-notamment-gironde', 'Inondations en Nouvelle-Aquitaine, notamment en Gironde : des routes coupées', '', 'Nouvelle-Aquitaine', 'Nouvelle-Aquitaine', undefined],
     ['alsace-markstein', "Alsace. Rafales à 177km/h au Markstein, chutes d'arbres et coupures d'électricité : la tempête Éric a soufflé", '', 'Alsace', 'Grand Est', undefined],
     ['nord-department', 'Incendie dans un entrepôt dans le Nord : 20 habitants évacués', '', 'Nord', 'Hauts-de-France', 'Nord'],
     ['nord-department-explicit-with-belgium', 'Tempête dans le département du Nord et en Belgique : des routes coupées', '', 'Nord', 'Hauts-de-France', 'Nord'],
@@ -1628,6 +1629,7 @@ test('French department and region fallback resolves regional alerts while quara
     ['bateau-manche', 'Un bateau prend feu dans la Manche : 20 passagers évacués'],
     ['voiture-loire', 'Incendie : une voiture en feu plonge dans la Loire'],
     ['a-l-aube', 'Incendie dans un entrepôt à l’aube : 20 habitants évacués'],
+    ['cuba-libre-venue', 'Incendie au Cuba Libre : 20 personnes évacuées'],
     ['suspect-arrested-belgium', 'Incendie dans un immeuble : le suspect a été interpellé en Belgique'],
   ]) {
     const loc = await locate(id, title);
@@ -1647,6 +1649,7 @@ test('French department and region fallback resolves regional alerts while quara
     ['belgique-heading-nord', 'Belgique. Tempête : des routes coupées dans le Nord', '', 'BE'],
     ['belgique-locative-nord', 'En Belgique, tempête dans le Nord : des routes coupées', '', 'BE'],
     ['belgique-summary-2026', 'Inondations meurtrières : des routes coupées', 'En Belgique, les inondations ont fait leurs premières victimes en 2026.', 'BE'],
+    ['belgique-toute-la-france-choc', 'Incendie meurtrier en Belgique : 10 morts, toute la France sous le choc', '', 'BE'],
     ['swiss-jura', 'Jura. Tempête : 500 foyers privés d’électricité ce matin', 'Les coupures touchent le canton du Jura en Suisse.', 'CH'],
     ['jura-suisse', 'Tempête dans le Jura suisse : des routes coupées', '', 'CH'],
     ['ardennes-belges', 'Tempête dans les Ardennes belges : des routes coupées', '', 'BE'],

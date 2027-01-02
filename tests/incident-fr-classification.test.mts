@@ -449,6 +449,7 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['Après la chute d’un salarié sur un chantier, l\'ancien patron confronté à ses manquements au tribunal', ''],
     ['Tribunal : il sera jugé en mai pour la fusillade', ''],
     ['Il sera jugé en mai pour une alerte à la bombe au palais de justice de Paris', ''],
+    ['Il sera jugé en mai pour avoir déclenché une alerte à la bombe devant les portes principales du palais de justice de Paris', ''],
     ['Rachida Dati, Marine Le Pen, Cédric Jubillar, Nicolas Sarkozy… Les grands procès et les décisions de justice attendues en 2027', 'Procès de l’incendie mortel d’un gîte en Alsace.'],
     ['« On se sent plus en sécurité » : à Nice, le soulagement prudent des habitants des Moulins, six mois après la dernière fusillade meurtrière', ''],
     ['Six mois après la fusillade, les témoins parlent aujourd’hui', ''],

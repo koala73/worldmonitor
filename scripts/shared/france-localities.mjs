@@ -464,6 +464,8 @@ export function frenchForeignCountry(text, { ignoreComparisons = false } = {}) {
     const normBefore = normalize(rawBefore);
     const rawAfter = cleaned.slice(m.index + m[0].length);
     const normAfter = normalize(rawAfter);
+    // Do not match a country alias that is only the prefix of a longer capitalized venue name ("au Cuba Libre").
+    if (/^\s+\p{Lu}/u.test(rawAfter)) continue;
     // Leading foreign desk heading ("Inde. ...", "Allemagne. ...", "Espagne . ...").
     const isHeading = /^\s*(?:(?:direct|video|alerte|guerre|meteo)\s*[.:–—-]\s*)?(?:(?:le|la|les)\s+|l')?$/.test(normBefore)
       && /^\s*[.:]/.test(normAfter);
@@ -578,6 +580,14 @@ export function frenchAreaLocation(text, fullEvidence = text) {
       && /^\s*(?:et|,)\s*(?:(?:en|dans)\s+)?(?:(?:le|la|les)\s+|l')?$/i.test(normalize(cleaned.slice(prevEnd, m.index)));
 
     if (!isLeadingHeading && !isLocative && !isAlertSubject && !isEventObject && !isCoordinated) continue;
+    // Do not collapse a broader region when a child department is only cited as an example
+    // ("en Nouvelle-Aquitaine, notamment en Gironde").
+    if (area.kind === 'department'
+      && /\b(?:notamment|surtout|en\s+particulier|principalement|specialement|dont)\s+(?:en|dans\s+(?:le|la|les|l'))\s*$/.test(normBefore)
+      && found.some(prev => prev.kind === 'region' && prev.containsDepartments.has(area.key))) {
+      prevEnd = m.index + m[0].length;
+      continue;
+    }
     prevEnd = m.index + m[0].length;
     if (seenKeys.has(area.key)) continue;
     seenKeys.add(area.key);
