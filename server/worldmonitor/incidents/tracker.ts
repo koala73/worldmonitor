@@ -416,14 +416,73 @@ function frDistrictNumbers(text: string): Set<number> {
   return found;
 }
 
-const FR_SHORT_DETAIL_WORDS = new Set(['tgv', 'ter', 'rer', 'bus', 'crs', 'bac', 'chu', 'erp']);
-
 const frTokens = (text: string): string[] =>
-  (text.match(/[a-z]{3,}/g) ?? [])
-    .filter(word => word.length >= 4 || FR_SHORT_DETAIL_WORDS.has(word))
+  (text.match(/[a-z]{4,}/g) ?? [])
     .map(word => (word.length >= 5 ? word.replace(/(?:ne|e+)?s?$/, '') : word));
 
-// Generic French news, seasonal, weather, event-type, and venue-category boilerplate.
+const FR_VENUE_TYPE_PATTERNS: ReadonlyArray<readonly [string, string]> = [
+  ['school', '[Gg]roupe\\s+scolaire|[Ee]coles?(?:\\s+(?:maternelles?|primaires?|elementaires?|privees?|publiques?))*|[Cc]olleges?(?:\\s+(?:prives?|publics?))?|[Ll]ycees?(?:\\s+(?:professionnels?|techniques?|polyvalents?|prives?|publics?|internationaux?))?|[Uu]niversites?|[Ff]acultes?'],
+  ['church', '[Cc]athedrales?|[Bb]asiliques?|[Ee]glises?|[Mm]osquees?|[Ss]ynagogues?'],
+  ['mall', '[Cc]entres?\\s+commercia(?:l|ux)|[Gg]aleries?\\s+commerciales?|[Ss]upermarches?|[Hh]ypermarches?'],
+  ['hospital', '[Hh]opita(?:l|ux)(?:\\s+(?:psychiatriques?|universitaires?))?|[Cc]liniques?'],
+  ['station', '[Gg]ares?(?:\\s+(?:sncf|tgv|routieres?))?|[Ss]tations?(?:\\s+de\\s+(?:metro|tramway|rer))?'],
+  ['park', '[Pp]arcs?(?:\\s+(?:naturels?|municipaux?))?|[Jj]ardins?'],
+  ['stadium', '[Ss]tades?|[Gg]ymnases?'],
+  ['prison', '[Mm]aisons?\\s+d[\'’]arret|[Cc]entres?\\s+penitentiaires?|[Pp]risons?'],
+  ['hotel', '[Hh]otels?'],
+  ['district', '[Cc]ites?'],
+];
+
+const FR_VENUE_RE = new RegExp(
+  `(?<!\\p{L})(?:${FR_VENUE_TYPE_PATTERNS.map(([kind, pat]) => `(?<${kind}>${pat})`).join('|')})\\s+(?:(?:d['’]|de\\s+la\\s+|du\\s+|des\\s+|de\\s+))?([\\p{Lu}][\\p{L}\\p{M}'’-]*(?:(?:\\s+(?:de\\s+la|de|du|des|d['’]|la|le|les))?\\s+[\\p{Lu}][\\p{L}\\p{M}'’-]*){0,4})`,
+  'gu',
+);
+
+const FR_VENUE_TRAILING_PREP_RE = /^(?:a|au|aux|en|dans|sur|pres|vers|pour|par|avec|sans|apres|avant|suite|pendant|lors|de|du|des|d|la|le|les)$/;
+
+function frNamedVenues(rawTitle: string, location: IncidentLocation): Set<string> {
+  const { admin1 = '', admin2 = '' } = location.precision === 'locality' ? location.adminCodes : {};
+  const placeLabels = [location.label, admin1, admin2]
+    .filter(Boolean)
+    .map(s => normalizeIncidentText(s).replace(/[^a-z0-9]+/g, ' ').trim())
+    .filter(Boolean);
+  const placeSet = new Set(placeLabels);
+  // Fold accents on lowercase letters while preserving uppercase initials so capitalized proper names stay detectable.
+  const foldedTitle = rawTitle.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const venues = new Set<string>();
+  for (const m of foldedTitle.matchAll(FR_VENUE_RE)) {
+    const groups = m.groups;
+    const rawName = m[m.length - 1];
+    if (!groups || !rawName) continue;
+    let kind = '';
+    for (const [k] of FR_VENUE_TYPE_PATTERNS) {
+      if (groups[k]) { kind = k; break; }
+    }
+    if (!kind) continue;
+    const nameTokens = normalizeIncidentText(rawName)
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    let normName = nameTokens.join(' ');
+    for (const place of placeLabels) {
+      if (normName.endsWith(` ${place}`)) {
+        normName = normName.slice(0, -place.length - 1).trim();
+      }
+    }
+    const trimmedTokens = normName.split(/\s+/).filter(Boolean);
+    while (trimmedTokens.length > 0 && FR_VENUE_TRAILING_PREP_RE.test(trimmedTokens[trimmedTokens.length - 1]!)) {
+      trimmedTokens.pop();
+    }
+    normName = trimmedTokens.join(' ');
+    if (!normName || normName.length < 3 || placeSet.has(normName)) continue;
+    if (trimmedTokens.every(t => GENERIC_FR_EVENT_WORDS.has(t))) continue;
+    venues.add(`${kind}:${normName}`);
+  }
+  return venues;
+}
+
+// Generic French news, seasonal, weather, event-type, transport-mode, and venue-category boilerplate.
 // Two same-commune reports sharing only these words must not merge.
 const GENERIC_FR_EVENT_WORDS = new Set([
   ...GENERIC_ASSAULT_WORDS,
@@ -467,7 +526,8 @@ const GENERIC_FR_EVENT_WORDS = new Set([
     universite universites commercial commerciaux magasin magasins supermarche supermarches commerce commerces
     restaurant restaurants hotel hotels clinique cliniques parking parkings station stations gare gares
     cite cites parc parcs jardin jardins
-    vehicule vehicules voiture voitures moto camion poids lourd train trains sncf
+    vehicule vehicules voiture voitures moto camion poids lourd train trains sncf metro metros tram tramway tramways
+    autocar autocars navette navettes avion avions ferry
     sait bilan direct replay point cours lieu suite cause origine raison niveau cote pres proche loin nord ouest
     grand grande grands petit petite petits premier premiere dernier derniere france francais francaise
     region regions departement departements commune ville quartier secteur zone avenue boulevard place
@@ -529,10 +589,17 @@ function frSharedDistinctiveDetails(a: RawIncidentReport, b: RawIncidentReport, 
 
 const FR_WEAPON_SUBJECTS = new Set(['shooting', 'stabbing', 'bomb', 'robbery', 'hostage', 'terror']);
 
-function frEventsConflict(incoming: RawIncidentReport, prior: RawIncidentReport): boolean {
+function frEventsConflict(
+  incoming: RawIncidentReport,
+  prior: RawIncidentReport,
+  location: IncidentLocation,
+): boolean {
   const inTitle = normalizeIncidentText(incoming.title);
   const prTitle = normalizeIncidentText(prior.title);
   if (frEventOrdinal(inTitle) !== frEventOrdinal(prTitle)) return true;
+  const inVenues = frNamedVenues(incoming.title, location);
+  const prVenues = frNamedVenues(prior.title, location);
+  if (inVenues.size > 0 && prVenues.size > 0 && ![...inVenues].some(v => prVenues.has(v))) return true;
   const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
   const prKinds = frEventKinds(`${prTitle} ${normalizeIncidentText(prior.summary ?? '')}`);
   if (inKinds.has('cyber') !== prKinds.has('cyber')) return true;
@@ -550,7 +617,7 @@ function frEventsCorroborateByDetails(
   prior: RawIncidentReport,
   location: IncidentLocation,
 ): boolean {
-  if (frEventsConflict(incoming, prior)) return false;
+  if (frEventsConflict(incoming, prior, location)) return false;
   const inTitle = normalizeIncidentText(incoming.title);
   const prTitle = normalizeIncidentText(prior.title);
   const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
@@ -1369,7 +1436,7 @@ export class IncidentTracker {
               reportSubjects(normalizeIncidentText(prior.title), prior.summary)));
             if (incoming.length > 0 && incSubjects.size > 0
               && !incoming.some(subject => incSubjects.has(subject))) continue;
-            if (supportingPriors.some(prior => frEventsConflict(report, prior))) continue;
+            if (supportingPriors.some(prior => frEventsConflict(report, prior, location))) continue;
 
             if (!supportingPriors.some(prior => {
               const priorTitle = normalizeIncidentText(prior.title);

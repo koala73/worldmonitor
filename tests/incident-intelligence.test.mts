@@ -2070,8 +2070,12 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
     { source: 'Ouest-France', title: 'Second accident de manège à Paris : un enfant blessé', consensus: 'unknown' },
   ]).length, 1);
 
-  // Event-type words and generic venue/school descriptors alone cannot merge separate sites,
-  // while reports naming the same school merge.
+  // Event-type words, transport modes, generic venue/school descriptors, and conflicting
+  // complete venue names cannot merge separate sites, while matching complete venue names merge.
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Un TGV en panne à Paris : les voyageurs bloqués', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Collision entre un TGV et une voiture à Paris : plusieurs blessés', consensus: 'unknown' },
+  ]).length, 2);
   assert.equal(runCluster(parisLoc, [
     { source: 'BFMTV Police-Justice', title: 'Évacuation d’une école à Paris', consensus: 'unknown' },
     { source: 'Ouest-France', title: 'Évacuation d’un centre commercial à Paris', consensus: 'unknown' },
@@ -2081,7 +2085,11 @@ it('clusters French same-event unknown, non-weapon security_threat, and cross-cl
     { source: 'Ouest-France', title: 'Fuite de gaz dans l’école maternelle Jean-Jaurès à Paris : plusieurs enfants évacués', consensus: 'unknown' },
   ]).length, 2);
   assert.equal(runCluster(parisLoc, [
-    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école maternelle Victor-Hugo à Paris : les enfants mis à l’abri', consensus: 'unknown' },
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo à Paris', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Fuite de gaz dans l’école Victor-Schoelcher à Paris : plusieurs enfants évacués', consensus: 'unknown' },
+  ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Évacuation de l’école Victor-Hugo de Paris : les enfants mis à l’abri', consensus: 'unknown' },
     { source: 'Ouest-France', title: 'Fuite de gaz dans l’école maternelle Victor-Hugo à Paris : plusieurs enfants évacués', consensus: 'unknown' },
   ]).length, 1);
 
