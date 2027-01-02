@@ -1,17 +1,16 @@
 /**
- * The keyword threat classifier the browser uses to label headlines.
+ * Single canonical keyword threat classifier shared by the browser, country
+ * coverage RPC, and server news digest pre-classifier.
  *
- * Extracted from `src/services/threat-classifier.ts` (#7526) so the server can
- * label a headline exactly the way the country panel does. That file keeps the
- * runtime-only halves — CSS colors, i18n labels, the batched LLM classifier —
- * and re-exports `classifyByKeyword` from here, so there is still one keyword
- * implementation and one set of keyword tables.
+ * `src/services/threat-classifier.ts` keeps the browser runtime-only halves
+ * (CSS colors, i18n labels, batched LLM classifier) and re-exports
+ * `classifyByKeyword` from here. `server/worldmonitor/news/v1/_classifier.ts`
+ * is a thin re-export exposing `classifyByKeywordDetailed` (preserving the
+ * `'keyword-historical-downgrade'` source tag for `enrichWithAiCache`) and
+ * `hasHistoricalMarker`.
  *
- * NOT the same classifier as `server/worldmonitor/news/v1/_classifier.ts`.
- * That one labels the multi-source news digest and carries its own historical
- * downgrade rules; this one labels what the country panel shows. A surface that
- * must agree with the panel imports THIS module. Nothing here reads the DOM,
- * `window`, or any browser global, so the server bundles it as-is.
+ * Nothing here reads the DOM, `window`, or any browser global, so both client
+ * and server bundles import it as-is.
  */
 
 /** Mirrors `ThreatLevel` in src/types — see the assertion in src/services/threat-classifier.ts. */
@@ -31,8 +30,24 @@ export interface ThreatClassification {
   source: 'keyword' | 'ml' | 'llm';
 }
 
+/**
+ * Detailed keyword classification used by the server digest pre-classifier.
+ * `'keyword-historical-downgrade'` lets `enrichWithAiCache` and telemetry
+ * distinguish a retrospective downgrade (confidence 0.85) from a plain no-match
+ * `info` (confidence 0.3).
+ */
+export interface KeywordClassificationResult {
+  level: ThreatLevel;
+  category: EventCategory;
+  confidence: number;
+  source: 'keyword' | 'keyword-historical-downgrade';
+}
+
 type KeywordMap = Record<string, EventCategory>;
 
+// Unambiguous catastrophic event terms (confidence 0.9). In the server digest,
+// `enrichWithAiCache` skips LLM cache overrides at confidence >= 0.9 so a stale
+// or wrong cache entry cannot demote an unambiguous current crisis.
 const CRITICAL_KEYWORDS: KeywordMap = {
   'nuclear strike': 'military',
   'nuclear attack': 'military',
@@ -40,6 +55,7 @@ const CRITICAL_KEYWORDS: KeywordMap = {
   'invasion': 'conflict',
   'declaration of war': 'conflict',
   'declares war': 'conflict',
+  'declared war': 'conflict',
   'all-out war': 'conflict',
   'full-scale war': 'conflict',
   'martial law': 'military',
@@ -51,6 +67,20 @@ const CRITICAL_KEYWORDS: KeywordMap = {
   'biological attack': 'terrorism',
   'dirty bomb': 'terrorism',
   'mass casualty': 'conflict',
+  'pandemic declared': 'health',
+  'health emergency': 'health',
+  'nato article 5': 'military',
+  'evacuation order': 'disaster',
+  'meltdown': 'disaster',
+  'nuclear meltdown': 'disaster',
+};
+
+// Contextual conflict/strike phrases (confidence 0.85). Immediately rated
+// `critical` for pre-classifier sorting and pre-LLM display, while staying
+// below the 0.9 LLM-skip threshold so `enrichWithAiCache` can downgrade
+// secondary market/explainer headlines (e.g. "Buy Gold Now Or Wait? What The
+// Latest Iran Strikes Could Mean For Your Wallet") once the LLM classifies them.
+const CONTEXTUAL_CRITICAL_KEYWORDS: KeywordMap = {
   'massive strikes': 'military',
   'military strikes': 'military',
   'retaliatory strikes': 'military',
@@ -75,14 +105,7 @@ const CRITICAL_KEYWORDS: KeywordMap = {
   'iran strikes': 'military',
   'iran launches': 'military',
   'iran attacks': 'military',
-  'pandemic declared': 'health',
-  'health emergency': 'health',
-  'nato article 5': 'military',
-  'evacuation order': 'disaster',
-  'meltdown': 'disaster',
-  'nuclear meltdown': 'disaster',
   'major combat operations': 'military',
-  'declared war': 'conflict',
 };
 
 const HIGH_KEYWORDS: KeywordMap = {
@@ -161,6 +184,7 @@ const MEDIUM_KEYWORDS: KeywordMap = {
   'diplomatic crisis': 'diplomatic',
   'ambassador recalled': 'diplomatic',
   'expel diplomats': 'diplomatic',
+  'ceasefire': 'diplomatic',
   'trade war': 'economic',
   'tariff': 'economic',
   'recession': 'economic',
@@ -193,7 +217,6 @@ const LOW_KEYWORDS: KeywordMap = {
   'talks': 'diplomatic',
   'peacekeeping': 'diplomatic',
   'humanitarian aid': 'diplomatic',
-  'ceasefire': 'diplomatic',
   'peace treaty': 'diplomatic',
   'climate change': 'environmental',
   'emissions': 'environmental',
@@ -262,18 +285,12 @@ export function withoutMetaphoricalCoup(titleLower: string): string {
   return COUP_SEIZURE_CONTEXT_RE.test(text) ? text : text.replace(POLITICAL_COUP_RE, ' ');
 }
 
-// Phrases that contain a critical keyword but name no invasion, coup or
-// genocide under way. Each list is closed: a phrase not listed keeps its
-// rating, so "coup de l'armée", "reinvasion" or "genocide victims in Darfur"
-// stay critical. Each entry reached a daily brief as "Critical":
-//  - a "home invasion" is a burglary;
-//  - German compounds such as "Migranteninvasion" are rhetoric, and the bare
-//    `invasion` keyword matches inside them;
-//  - French "coup de …"/"coup d'…" idioms ("coup de sifflet", "coup d'envoi")
-//    and German "der/ein Coup der/des …" (someone's heist or stunt), unless
-//    the title names soldiers, a government or a seizure of power;
-//  - a genocide named by a past year ("1994 genocide") or its memorial is
-//    remembrance.
+// Phrases that contain a threat keyword but name no invasion, coup, genocide,
+// kinetic explosion, or military strike. Each list is closed: a phrase not
+// listed keeps its rating, and blanking only the idiom preserves any other
+// threat keyword in the same headline (e.g. "Data explosions complicate
+// recovery after cyber attack" still matches "cyber attack", and "US strikes
+// deal with allies after missile attack" still matches "missile").
 const FRENCH_COUP_IDIOMS = [
   'de sifflet', 'de pied', 'de poing', 'de main', 'de pouce', 'de cœur', 'de coeur',
   'de fil', 'de tête', 'de tete', 'de chance', 'de génie', 'de genie', 'de maître',
@@ -288,22 +305,74 @@ const GERMAN_ARTICLE_COUP_RE = /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+co
 // German and French seizure words, alongside the English COUP_SEIZURE_CONTEXT_RE.
 const COUP_SEIZURE_CONTEXT_DE_FR_RE = /(?:soldat|militär|militaer|militaire|armee|armée|junta|junte|regierung|präsident|praesident|président|putsch|stürz|sturz|staatsstreich|machtergreifung|offizier|generäl|generael|obrist|oberst|renvers|destitu|rebelle|insurg|putschist|\b(?:prend|prends|prennent|prendre|prenant|pris|prise|prises)\s+(?:le\s+|du\s+|de\s+)?pouvoir|(?:die|der)\s+macht\b)/;
 const FRENCH_COUP_IDIOM_RE = new RegExp(`\\bcoup\\s+(?:${FRENCH_COUP_IDIOMS.join('|')})(?!\\p{L})`, 'gu');
+// Unambiguous occupational / labor-action strike phrases (never military targets).
+const OCCUPATIONAL_STRIKES_SOURCE =
+  '\\b(?:labor|labour|union|workers?|transit|subway|metro|bus|airline|pilots?|flight\\s+attendants?|dockworkers?|postal|mail|teachers?|nurses?|doctors?|writers?|actors?|hollywood|miners?|farmers?|civil\\s+service|public\\s+sector|general|hunger)\\s+strikes\\b';
+const OCCUPATIONAL_STRIKES_RE = new RegExp(OCCUPATIONAL_STRIKES_SOURCE);
+
 const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:home|house)[- ]invasions?\b/g,
   /\b(?:migranten|massen|flüchtlings|fluechtlings|ausländer|auslaender|asyl|einwanderer|touristen)invasion(?:en)?\b/gu,
   /\b(?:19\d\d|200\d|201\d)\s+genocide\b/g,
   /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
   /\b(?:population|data|flavor|flavour|taste|color|colour|cambrian|cost|price|debt|growth|startup|content)\s+explosions\b/g,
+  // Blank only the verb so "ceasefire" still carries diplomatic weight.
+  /\bstrikes(?=\s+(?:(?:an?|the|new|major|landmark|historic|trade|nuclear|peace|ceasefire|arms|energy|diesel|oil|gas|defense|defence|security|tariff|minerals?|preliminary|tentative)\s+){0,3}(?:deals?|agreements?|partnerships?)\b(?!\s+(?:(?:an?|the|another|heavy|major|severe|fresh|new|serious|devastating|crushing|decisive|fatal|lethal)\s+){0,2}(?:blows?|damage|setbacks?|losses?)\b))/g,
+  new RegExp(OCCUPATIONAL_STRIKES_SOURCE, 'g'),
 ];
 
+// Ambiguous infrastructure/facility nouns ("port strikes", "rail strikes",
+// "hospital strikes", "factory strikes") frequently describe military targets
+// ("Russia steps up port strikes in Ukraine", "Russian rail strikes kill 12 in
+// Ukraine") and are only blanked when explicit labor/travel-disruption cues
+// apply to the same clause (or remain outside stripped occupational phrases)
+// and no combat context is present in that clause.
+const AMBIGUOUS_FACILITY_STRIKES_RE = /\b(?:port|dock|rail|railway|hospital|factory|auto)\s+strikes\b/g;
+const LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE =
+  /\b(?:unions?|walkouts?|pickets?|wages?|pay|contracts?|bargaining|labor|labour|syndicates?|travel|commuters?|passengers?)\b/;
+const MILITARY_COMBAT_CONTEXT_RE =
+  /\b(?:kills?|dead|wounds?|injures?|bombs?|bombardment|missiles?|rockets?|drones?|artillery|shelling|airstrikes?|warplanes?|jets?|troops?|forces?|military|army|navy|idf|pentagon|nato|hamas|hezbollah|houthis?)\b/;
+const STRIKE_CLAUSE_SPLIT_RE = /(\b(?:as|while)\b|[;:])/;
+
+// Natural hazards and cyber incidents using the verb "strikes" (e.g. "Typhoon
+// strikes Taiwan", "Cyclone strikes China", "Ransomware strikes hospitals in
+// China", "Cyberattack strikes Russia") should keep their hazard/cyber noun
+// and never match the generic armed-conflict "strikes" keyword or compound
+// geopolitical escalation.
+const NON_CONFLICT_HAZARD_STRIKES_RE =
+  /\b(earthquake|quake|tsunami|hurricane|typhoon|cyclone|tornado|storm|blizzard|lightning|flood|flooding|wildfire|ransomware|cyber\s*attack|cyberattack|malware)\s+strikes\b/g;
+
 /**
- * Lowercased title with metaphorical coups and the idioms above blanked, for
- * keyword matching. Both keyword classifiers (this module and the digest's
- * server/worldmonitor/news/v1/_classifier.ts) call it.
+ * Lowercased title with metaphorical coups and the non-threat idioms above
+ * blanked, for keyword matching.
  */
 export function withoutNonThreatIdioms(titleLower: string): string {
-  let text = withoutMetaphoricalCoup(titleLower);
-  for (const re of NON_THREAT_IDIOM_RES) text = text.replace(re, ' ');
+  let text = withoutMetaphoricalCoup(titleLower).replace(NON_CONFLICT_HAZARD_STRIKES_RE, '$1');
+  let afterIdioms = text;
+  for (const re of NON_THREAT_IDIOM_RES) afterIdioms = afterIdioms.replace(re, ' ');
+
+  if (AMBIGUOUS_FACILITY_STRIKES_RE.test(afterIdioms)) {
+    AMBIGUOUS_FACILITY_STRIKES_RE.lastIndex = 0;
+    const hasGlobalResidualLaborContext = LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE.test(afterIdioms);
+    const parts = text.split(STRIKE_CLAUSE_SPLIT_RE);
+    for (let i = 0; i < parts.length; i += 2) {
+      const rawClause = parts[i] ?? '';
+      let cleanedClause = rawClause;
+      for (const re of NON_THREAT_IDIOM_RES) cleanedClause = cleanedClause.replace(re, ' ');
+      const clauseHasLocalLaborCue =
+        LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE.test(rawClause) || OCCUPATIONAL_STRIKES_RE.test(rawClause);
+      const clauseHasCombatCue = MILITARY_COMBAT_CONTEXT_RE.test(cleanedClause);
+      if (!clauseHasCombatCue && (clauseHasLocalLaborCue || hasGlobalResidualLaborContext)) {
+        cleanedClause = cleanedClause.replace(AMBIGUOUS_FACILITY_STRIKES_RE, ' ');
+      }
+      parts[i] = cleanedClause;
+    }
+    text = parts.join('');
+  } else {
+    AMBIGUOUS_FACILITY_STRIKES_RE.lastIndex = 0;
+    text = afterIdioms;
+  }
+
   if (!COUP_SEIZURE_CONTEXT_RE.test(text) && !COUP_SEIZURE_CONTEXT_DE_FR_RE.test(text)) {
     text = text.replace(FRENCH_COUP_IDIOM_RE, ' ').replace(GERMAN_ARTICLE_COUP_RE, ' ');
   }
@@ -315,7 +384,6 @@ const EXCLUSIONS = [
   'recipe', 'cooking', 'shopping', 'fashion', 'celebrity', 'movie',
   'tv show', 'sports', 'game', 'concert', 'festival', 'wedding',
   'vacation', 'travel tips', 'life hack', 'self-care', 'wellness',
-  'strikes deal', 'strikes agreement', 'strikes partnership',
 ];
 
 // Whole-word match with an optional plural, so "sports" does not fire inside
@@ -334,10 +402,15 @@ const TRAILING_BOUNDARY_KEYWORDS = new Set([
   'attacks on iran', 'launch attacks on iran', 'launch attack on iran',
   'bombing iran', 'bombed iran', 'strikes iran', 'attacks iran',
   'bombs iran', 'war on iran', 'war with iran', 'war against iran',
-  'iran retaliates', 'iran strikes', 'iran launches', 'iran attacks',
+  'iran retaliates', 'iran strikes', 'iran attacks',
 ]);
 
-const keywordRegexCache = new Map<string, RegExp>();
+const keywordRegexCache = new Map<string, RegExp>([
+  // A launch needs a military object. Civilian launches alone are not attacks.
+  ['iran launches', /\biran launches\s+(?:[\w,-]+\s+){0,5}(?:missiles?|drones?|rockets?|attacks?|strikes?|airstrikes?|offensive|assault|barrage|salvo)\b/],
+  // Ignore accident casualties without masking separate attack keywords.
+  ['killed in', /\bkilled in\b(?!\s+(?:(?:a|an|the|fatal|deadly|road|traffic|car|bus|truck|train|plane|helicopter|multi-vehicle)\s+){0,4}(?:crash|accident|collision)\b)/],
+]);
 
 function getKeywordRegex(kw: string): RegExp {
   let re = keywordRegexCache.get(kw);
@@ -377,7 +450,118 @@ function shouldEscalateToCritical(lower: string, matchCat: EventCategory): boole
   return ESCALATION_ACTIONS.test(lower) && ESCALATION_TARGETS.test(lower);
 }
 
-export function classifyByKeyword(title: string, variant = 'full'): ThreatClassification {
+/**
+ * Headline-shape patterns that flip a CRITICAL/HIGH keyword classification
+ * into a historical retrospective (e.g. "Science history: Chernobyl nuclear
+ * power plant melts down — April 26, 1986", "CBS News Radio flashback: D-Day,
+ * Invasion of Normandy in 1944").
+ *
+ * Bare "Today in" / "This day in" are deliberately excluded because they have
+ * legitimate current-event uses ("Today in Ukraine: Russian missile strikes
+ * Kyiv"). Brand-prefix flashback/throwback requires Title-Case prefix words
+ * and an editorial-slot colon so sentence comparisons ("Markets See Flashback
+ * To 2008 Crisis") stay untouched.
+ */
+const HISTORICAL_ANCHORED_PREFIX_RE =
+  /^(?:science history|throwback|flashback|in memoriam|remembering|commemorat(?:ing|ion)|(?:the\s+)?(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|tenth|twentieth)\s+anniversary\s+of)\b\s*:?/i;
+// Explicit retrospective article framing with a colon (e.g. "Iraq invasion
+// retrospective: how the US begins the offensive").
+const HISTORICAL_RETROSPECTIVE_SLOT_RE = /\bretrospective\s*:/i;
+// No `i` flag — Title-Case enforcement on the brand prefix is load-bearing.
+const HISTORICAL_BRAND_PREFIX_RE =
+  /^(?:[A-Z][\w'&-]*\s+){1,4}(?:[Tt]hrowback|[Ff]lashback)(?:\s+[A-Za-z]+)?\s*:/;
+const HISTORICAL_PREFIX_WITH_YEAR_RE = /^on this day in\s+(?:19|20)\d{2}\b/i;
+const THIS_DAY_IN_HISTORY_RE = /^this day in history\b/i;
+const HISTORICAL_PHRASE_RE =
+  /\b(?:\d+\s+(?:years?|decades?|months?)\s+(?:ago|after|later)|anniversary|in memoriam|remembering|remembered|commemorat(?:e|es|ed|ion)|retrospective)\b/i;
+const FULL_DATE_RE =
+  /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+((?:19|20)\d{2})\b/i;
+const ISO_DATE_RE = /\b((?:19|20)\d{2})-\d{1,2}-\d{1,2}\b/;
+
+// Determiner + gerund ("the shelling of Kyiv remembered...", "anniversary of
+// the killing...") is a noun phrase rather than a finite verb; live resumption
+// ("Russia resumes the/its/this shelling of Kyiv on invasion anniversary") is
+// recognized explicitly by LIVE_RESUMPTION_RE using the same determiner list
+// before gerund nouns are stripped.
+const GERUND_DETERMINERS = 'the|an?|this|that|these|those|his|her|its|their';
+const GERUND_NOUN_RE = new RegExp(
+  `\\b(?:${GERUND_DETERMINERS})\\s+(?:killing|wounding|injuring|firing|launching|hitting|seizing|closing|shelling|bombarding|pounding|destroying|storming|invading)\\b`,
+  'gi',
+);
+const LIVE_RESUMPTION_RE = new RegExp(
+  `\\b(?:resumes?|renews?|restarts?|begins?|starts?|continues?|intensif(?:y|ies)|escalates?|widens?|expands?|steps?\\s+up)\\s+(?:(?:${GERUND_DETERMINERS})\\s+)?(?:shelling|bombing|bombardment|pounding|killing|firing|strikes?|attacks?|airstrikes?|offensive)\\b`,
+  'i',
+);
+// Present-tense / active-participle breaking verbs only (mirrors
+// shared/non-event-alert.js LIVE_EVENT_CONTEXT_RE, omitting nouns like "coup"
+// or "attacks" that appear in pure retrospectives such as "Remembering 9/11
+// attacks"). Past-tense verbs ("Remembering the victims killed in the 2005
+// London bombings") describe the historical event itself and stay suppressed.
+const LIVE_EVENT_VERB_RE =
+  /\b(?:kills?|killing|wounds?|wounding|injures?|injuring|fires?|firing|launch(?:es|ing)?|hits?|hitting|seizes?|seizing|closes?|closing|shells?|shelling|bombards?|bombarding|pounds?|pounding|destroys?|destroying|storms?|storming|invades?|invading)\b/i;
+// Match the verb in any headline case, but require a capitalized target
+// (e.g. "Russian missile strikes Kyiv on invasion anniversary", "Russia bombs
+// Kyiv on invasion anniversary", "Russia attacks Kyiv on war anniversary",
+// "Russian airstrike on Kyiv on invasion anniversary").
+const LIVE_ATTACK_TARGET_RE =
+  /\b(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+(?!(?:on|in|of|remembered|commemorated)\b)([a-z])/gi;
+
+function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
+  const currentYear = new Date(nowMs).getUTCFullYear();
+  return year < currentYear - 1;
+}
+
+/**
+ * Returns true if the title looks like a historical retrospective.
+ * Used by keyword classification to downgrade CRITICAL/HIGH matches in
+ * backward-looking headlines, and by `enrichWithAiCache` / incident
+ * classification as a defense-in-depth guard.
+ *
+ * Explicit editorial-slot prefixes ("Science history:", "Flashback:", "On this
+ * day in 1986", "Remembering...", "... retrospective:") and past full dates
+ * (>= 2 years old) always suppress. Loose contextual phrases ("anniversary",
+ * "3 years after") yield to present-tense breaking verbs, live resumption, and
+ * active target attacks ("Russian missile strikes Kyiv on invasion anniversary")
+ * so live attacks wrapped in anniversary framing are never hidden from digests
+ * or timelines.
+ */
+export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): boolean {
+  if (HISTORICAL_ANCHORED_PREFIX_RE.test(title)) return true;
+  if (HISTORICAL_RETROSPECTIVE_SLOT_RE.test(title)) return true;
+  if (HISTORICAL_BRAND_PREFIX_RE.test(title)) return true;
+  if (HISTORICAL_PREFIX_WITH_YEAR_RE.test(title)) return true;
+  if (THIS_DAY_IN_HISTORY_RE.test(title)) return true;
+
+  const fullDateMatch = title.match(FULL_DATE_RE);
+  if (fullDateMatch && isPastRetrospectiveYear(parseInt(fullDateMatch[1]!, 10), nowMs)) {
+    return true;
+  }
+
+  const isoDateMatch = title.match(ISO_DATE_RE);
+  if (isoDateMatch && isPastRetrospectiveYear(parseInt(isoDateMatch[1]!, 10), nowMs)) {
+    return true;
+  }
+
+  if (!HISTORICAL_PHRASE_RE.test(title)) return false;
+  if (LIVE_RESUMPTION_RE.test(title)) return false;
+  const liveCheckTitle = title
+    .replace(GERUND_NOUN_RE, ' ')
+    .replace(/\b(?:old|past|deep|open|unhealed|war)\s+wounds\b/gi, ' ');
+  if (LIVE_EVENT_VERB_RE.test(liveCheckTitle)) return false;
+  for (const match of liveCheckTitle.matchAll(LIVE_ATTACK_TARGET_RE)) {
+    if (/[A-Z]/.test(match[1]!)) return false;
+  }
+  return true;
+}
+
+/**
+ * Canonical keyword classification returning `'keyword-historical-downgrade'`
+ * when a CRITICAL/HIGH match is suppressed by a retrospective marker.
+ */
+export function classifyByKeywordDetailed(
+  title: string,
+  variant = 'full',
+): KeywordClassificationResult {
   const lower = withoutNonThreatIdioms(title.toLowerCase());
 
   if (EXCLUSION_RE.test(lower)) {
@@ -385,13 +569,32 @@ export function classifyByKeyword(title: string, variant = 'full'): ThreatClassi
   }
 
   const isTech = variant === 'tech';
+  // Historical-retrospective downgrade applies only to CRITICAL/HIGH keyword
+  // matches — LOW/MEDIUM matches do not clear alert/brief thresholds.
+  const isRetrospective = hasHistoricalMarker(title);
 
-  // Priority cascade: critical → high → medium → low → info
+  // Priority cascade: critical → contextual critical → high (+ compound escalation) → medium → low → info
   let match = matchKeywords(lower, CRITICAL_KEYWORDS);
-  if (match) return { level: 'critical', category: match.category, confidence: 0.9, source: 'keyword' };
+  if (match) {
+    if (isRetrospective) {
+      return { level: 'info', category: 'general', confidence: 0.85, source: 'keyword-historical-downgrade' };
+    }
+    return { level: 'critical', category: match.category, confidence: 0.9, source: 'keyword' };
+  }
+
+  match = matchKeywords(lower, CONTEXTUAL_CRITICAL_KEYWORDS);
+  if (match) {
+    if (isRetrospective) {
+      return { level: 'info', category: 'general', confidence: 0.85, source: 'keyword-historical-downgrade' };
+    }
+    return { level: 'critical', category: match.category, confidence: 0.85, source: 'keyword' };
+  }
 
   match = matchKeywords(lower, HIGH_KEYWORDS);
   if (match) {
+    if (isRetrospective) {
+      return { level: 'info', category: 'general', confidence: 0.85, source: 'keyword-historical-downgrade' };
+    }
     // Compound escalation: military action + critical geopolitical target → CRITICAL
     if (shouldEscalateToCritical(lower, match.category)) {
       return { level: 'critical', category: match.category, confidence: 0.85, source: 'keyword' };
@@ -421,4 +624,14 @@ export function classifyByKeyword(title: string, variant = 'full'): ThreatClassi
   }
 
   return { level: 'info', category: 'general', confidence: 0.3, source: 'keyword' };
+}
+
+export function classifyByKeyword(title: string, variant = 'full'): ThreatClassification {
+  const result = classifyByKeywordDetailed(title, variant);
+  return {
+    level: result.level,
+    category: result.category,
+    confidence: result.confidence,
+    source: 'keyword',
+  };
 }

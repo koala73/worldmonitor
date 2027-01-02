@@ -236,11 +236,9 @@ describe('GetCountryCoverage — title normalization', () => {
     // which lane an incident lands in.
     assert.equal(classifyByKeyword('Protests erupt in the capital').category, 'protest');
     assert.equal(classifyByKeyword('Magnitude 6.2 earthquake hits the coast').category, 'disaster');
-    // The cascade tests 'strikes' (conflict) before 'earthquake' (disaster), so
-    // "earthquake strikes the coast" lands in the conflict lane. That is what
-    // the panel does; pinning it here means a reordering of the keyword tables
-    // shows up as a lane change on this surface too, instead of silently.
-    assert.equal(classifyByKeyword('M6.2 earthquake strikes the coast').category, 'conflict');
+    // Non-conflict hazard verbs ("earthquake strikes") keep their disaster
+    // category rather than falling into the generic conflict "strikes" match.
+    assert.equal(classifyByKeyword('M6.2 earthquake strikes the coast').category, 'disaster');
   });
 });
 

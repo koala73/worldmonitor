@@ -115,8 +115,171 @@ describe('keyword classifier: lifestyle exclusions match whole words', () => {
     });
   }
 
-  it('browser: "shelling", a browser-only keyword, survives "consolidating"', () => {
-    assert.equal(classifyInBrowser('Russian forces shelling Kharkiv, consolidating gains in the east').level, 'high');
+  it('both classifiers: "shelling" survives "consolidating"', () => {
+    for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+      assert.equal(
+        classify('Russian forces shelling Kharkiv, consolidating gains in the east').level,
+        'high',
+        name,
+      );
+    }
+  });
+});
+
+describe('keyword classifier: unified digest and browser parity', () => {
+  const STRIKE_AND_CONFLICT_HEADLINES: Array<[string, 'critical' | 'high' | 'medium', number]> = [
+    ['U.S. and Israel launch major strikes against Iran', 'critical', 0.85],
+    ['The U.S. and Israel have launched new strikes against Iran', 'critical', 0.85],
+    ['US, Israel launch new strikes on Iran', 'critical', 0.85],
+    ['Iran retaliates against regional bases', 'critical', 0.85],
+    ['US, Israel launch new major combat operations against Iran as war spreads across region', 'critical', 0.85],
+    ['Colombia Military Kills 29 In Strike On Drug Trafficking Group – President', 'high', 0.8],
+    ['Russia-Ukraine New Year ceasefire ends', 'medium', 0.7],
+    ['Iran strikes a ceasefire deal with Israel', 'medium', 0.7],
+    ['Israel strikes ceasefire agreement with Hamas', 'medium', 0.7],
+    ['Russia Strikes Kyiv on Invasion Anniversary', 'critical', 0.9],
+    ['Missile strike wounds civilians on invasion anniversary', 'critical', 0.9],
+    ['Iran launches 200 drones at regional bases', 'critical', 0.85],
+    ['Three killed in missile attack in China', 'critical', 0.85],
+  ];
+
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    for (const title of [
+      'Anniversary of Russian invasion reopens old wounds in Ukraine',
+      'London Bombing Attacks Remembered on Anniversary',
+      'Iran launches new national currency',
+      'Iran launches satellite into orbit',
+      'Three killed in car crash in China',
+      'Two killed in a traffic accident in Iran',
+    ]) {
+      it(`${name}: does not alert on ${title}`, () => {
+        assert.equal(classify(title).level, 'info');
+      });
+    }
+
+    it(`${name}: deal-making phrases are blanked without suppressing real strikes`, () => {
+      for (const dealTitle of [
+        'Company strikes a deal with union',
+        'Russia strikes trade deal with China',
+        'Iran strikes nuclear deal with US',
+        'US strikes landmark deal',
+      ]) {
+        assert.equal(classify(dealTitle).level, 'info', dealTitle);
+      }
+
+      for (const strikeBlowTitle of [
+        'Israel air strikes deal heavy blow to Hamas',
+        'Ukraine drone strikes deal blow to Russian refinery',
+      ]) {
+        const result = classify(strikeBlowTitle);
+        assert.equal(result.level, 'high', strikeBlowTitle);
+        assert.equal(result.category, 'conflict', strikeBlowTitle);
+      }
+
+      const dealMixed = classify('US strikes deal with allies on air defense after missile attack');
+      assert.ok(['high', 'critical'].includes(dealMixed.level), dealMixed.level);
+    });
+
+    it(`${name}: hazard, cyber, and labor "strikes" headlines do not become armed conflict`, () => {
+      const hazardCases: Array<[string, 'high' | 'medium' | 'info', 'disaster' | 'cyber' | 'general']> = [
+        ['Magnitude 6.1 earthquake strikes China', 'high', 'disaster'],
+        ['Typhoon strikes Taiwan', 'high', 'disaster'],
+        ['Hurricane strikes Florida', 'high', 'disaster'],
+        ['Flood strikes China', 'medium', 'disaster'],
+        ['Ransomware strikes hospitals in China', 'high', 'cyber'],
+        ['Teachers strikes in China', 'info', 'general'],
+        ['Rail strikes hit Russia travel', 'info', 'general'],
+        ['Cyberattack strikes Russia', 'info', 'general'],
+        ['Cyclone strikes China', 'info', 'general'],
+        ['Lightning strikes China', 'info', 'general'],
+      ];
+      for (const [title, expectedLevel, expectedCategory] of hazardCases) {
+        const result = classify(title);
+        assert.equal(result.level, expectedLevel, title);
+        assert.equal(result.category, expectedCategory, title);
+      }
+
+      const gaza = classify('Israel strikes Gaza');
+      assert.equal(gaza.level, 'high');
+      assert.equal(gaza.category, 'conflict');
+
+      const kyiv = classify('Russia strikes Kyiv');
+      assert.equal(kyiv.level, 'critical');
+      assert.equal(kyiv.category, 'conflict');
+
+      const portStrikes = classify('Russia steps up port strikes in Ukraine');
+      assert.equal(portStrikes.level, 'critical');
+      assert.equal(portStrikes.category, 'conflict');
+
+      const portWithUnionClause = classify('Russia steps up port strikes in Ukraine as union strikes end');
+      assert.equal(portWithUnionClause.level, 'critical');
+      assert.equal(portWithUnionClause.category, 'conflict');
+
+      const railStrikes = classify('Russia steps up rail strikes');
+      assert.equal(railStrikes.level, 'critical');
+      assert.equal(railStrikes.category, 'conflict');
+
+      const railUkraine = classify('Russia intensifies rail strikes across Ukraine');
+      assert.equal(railUkraine.level, 'critical');
+      assert.equal(railUkraine.category, 'conflict');
+
+      const russianRailKill = classify('Russian rail strikes kill 12 in Ukraine');
+      assert.equal(russianRailKill.level, 'high');
+      assert.equal(russianRailKill.category, 'conflict');
+
+      const portWorkersFlee = classify('Russia steps up port strikes in Ukraine as workers flee');
+      assert.equal(portWorkersFlee.level, 'critical');
+      assert.equal(portWorkersFlee.category, 'conflict');
+
+      const portKillWorkers = classify('Russian port strikes kill workers in Ukraine');
+      assert.equal(portKillWorkers.level, 'high');
+      assert.equal(portKillWorkers.category, 'conflict');
+
+      const hospitalStrikes = classify('Israeli hospital strikes draw condemnation');
+      assert.equal(hospitalStrikes.level, 'high');
+      assert.equal(hospitalStrikes.category, 'conflict');
+
+      const hospitalStaffKilled = classify('Israeli hospital strikes kill medical staff in Gaza');
+      assert.equal(hospitalStaffKilled.level, 'high');
+      assert.equal(hospitalStaffKilled.category, 'conflict');
+
+      assert.equal(classify('Union calls port strikes over wages').level, 'info');
+      assert.equal(classify('Hospital staff plan hospital strikes over pay').level, 'info');
+      assert.equal(classify('Union strikes and port strikes spread across China').level, 'info');
+      assert.equal(classify('Unions step up rail strikes over pay in France').level, 'info');
+      assert.equal(classify('Rail strikes intensify across UK disrupting commuters').level, 'info');
+      assert.equal(classify('Port strikes hit Russia as workers demand higher wages').level, 'info');
+    });
+
+    it(`${name}: breaking strike, escalation, and ceasefire headlines stay in parity`, () => {
+      for (const [title, expectedLevel, expectedConfidence] of STRIKE_AND_CONFLICT_HEADLINES) {
+        const result = classify(title);
+        assert.equal(result.level, expectedLevel, title);
+        assert.equal(result.confidence, expectedConfidence, title);
+      }
+    });
+  }
+
+  it('digest: contextual Iran-strike critical matches stay below 0.9 so LLM cache can downgrade secondary coverage', () => {
+    for (const title of [
+      'Buy Gold Now Or Wait? What The Latest Iran Strikes Could Mean For Your Wallet - NDTV Profit',
+      'Renewed attacks on Iran put fresh upward pressure on oil prices - Reuters',
+      'US-Israel War on Iran: Latest Updates - Garowe Online',
+    ]) {
+      const result = classifyByKeyword(title);
+      assert.equal(result.level, 'critical', title);
+      assert.ok(result.confidence < 0.9, `${title} had confidence ${result.confidence}`);
+    }
+  });
+
+  it('digest and browser: historical retrospectives downgrade critical/high matches identically', () => {
+    const title = 'Flashback: 1983 Beirut barracks explosions';
+    const digest = classifyByKeyword(title);
+    const browser = classifyInBrowser(title);
+    assert.equal(digest.level, 'info');
+    assert.equal(digest.source, 'keyword-historical-downgrade');
+    assert.equal(browser.level, 'info');
+    assert.equal(browser.source, 'keyword');
   });
 });
 
