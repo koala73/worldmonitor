@@ -521,6 +521,7 @@ async function checkRepeat(
   if (!matchingIds.length) return { repeatOf: null, repeatCheckError: null };
   const decision = await rewrite.findRewriteAnchor(event, { now, pipeline, embed, judge, ...(deadlineMs ? { deadlineMs } : {}) });
   const matched = rewrite.matchedAnchorId(decision, event.variant);
+  const matchedCompound = matched ? null : rewrite.matchedCompoundAnchors(decision, event.variant);
   const alertedTimestamps = !decision.anchor || decision.cooldown
     ? new Map<string, number>()
     : await rewrite.usersAlertedTimestamps(decision.anchorIds ?? decision.anchor.id, matchingIds, {
@@ -532,12 +533,16 @@ async function checkRepeat(
   if (matched) await rewrite.mergeStoryCoverage(event, matched, pipeline);
   const repeatCheckError = decision.error ?? null;
   const reached = matchingIds.filter((id) => !alreadyAlerted.has(id));
-  const splitSkipped = !matched && !decision.cooldown && !decision.compound ? alertedTimestamps : null;
+  const splitSkipped = !matched && !matchedCompound && !decision.cooldown ? alertedTimestamps : null;
+  const exactOnlySkipped = matchedCompound ? alertedTimestamps : null;
+  const shouldRecord = reached.length > 0 || Boolean(matchedCompound && exactOnlySkipped && exactOnlySkipped.size > 0);
   await Promise.all([
-    reached.length
+    shouldRecord
       ? rewrite.recordAlertAnchor(event, reached, {
         now, pipeline, matchedAnchorId: matched, matchedAnchorTitle: decision.anchor?.title ?? null,
+        matchedAnchors: matchedCompound,
         dedupedUserTimestamps: splitSkipped,
+        exactOnlyUserTimestamps: exactOnlySkipped,
       })
       : Promise.resolve(false),
     matched && (reached.length > 0 || alreadyAlerted.size > 0) ? rewrite.recordSuppressedAlias(event, matched, { now, pipeline }) : Promise.resolve(false),
