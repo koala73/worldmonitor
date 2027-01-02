@@ -82,6 +82,27 @@ const OWNERSHIP_CLASSES = new Set(['state', 'public-service', 'private', 'nonpro
 const PROFILE_KEYS = new Set(['country', 'audience', 'language', 'ownershipClass', 'note']);
 
 /**
+ * Problems with one profile's own fields; an empty list is clean.
+ *
+ * @param {any} profile
+ * @param {Set<string>} validCountries
+ */
+export function outletProfileProblems(profile, validCountries) {
+  if (!profile || typeof profile !== 'object') return ['profile must be an object'];
+  const problems = [];
+  for (const key of Object.keys(profile)) {
+    if (!PROFILE_KEYS.has(key)) problems.push(`unknown field ${key}`);
+  }
+  if (!validCountries.has(profile.country)) problems.push(`invalid country ${profile.country}`);
+  if (!AUDIENCES.has(profile.audience)) problems.push(`invalid audience ${profile.audience}`);
+  if (typeof profile.language !== 'string' || !/^[a-z]{2,3}$/.test(profile.language)) {
+    problems.push(`invalid language ${profile.language}`);
+  }
+  if (!OWNERSHIP_CLASSES.has(profile.ownershipClass)) problems.push(`invalid ownershipClass ${profile.ownershipClass}`);
+  return problems;
+}
+
+/**
  * Closed-world check of shared/outlet-profile.json against the catalog.
  * Returns problems; an empty list is clean.
  *
@@ -109,21 +130,8 @@ export function validateOutletProfiles({ profiles, catalog, validCountries, fami
       problems.push(`stale profile (not in any catalog): ${name}`);
       continue;
     }
-    if (!profile || typeof profile !== 'object') {
-      problems.push(`${name}: profile must be an object`);
-      continue;
-    }
-    for (const key of Object.keys(profile)) {
-      if (!PROFILE_KEYS.has(key)) problems.push(`${name}: unknown field ${key}`);
-    }
-    if (!validCountries.has(profile.country)) problems.push(`${name}: invalid country ${profile.country}`);
-    if (!AUDIENCES.has(profile.audience)) problems.push(`${name}: invalid audience ${profile.audience}`);
-    if (typeof profile.language !== 'string' || !/^[a-z]{2,3}$/.test(profile.language)) {
-      problems.push(`${name}: invalid language ${profile.language}`);
-    }
-    if (!OWNERSHIP_CLASSES.has(profile.ownershipClass)) {
-      problems.push(`${name}: invalid ownershipClass ${profile.ownershipClass}`);
-    }
+    for (const problem of outletProfileProblems(profile, validCountries)) problems.push(`${name}: ${problem}`);
+    if (!profile || typeof profile !== 'object') continue;
     if (profile.ownershipClass === 'unreviewed' && isStateAffiliated(name)) {
       problems.push(`${name}: state-affiliated outlet must have a reviewed ownershipClass`);
     }
