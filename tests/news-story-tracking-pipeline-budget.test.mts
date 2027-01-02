@@ -361,4 +361,43 @@ describe('news story tracking pipeline command budget', () => {
     assert.equal(expireFor('slow')?.[2], 2160 * 60 * 60, 'slow feed track row must outlive its 90-day window');
     assert.equal(expireFor('fast')?.[2], 604800, 'ordinary feed track rows keep STORY_TTL');
   });
+
+  it('preserves a slow-cadence hash TTL and maxAgeHours when an ordinary feed mentions it', async () => {
+    enableRedis();
+    const requests: Array<Array<Array<string | number>>> = [];
+    globalThis.fetch = async (_, init) => {
+      const commands = JSON.parse(String(init?.body)) as Array<Array<string | number>>;
+      requests.push(commands);
+      return okResponse(commands);
+    };
+    const sumlator = { ...item(0), source: 'Sumlator Web CVE' };
+    // Same cycle, shared hash written once from a mixed feed set.
+    await __testing__.writeStoryTracking([sumlator, item(1)], 'tech', 'en', ['same', 'same']);
+    // Later cycle: only the ordinary feed mentions the shared hash, but the
+    // persisted slow-feed row keeps its window.
+    await __testing__.writeStoryTracking(
+      [item(2)],
+      'tech',
+      'en',
+      ['same'],
+      undefined,
+      Number.POSITIVE_INFINITY,
+      undefined,
+      undefined,
+      undefined,
+      new Map([['same', { firstSeen: 1, mentionCount: 1, maxAgeHours: 2160 }]]),
+    );
+    const sameCommands = requests.flat().filter((command) =>
+      command.some((value) => String(value).endsWith('story:track:v1:same')));
+    const expires = sameCommands.filter(([verb]) => verb === 'EXPIRE');
+    assert.ok(expires.length >= 2);
+    assert.ok(expires.every((command) => command[2] === 2160 * 60 * 60),
+      'ordinary feed mention must not shrink the shared slow-feed track TTL');
+    const hsets = sameCommands.filter(([verb, , ...fields]) => verb === 'HSET' && fields.includes('maxAgeHours'));
+    assert.ok(hsets.length >= 2);
+    for (const command of hsets) {
+      assert.equal(command[command.indexOf('maxAgeHours') + 1], '2160',
+        'ordinary feed mention must keep the persisted slow-feed window on the shared row');
+    }
+  });
 });

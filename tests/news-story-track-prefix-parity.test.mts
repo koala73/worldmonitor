@@ -36,7 +36,7 @@ describe("news digest story tracking Redis key prefix parity", () => {
       assert.equal(String(input), "https://redis.example/pipeline");
       pipelineBodies.push(JSON.parse(String(init?.body ?? "[]")));
       return new Response(JSON.stringify([
-        { result: ["1000", "4", null] },
+        { result: ["1000", "4", null, null] },
       ]), { status: 200 });
     }) as typeof fetch;
 
@@ -53,6 +53,8 @@ describe("news digest story tracking Redis key prefix parity", () => {
         `preview:deadbeef:${STORY_TRACK_KEY(hash)}`,
         "firstSeen",
         "mentionCount",
+        // Slow-cadence feed window persisted for shared story hashes.
+        "maxAgeHours",
         // #9093: the last recorded corroboration label, diffed for label history.
         "corrState",
       ],
