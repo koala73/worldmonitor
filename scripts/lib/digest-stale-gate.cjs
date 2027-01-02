@@ -53,7 +53,7 @@ function isOtherLanguageCandidate(source, title) {
 // A stale replay carries RSS content that already went through the pass when
 // it was served fresh — its titles were classified and any qualifying
 // rss_alert already published. Re-running those candidates can re-emit alerts
-// for hours-old events (the 15-minute relay recency gate bounds but does not
+// for hours-old events (the 45-minute relay recency gate bounds but does not
 // close this for young replays). Fresh X candidates are independent inputs and
 // must remain eligible during the same pass.
 //
@@ -100,6 +100,23 @@ function candidateLinkFor(item, resolveFamily) {
   return gateRelayStoryLink(link, family);
 }
 
+// firstSeen may extend recency for re-headlined live blogs and SWR-delayed
+// feeds, but never for multi-day backlog items from newly added, recovered,
+// or newly rescued feeds (which have no prior story:track row and get
+// firstSeen = now on their first clean read).
+const FIRST_SEEN_RECENCY_MAX_PUBLISHED_AGE_MS = 24 * 60 * 60 * 1000;
+
+function effectiveCandidateRecencyAt(publishedAt, firstSeen, now = Date.now()) {
+  const pub = Number(publishedAt);
+  const hasPub = Number.isFinite(pub) && pub > 0;
+  const seen = Number(firstSeen);
+  const hasSeen = Number.isFinite(seen) && seen > 0;
+  if (!hasSeen) return hasPub ? pub : 0;
+  if (!hasPub) return Math.min(seen, now);
+  if (now - pub > FIRST_SEEN_RECENCY_MAX_PUBLISHED_AGE_MS) return pub;
+  return Math.max(pub, Math.min(seen, now));
+}
+
 // `poolItems` are fresh items the digest's category cap kept off the
 // dashboard (#10978). They follow the served items, so a title in both keeps
 // the served copy and its story tracking. Pool candidates carry `fromPool`.
@@ -113,13 +130,24 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
     const pool = Array.isArray(poolItems) ? poolItems : [];
     for (const [index, item] of [...served, ...pool].entries()) {
       if (!item?.title) continue;
-      if (item.publishedAt && item.publishedAt < oldestAllowedAt) continue;
-      // A copy that can alert replaces one that cannot. A served headline
+      const rawPublishedAt = Number(item.publishedAt);
+      const hasPublishedAt = Number.isFinite(rawPublishedAt) && rawPublishedAt > 0;
+      const firstSeen = item.storyMeta?.firstSeen > 0 ? Math.min(Number(item.storyMeta.firstSeen), now) : 0;
+      const recencyAt = effectiveCandidateRecencyAt(hasPublishedAt ? rawPublishedAt : 0, firstSeen, now);
+      if (recencyAt > 0 && recencyAt < oldestAllowedAt) continue;
+      // A copy that can alert replaces one that cannot, and a freshly published
+      // copy replaces one admitted only via firstSeen so a stale duplicate
+      // cannot hide a newer copy from the relay recency gate. A served headline
       // stays served, so it keeps its label key and its place in the summary.
       // The feed tag can be missing or wrong, and a wire feed mixes languages.
       const otherLanguage = isOtherLanguageCandidate(item.source, item.title);
       const prior = candidates.get(item.title);
-      if (!prior || (prior.otherLanguage && !otherLanguage)) {
+      const priorAdmittedOnlyByFirstSeen = Boolean(prior && prior.publishedAt > 0 && prior.publishedAt < oldestAllowedAt);
+      const publishedInWindow = !hasPublishedAt || rawPublishedAt >= oldestAllowedAt;
+      const replacesLanguage = Boolean(prior?.otherLanguage && !otherLanguage);
+      const replacesFirstSeenOnly = priorAdmittedOnlyByFirstSeen && publishedInWindow && (!otherLanguage || Boolean(prior?.otherLanguage));
+      if (!prior || replacesLanguage || replacesFirstSeenOnly) {
+        const effectiveFirstSeen = Math.max(firstSeen, prior?.firstSeen ?? 0);
         candidates.set(item.title, {
           // #10977: score on the publisher a topic feed carries, not the feed.
           source: item.originPublisher || item.source || variant,
@@ -133,9 +161,7 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
           // outside the item's registered publisher set. An unverified
           // link is blanked; the title still classifies and alerts.
           link: candidateLinkFor(item, resolveFamily),
-          // When digest story tracking first saw the headline, in any
-          // edition or language. Only for the latency log.
-          ...(item.storyMeta?.firstSeen > 0 ? { firstSeen: Number(item.storyMeta.firstSeen) } : {}),
+          ...(effectiveFirstSeen > 0 ? { firstSeen: effectiveFirstSeen } : {}),
           ...((prior ? prior.fromPool : index >= served.length) ? { fromPool: true } : {}),
           ...(otherLanguage ? { otherLanguage: true } : {}),
         });
@@ -162,6 +188,8 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
 
 module.exports = {
   buildClassifyCandidateMap,
+  effectiveCandidateRecencyAt,
+  FIRST_SEEN_RECENCY_MAX_PUBLISHED_AGE_MS,
   isStaleDigestReplay,
   candidateLinkFor,
   isOtherLanguageCandidate,

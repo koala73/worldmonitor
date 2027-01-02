@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { once } from 'node:events';
+import { hostMatchForms } from '../api/_rss-allowed-domain-match.js';
 
 const require = createRequire(import.meta.url);
 const {
@@ -121,10 +122,19 @@ describe('ais-relay /rss wiring', () => {
     assert.match(gets[0], /lookup: rssGuardedLookup/);
   });
 
-  test('gates the protocol on the initial URL and on every redirect hop', () => {
+  test('gates the protocol and www-normalized allowlist on the initial URL and on every redirect hop', () => {
     assert.match(handler, /RSS_ALLOWED_PROTOCOLS\.has\(parsed\.protocol\)/);
     assert.match(handler, /RSS_ALLOWED_PROTOCOLS\.has\(redirectTarget\.protocol\)/);
-    assert.match(handler, /RSS_ALLOWED_DOMAINS\.has\(redirectTarget\.hostname\)/);
+    assert.match(handler, /isRelayRssAllowedDomain\(parsed\.hostname\)/);
+    assert.match(handler, /isRelayRssAllowedDomain\(redirectTarget\.hostname\)/);
+    const fnMatch = RELAY_SRC.match(/function isRelayRssAllowedDomain\(hostname\) \{[\s\S]*?\n\}/);
+    assert.ok(fnMatch, 'isRelayRssAllowedDomain helper not found');
+    const allowlist = new Set(['www.aljazeera.com', 'oilprice.com']);
+    const check = new Function('RSS_ALLOWED_DOMAINS', `${fnMatch[0]}; return isRelayRssAllowedDomain;`)(allowlist);
+    for (const host of ['www.aljazeera.com', 'aljazeera.com', 'oilprice.com', 'www.oilprice.com', 'evil.oilprice.com', 'evil.example', '']) {
+      const expected = hostMatchForms(host).some((form) => allowlist.has(form));
+      assert.equal(check(host), expected, `relay allowlist parity mismatch for ${host || '(empty)'}`);
+    }
   });
 
   test('a blocked answer is a terminal 403, never served stale or retried', () => {

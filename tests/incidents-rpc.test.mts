@@ -1702,5 +1702,63 @@ describe('Incidents RPC — access control, gateway HTTP integration, cursor sec
       !bulkSync.changes.some((c) => c.incidentId === 'inc_fr_revoked_outside_de_filter'),
       'truncated checkpoint must not emit removed deltas for out-of-filter revoked records',
     );
+
+    // 6. First-class traffic_accident and fire categories filter cleanly in ListIncidents and GetIncidentCoverage.
+    const trafficAndFireDs = makeDataSource({
+      records: [
+        makeIncident({
+          id: 'inc_fr_crash_01',
+          country: 'FR',
+          lat: 48.8566,
+          lon: 2.3522,
+          incidentClass: 'traffic_accident',
+          occurredAt: BASE_NOW - 10_000,
+          firstSeenAt: BASE_NOW - 10_000,
+          updatedAt: BASE_NOW - 10_000,
+        }),
+        makeIncident({
+          id: 'inc_us_fire_01',
+          country: 'US',
+          lat: 41.8781,
+          lon: -87.6298,
+          incidentClass: 'fire',
+          occurredAt: BASE_NOW - 20_000,
+          firstSeenAt: BASE_NOW - 20_000,
+          updatedAt: BASE_NOW - 20_000,
+        }),
+        makeIncident({
+          id: 'inc_fr_weather_01',
+          country: 'FR',
+          lat: 45.764,
+          lon: 4.8357,
+          incidentClass: 'hazard_weather',
+          occurredAt: BASE_NOW - 30_000,
+          firstSeenAt: BASE_NOW - 30_000,
+          updatedAt: BASE_NOW - 30_000,
+        }),
+      ],
+      revokedUrls: new Set(),
+      restrictedIncidentIds: new Set(),
+      sourceObservations: makeHealthyObservations(['FR']),
+      retentionDays: 30,
+      unavailableIntervals: [],
+      storeUnavailable: false,
+    });
+    const tfList = await executeListIncidents(
+      { countries: ['FR', 'US'], categories: ['traffic_accident', 'fire'], pageSize: 20 },
+      { nowMs: BASE_NOW, accessScope: PRO_SCOPE, dataSource: trafficAndFireDs },
+    );
+    assert.deepEqual(tfList.incidents.map((i) => [i.id, i.incidentClass]), [
+      ['inc_fr_crash_01', 'traffic_accident'],
+      ['inc_us_fire_01', 'fire'],
+    ]);
+    const frTfCov = await executeGetIncidentCoverage(
+      { countries: ['FR'], categories: ['traffic_accident', 'fire'] },
+      { nowMs: BASE_NOW, dataSource: trafficAndFireDs },
+    );
+    const frEntry = frTfCov.countries.find((c) => c.countryCode === 'FR');
+    assert.ok(frEntry);
+    assert.equal(frEntry.classCoverage.find((c) => c.incidentClass === 'traffic_accident')?.state, 'healthy');
+    assert.equal(frEntry.classCoverage.find((c) => c.incidentClass === 'fire')?.state, 'healthy');
   });
 });

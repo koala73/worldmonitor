@@ -92,6 +92,7 @@ const {
 } = require('./lib/x-post-budget.cjs');
 const {
   buildClassifyCandidateMap,
+  effectiveCandidateRecencyAt,
   isStaleDigestReplay,
   POOL_CLASSIFIED_TTL_SECONDS,
   poolClassifiedDayKey,
@@ -250,6 +251,13 @@ const RSS_ALLOWED_DOMAINS = new Set(requireShared('rss-allowed-domains.cjs'));
 // rebound feed hostname cannot read Railway-internal endpoints through us.
 const rssGuardedLookup = createGuardedLookup();
 const RSS_ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
+
+function isRelayRssAllowedDomain(hostname) {
+  if (typeof hostname !== 'string' || hostname.length === 0) return false;
+  if (RSS_ALLOWED_DOMAINS.has(hostname)) return true;
+  const alt = hostname.startsWith('www.') ? hostname.slice(4) : `www.${hostname}`;
+  return RSS_ALLOWED_DOMAINS.has(alt);
+}
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
 // Extra request headers for hosts whose edge refuses the default set. The
 // feed validator applies the same table (#12339).
@@ -5613,7 +5621,7 @@ async function startCyberThreatsSeedLoop() {
 // its digest is rebuilt.
 const CLASSIFY_SEED_INTERVAL_MS = 15 * 60 * 1000;
 const CLASSIFY_CACHE_TTL = 86400;
-const CLASSIFY_SKIP_TTL = 1800;
+const CLASSIFY_SKIP_TTL = 180;
 const CLASSIFY_BATCH_SIZE = 50;
 // Every edition the news digest serves, generated from shared/news-catalog.json
 // (scripts/generate-browser-news-catalog.mjs), so a new edition is classified
@@ -5634,7 +5642,7 @@ const CLASSIFY_VARIANT_STAGGER_MS = RELAY_TEST_MODE
 // When the flag is set the relay becomes the sole authoritative source of rss_alert events and
 // the client /api/notify path is suppressed via VITE_RELAY_GATES_READY on the Vercel side.
 const RELAY_GATES_READY = process.env.RELAY_GATES_READY === '1';
-const RELAY_RECENCY_MS = 15 * 60 * 1000; // 15 min — matches client-side recency gate
+const RELAY_RECENCY_MS = 45 * 60 * 1000;
 
 // ── Importance score parity with digest ──────────────────────────────────────
 // Source-tier data loaded via requireShared('source-tiers.json'), which resolves
@@ -6388,13 +6396,14 @@ async function crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPu
     sightings.push({ title, source: meta.source, level, families });
     if (level !== 'critical') return;
     if (shouldDropRelaySourceForTier(RELAY_GATES_READY, meta.source, RELAY_TIER4_SOURCES)) return;
-    if (RELAY_GATES_READY && meta.publishedAt && Date.now() - meta.publishedAt > RELAY_RECENCY_MS) return;
+    const recencyAt = effectiveCandidateRecencyAt(meta.publishedAt, meta.firstSeen);
+    if (RELAY_GATES_READY && recencyAt > 0 && Date.now() - recencyAt > RELAY_RECENCY_MS) return;
     const count = Math.max(meta.corroborationCount ?? 1, families?.length ?? 0);
-    const score = relayComputeImportanceScore(level, meta.source, count, meta.publishedAt ?? Date.now(), {
+    const score = relayComputeImportanceScore(level, meta.source, count, recencyAt || Date.now(), {
       title, classSource: 'llm', entityCorroborationCount: 0,
     });
     if (!reachesRealtimeRules(level, score)) {
-      candidates.push({ title, source: meta.source, families, score, publishedAt: meta.publishedAt ?? 0 });
+      candidates.push({ title, source: meta.source, families, score, publishedAt: recencyAt });
     }
   });
   const corroboration = await newsCorroborationPromise;
@@ -6610,8 +6619,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
       return;
     }
     if (RELAY_GATES_READY) {
-      const ageMs = Date.now() - (meta.publishedAt ?? 0);
-      if (meta.publishedAt && ageMs > RELAY_RECENCY_MS) {
+      const recencyAt = effectiveCandidateRecencyAt(meta.publishedAt, meta.firstSeen);
+      const ageMs = Date.now() - recencyAt;
+      if (recencyAt > 0 && ageMs > RELAY_RECENCY_MS) {
         if (!cached) alertGateDrops.recency++;
         return;
       }
@@ -6754,7 +6764,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
   }
   // The newest copy is asked, so the cross-wording check runs on a copy the
   // recency gate keeps; its matches count for every copy.
-  const newestFirst = (a, b) => (allTitles.get(b)?.publishedAt ?? 0) - (allTitles.get(a)?.publishedAt ?? 0);
+  const recencyOf = (m) => effectiveCandidateRecencyAt(m?.publishedAt, m?.firstSeen);
+  const newestFirst = (a, b) => recencyOf(allTitles.get(b)) - recencyOf(allTitles.get(a));
   const askTitles = [...missStories.values()].map((copies) => [...copies].sort(newestFirst)[0]);
   const copiesOf = (title) => missStories.get(classifyKeyFor(title));
 
@@ -15467,7 +15478,7 @@ async function handleRelayRequest(req, res) {
         return res.end(JSON.stringify({ error: 'Feed deprecated' }));
       }
       // The allowlist names hosts, not services: only their default ports.
-      if (!RSS_ALLOWED_DOMAINS.has(parsed.hostname) || parsed.port !== '') {
+      if (!isRelayRssAllowedDomain(parsed.hostname) || parsed.port !== '') {
         recordRelayOutcome('rss', 'terminalFailure');
         res.writeHead(403, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ error: 'Domain not allowed on Railway proxy' }));
@@ -15691,7 +15702,7 @@ async function handleRelayRequest(req, res) {
               return sendError(502, 'Malformed redirect');
             }
             const redirectUrl = redirectTarget.href;
-            if (!RSS_ALLOWED_DOMAINS.has(redirectTarget.hostname) || !RSS_ALLOWED_PROTOCOLS.has(redirectTarget.protocol) || redirectTarget.port !== '') {
+            if (!isRelayRssAllowedDomain(redirectTarget.hostname) || !RSS_ALLOWED_PROTOCOLS.has(redirectTarget.protocol) || redirectTarget.port !== '') {
               return sendError(403, 'Redirect to disallowed domain');
             }
             logThrottled('log', `rss-redirect:${feedUrl}:${redirectUrl}`, `[Relay] Following redirect to: ${redirectUrl}`);

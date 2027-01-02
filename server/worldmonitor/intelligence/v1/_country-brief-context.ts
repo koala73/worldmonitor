@@ -21,6 +21,7 @@ import { isBriefRelevantTitle } from '../../../../shared/brief-relevance.js';
 import { headlineWithoutPublisher } from '../../../../shared/headline-publisher.js';
 
 const DIGEST_KEY_EN = 'news:digest:v1:full:en';
+const ALERT_POOL_KEY_EN = 'news:alert-pool:v2:full';
 const MAX_GROUNDING_ITEMS = 15;
 const MAX_SOURCES = 6;
 const MAX_CONTEXT_CHARS = 4000;
@@ -166,6 +167,7 @@ export function buildSharedCountryContext(
   digest: unknown,
   countryCode: string,
   revokedUrls: ReadonlySet<string> = new Set(),
+  alertPool?: unknown,
 ): SharedCountryContext {
   // #7084: the stored digest body is deliberately UNFILTERED so a lifted
   // revocation restores its items, which means every reader of
@@ -173,12 +175,6 @@ export function buildSharedCountryContext(
   // it here published a revoked URL in this brief's `sources[]` — and the brief
   // is cached for 6h, so it outlived the digest's own TTL.
   const revokedCitations = citedForms(revokedUrls);
-  const allItems = filterRevokedUrls(flattenDigest(digest), revokedUrls).kept.filter(
-    (item) => typeof item.title === 'string' && item.title.length > 0
-      && (revokedCitations.size === 0 || !revokedCitations.has(normalizeUrl(item.link ?? item.url))),
-  );
-  if (allItems.length === 0) return EMPTY_CONTEXT;
-
   // Country matching is the shared matcher (shared/country-mention.js):
   // display names, aliases and case-sensitive demonyms, bare ISO codes only
   // for the allowlist. The local copy this replaced matched every uppercase
@@ -188,16 +184,65 @@ export function buildSharedCountryContext(
   const terms = countryMentionTerms(countryCode);
   // Sports, entertainment and awards items mention a country without saying
   // anything about its situation (shared/brief-relevance.js).
-  const countryItems = allItems.filter((item) => {
-    const text = `${typeof item.title === 'string' ? item.title : ''}\n\n${typeof item.snippet === 'string' ? item.snippet : ''}`;
-    return mentionsCountry(text, terms) && isBriefRelevantTitle(item.title);
-  });
+  const seenUrls = new Set<string>();
+  const collectCountryMatches = (raw: unknown): DigestItemForBrief[] => {
+    const out: DigestItemForBrief[] = [];
+    for (const item of flattenDigest(raw)) {
+      if (typeof item.title !== 'string' || item.title.length === 0) continue;
+      const text = `${item.title}\n\n${typeof item.snippet === 'string' ? item.snippet : ''}`;
+      if (!mentionsCountry(text, terms) || !isBriefRelevantTitle(item.title)) continue;
+      const normalized = normalizeUrl(item.link ?? item.url);
+      if (normalized) {
+        if (seenUrls.has(normalized)) continue;
+        if (revokedCitations.size > 0 && revokedCitations.has(normalized)) continue;
+        seenUrls.add(normalized);
+      }
+      out.push(item);
+    }
+    return filterRevokedUrls(out, revokedUrls).kept;
+  };
+  const digestMatches = collectCountryMatches(digest);
+  const poolMatches = collectCountryMatches(alertPool);
 
   // No relevant country match → no grounding. The old fallback to top global
   // items produced briefs that read as claims about a country no headline
   // covered; the handler's empty path is the honest answer.
-  if (countryItems.length === 0) return EMPTY_CONTEXT;
-  const groundingItems = countryItems.slice(0, MAX_GROUNDING_ITEMS);
+  if (digestMatches.length === 0 && poolMatches.length === 0) return EMPTY_CONTEXT;
+
+  // Reserve source and headline slots for relevant unserved alert-pool items so
+  // high-volume countries (>=15 digest items) still surface fresh unserved news.
+  let groundingItems: DigestItemForBrief[];
+  let reservedHeadlineCount = 0;
+  if (poolMatches.length === 0) {
+    groundingItems = digestMatches.slice(0, MAX_GROUNDING_ITEMS);
+  } else if (digestMatches.length === 0) {
+    groundingItems = poolMatches.slice(0, MAX_GROUNDING_ITEMS);
+    reservedHeadlineCount = Math.min(groundingItems.length, 5);
+  } else {
+    const leadPoolCount = Math.min(poolMatches.length, 2);
+    const leadDigestCount = Math.min(digestMatches.length, MAX_SOURCES - leadPoolCount);
+    const totalPoolTarget = Math.min(poolMatches.length, 5);
+    const remainingDigest = digestMatches.slice(leadDigestCount);
+    const remainingPool = poolMatches.slice(leadPoolCount);
+    const extraPoolCount = Math.min(remainingPool.length, totalPoolTarget - leadPoolCount);
+    const extraDigestCount = Math.min(
+      remainingDigest.length,
+      Math.max(0, MAX_GROUNDING_ITEMS - leadDigestCount - leadPoolCount - extraPoolCount),
+    );
+    groundingItems = [
+      ...digestMatches.slice(0, leadDigestCount),
+      ...poolMatches.slice(0, leadPoolCount),
+      ...remainingPool.slice(0, extraPoolCount),
+      ...remainingDigest.slice(0, extraDigestCount),
+    ];
+    reservedHeadlineCount = leadDigestCount + totalPoolTarget;
+    if (groundingItems.length < MAX_GROUNDING_ITEMS) {
+      const restDigest = remainingDigest.slice(extraDigestCount);
+      const restPool = remainingPool.slice(extraPoolCount);
+      groundingItems.push(...restDigest, ...restPool);
+      groundingItems = groundingItems.slice(0, MAX_GROUNDING_ITEMS);
+    }
+  }
   const sources = collectBriefSources(groundingItems);
   const sourceLines = sources.length > 0 ? ['Brief source articles:', ...briefSourceContextLines(sources)] : [];
   // Digest titles are feed-derived and land one-per-line under a 'Headlines:'
@@ -208,18 +253,41 @@ export function buildSharedCountryContext(
   // JSON.stringify escapes the newline.)
   const headlineLines = groundingItems
     .map((item) => (typeof item.title === 'string'
-      ? sanitizeForPromptLine(headlineWithoutPublisher(item.title, String(item.link ?? item.url ?? ''), String(item.source ?? '')))
+      ? clipText(
+        sanitizeForPromptLine(headlineWithoutPublisher(item.title, String(item.link ?? item.url ?? ''), String(item.source ?? ''))),
+        160,
+      )
       : ''))
     .filter(Boolean);
-  const contextSnapshot = [...sourceLines, 'Headlines:', ...headlineLines].join('\n').slice(0, MAX_CONTEXT_CHARS);
+  // Reserve room for the Headlines block (at minimum the lead + reserved pool
+  // headlines) before packing Source lines, so long Google News URLs cannot
+  // push reserved alert-pool headlines past MAX_CONTEXT_CHARS while `sources`
+  // keeps every full URL untouched.
+  const minReservedHeadlines = reservedHeadlineCount > 0
+    ? Math.min(headlineLines.length, reservedHeadlineCount)
+    : Math.min(headlineLines.length, 6);
+  const minHeadlinesChars = ['Headlines:', ...headlineLines.slice(0, minReservedHeadlines)].join('\n').length;
+  const maxSourceChars = Math.max(0, MAX_CONTEXT_CHARS - minHeadlinesChars - 1);
+  const fittedSourceLines: string[] = [];
+  if (sourceLines.length > 1) {
+    let used = sourceLines[0]!.length;
+    for (let i = 1; i < sourceLines.length; i += 1) {
+      const next = sourceLines[i]!;
+      if (used + 1 + next.length > maxSourceChars) break;
+      if (fittedSourceLines.length === 0) fittedSourceLines.push(sourceLines[0]!);
+      fittedSourceLines.push(next);
+      used += 1 + next.length;
+    }
+  }
+  const contextSnapshot = [...fittedSourceLines, 'Headlines:', ...headlineLines].join('\n').slice(0, MAX_CONTEXT_CHARS);
   return { contextSnapshot, sources };
 }
 
-/** Read the shared digest and build country grounding. Failure → empty context (brief still generates). */
 export async function fetchSharedCountryContext(countryCode: string): Promise<SharedCountryContext> {
   try {
-    const [digest, revoked] = await Promise.all([
+    const [digest, alertPool, revoked] = await Promise.all([
       getCachedJson(DIGEST_KEY_EN, true),
+      getCachedJson(ALERT_POOL_KEY_EN, true).catch(() => null),
       // Fresh, not memoized: a set from before a new SADD would ground a brief
       // that the serve-time check then has to discard and pay to rebuild.
       readRevokedUrlSet({ fresh: true }),
@@ -228,7 +296,7 @@ export async function fetchSharedCountryContext(countryCode: string): Promise<Sh
     // endpoint's own replay tiers: this brief is cached for 6h, so grounding it
     // on content we could not check would outlive the incident that caused it.
     if (!revoked.readable) return EMPTY_CONTEXT;
-    return buildSharedCountryContext(digest, countryCode, revoked.urls);
+    return buildSharedCountryContext(digest, countryCode, revoked.urls, alertPool);
   } catch {
     return EMPTY_CONTEXT;
   }

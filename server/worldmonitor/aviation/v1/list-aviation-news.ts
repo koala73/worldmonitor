@@ -1,4 +1,4 @@
-import { XMLValidator } from 'fast-xml-parser';
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type {
     ServerContext,
     ListAviationNewsRequest,
@@ -11,8 +11,47 @@ import { captureSilentError } from '../../../../api/_sentry-edge.js';
 import { cachedFetchJson } from '../../../_shared/redis';
 import { CHROME_UA } from '../../../_shared/constants';
 import { markNoStoreFallbackResponse } from '../../../_shared/response-headers';
-import { parseStringArray, xmlParser } from './_shared';
+import { parseStringArray } from './_shared';
 import { incrementProviderCounter } from './_counters';
+
+const newsXmlParser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
+
+function xmlText(value: unknown): string {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number') return String(value);
+    if (value && typeof value === 'object') {
+        const text = (value as Record<string, unknown>)['#text'];
+        if (typeof text === 'string') return text;
+        if (typeof text === 'number') return String(text);
+    }
+    return '';
+}
+
+function extractFeedLink(linkNode: unknown, guidNode: unknown): string {
+    if (typeof linkNode === 'string') {
+        const trimmed = linkNode.trim();
+        if (trimmed) return trimmed;
+    }
+    const candidates = Array.isArray(linkNode) ? linkNode : (linkNode && typeof linkNode === 'object' ? [linkNode] : []);
+    let fallback = '';
+    for (const node of candidates) {
+        if (typeof node === 'string') {
+            const trimmed = node.trim();
+            if (trimmed) return trimmed;
+            continue;
+        }
+        if (!node || typeof node !== 'object') continue;
+        const rec = node as Record<string, unknown>;
+        const href = typeof rec['@_href'] === 'string' ? rec['@_href'].trim() : '';
+        const candidate = href || xmlText(rec).trim();
+        if (!candidate) continue;
+        if (!fallback) fallback = candidate;
+        const rel = typeof rec['@_rel'] === 'string' ? rec['@_rel'].toLowerCase() : '';
+        if (!rel || rel === 'alternate') return candidate;
+    }
+    if (fallback) return fallback;
+    return xmlText(guidNode).trim();
+}
 
 const CACHE_TTL = 900; // 15 minutes
 
@@ -39,7 +78,7 @@ interface RssItem {
 function parseRssItems(xml: string, sourceName: string): RssItem[] | null {
     try {
         if (XMLValidator.validate(xml) !== true) return null;
-        const parsed = xmlParser.parse(xml);
+        const parsed = newsXmlParser.parse(xml);
         const channel = parsed?.rss?.channel ?? parsed?.feed;
         if (channel == null) return null;
         const rawItems: unknown[] = Array.isArray(channel.item) ? channel.item
@@ -49,10 +88,10 @@ function parseRssItems(xml: string, sourceName: string): RssItem[] | null {
 
         // Bound matching text and serialized records: 270 x 3KiB stays below the local cache limit.
         return rawItems.slice(0, 30).map((item: any) => ({
-            title: String(item?.title ?? '').trim().slice(0, 512),
-            link: typeof (item?.link ?? item?.guid) === 'string' ? (item.link ?? item.guid).trim() : '',
-            pubDate: String(item?.pubDate ?? item?.published ?? item?.updated ?? '').trim().slice(0, 128),
-            description: String(item?.description ?? item?.summary ?? item?.content ?? '').trim().slice(0, 2048),
+            title: xmlText(item?.title).trim().slice(0, 512),
+            link: extractFeedLink(item?.link, item?.guid),
+            pubDate: (xmlText(item?.pubDate).trim() || xmlText(item?.published).trim() || xmlText(item?.updated).trim()).slice(0, 128),
+            description: (xmlText(item?.description).trim() || xmlText(item?.summary).trim() || xmlText(item?.content).trim()).slice(0, 2048),
             _source: sourceName,
         })).filter(item => item.link.length > 0 && item.link.length <= 2048 && TEXT_ENCODER.encode(JSON.stringify(item)).byteLength <= 3072);
     } catch {

@@ -132,7 +132,7 @@ message Incident {
   string title = 3;
   string summary = 4;
   string original_language = 5;
-  // civil_unrest, security_threat, transport_disruption, infrastructure_outage, hazard_weather, public_health, industrial_accident, official_advisory, or unknown.
+  // civil_unrest, security_threat, transport_disruption, traffic_accident, fire, infrastructure_outage, hazard_weather, public_health, industrial_accident, official_advisory, or unknown.
   string incident_class = 6;
   // critical, high, medium, low, or unknown.
   string severity = 7;

@@ -22,6 +22,11 @@ export const PAGE_SHADOW_YES_BAR = 0.5;
 export const PAGE_SHADOW_MIN_DAYS = 7;
 export const PAGE_SHADOW_TARGET_DAYS = 14;
 export const PAGE_SHADOW_MAX_LOSS_SHARE = 0.05;
+/** PR #13177 merged 2026-12-30 19:02:11 UTC; the trial needs NEWS_PAGE_SHADOW_UNTIL set on ais-relay. */
+export const PAGE_SHADOW_MERGED_AT_MS = Date.parse("2026-12-30T19:02:11Z");
+/** One day to switch the trial on before the readout reports it as never started. */
+export const PAGE_SHADOW_START_GRACE_MS = DAY_MS;
+export const PAGE_SHADOW_START_OVERDUE_MS = PAGE_SHADOW_MERGED_AT_MS + PAGE_SHADOW_START_GRACE_MS;
 const SAMPLE_HEADLINE_LIMIT = 10;
 const DAILY_TABLE_LIMIT = 14;
 
@@ -96,11 +101,28 @@ function fmtUtcShort(ts: number): string {
   return `${new Date(ts).toISOString().slice(5, 16).replace("T", " ")}Z`;
 }
 
+/** The ledger keeps only the latest snapshot; this survives the Redis log's 30-day TTL. */
+interface PageShadowReadoutSnapshot {
+  started?: boolean;
+}
+
 export function evaluateCriticalPageShadow(
   result: AdapterResult<PageShadowSnapshot>,
-  opts: { period: string; date: string; now: number; questionSet?: string },
+  opts: {
+    period: string;
+    date: string;
+    now: number;
+    questionSet?: string;
+    previousSnapshot?: unknown;
+  },
 ): SpecEvaluation {
   const questionSet = opts.questionSet ?? PAGE_SHADOW_QUESTION_SET;
+  const alreadyStarted = Boolean((opts.previousSnapshot as PageShadowReadoutSnapshot | undefined)?.started);
+  const startOverdue = !alreadyStarted && opts.now >= PAGE_SHADOW_START_OVERDUE_MS;
+  const notStartedCause =
+    "No classify:page-shadow:v1 rows 24h+ after PR #13177 merged; check NEWS_PAGE_SHADOW_UNTIL (future UTC date) and OPENROUTER_API_KEY on ais-relay";
+  const notStartedFix =
+    "Set NEWS_PAGE_SHADOW_UNTIL on ais-relay (production) to a future UTC date, about 14 days out, and confirm OPENROUTER_API_KEY is set";
 
   if (result.error || !result.value) {
     const errMsg = result.error?.message ?? "critical page shadow Redis read failed";
@@ -127,6 +149,9 @@ export function evaluateCriticalPageShadow(
           summary: errMsg,
         },
       ],
+      // Carry the start marker through failed reads: the ledger keeps only eight
+      // prior rows, so a gap of failed reads must not forget a trial that ran.
+      snapshot: { started: alreadyStarted } satisfies PageShadowReadoutSnapshot,
       detailSlots: [
         {
           kind: "alert_card",
@@ -156,7 +181,9 @@ export function evaluateCriticalPageShadow(
       evaluatedAt: opts.now,
       verdict: "INCONCLUSIVE",
       phase: "running",
-      needsAction: false,
+      needsAction: startOverdue,
+      nextAction: startOverdue ? notStartedFix : undefined,
+      cause: startOverdue ? notStartedCause : undefined,
       primaryLabel: "Shadow loss rate",
       primaryValue: "not started",
       primaryNumeric: null,
@@ -170,6 +197,13 @@ export function evaluateCriticalPageShadow(
           triggered: false,
           immediateAlert: true,
           summary: "Trial not started yet",
+        },
+        {
+          id: "trial_not_started",
+          label: "Trial has not started since merge",
+          severity: "amber",
+          triggered: startOverdue,
+          summary: startOverdue ? notStartedCause : "Trial not started yet",
         },
         {
           id: "stalled_ingestion",
@@ -186,6 +220,7 @@ export function evaluateCriticalPageShadow(
           summary: "None",
         },
       ],
+      snapshot: { started: alreadyStarted } satisfies PageShadowReadoutSnapshot,
       detailSlots: [
         {
           kind: "note",
@@ -249,6 +284,13 @@ export function evaluateCriticalPageShadow(
       summary: `${fmtPct(lossShare)} (${(snap.totalFailed + snap.totalSkipped).toLocaleString("en-US")} of ${(snap.totalAsked + snap.totalSkipped).toLocaleString("en-US")})`,
     },
     {
+      id: "trial_not_started",
+      label: "Trial has not started since merge",
+      severity: "amber",
+      triggered: false,
+      summary: "Trial started",
+    },
+    {
       id: "stalled_ingestion",
       label: "Zero headlines asked yesterday",
       severity: "amber",
@@ -274,6 +316,9 @@ export function evaluateCriticalPageShadow(
         : `${snap.rows.length.toLocaleString("en-US")} rows clean`,
     },
   ];
+
+  const truncatedSummary = () =>
+    guardrails.find((g) => g.id === "truncated_read")?.summary ?? "";
 
   const immediateAlerts: ImmediateAlertTrigger[] = [];
   if (lossOverCap) {
@@ -312,7 +357,7 @@ export function evaluateCriticalPageShadow(
         : "Check ais-relay [page-shadow] logs and NEWS_PAGE_SHADOW_UNTIL";
   } else if (hasReadIssue) {
     needsAction = true;
-    cause = guardrails[2]!.summary;
+    cause = truncatedSummary();
     nextAction = "Inspect classify:page-shadow:v1 list size or malformed rows before scoring";
   }
 
@@ -323,7 +368,7 @@ export function evaluateCriticalPageShadow(
       label: "Partial shadow read",
       severity: "amber",
       lines: [
-        `Disagreement counts below are partial: ${guardrails[2]!.summary}.`,
+        `Disagreement counts below are partial: ${truncatedSummary()}.`,
       ],
     });
   }
@@ -441,6 +486,7 @@ export function evaluateCriticalPageShadow(
     windowProgress: `${daysElapsed.toFixed(1)}/${PAGE_SHADOW_TARGET_DAYS}d`,
     guardrails,
     snapshot: {
+      started: true,
       daysElapsed: Number(daysElapsed.toFixed(2)),
       totalAsked: snap.totalAsked,
       totalFailed: snap.totalFailed,
@@ -470,6 +516,11 @@ export const criticalPageShadowSpec: ReadoutSpecDefinition = {
       label: "Headlines without model decision (>5%)",
       severity: "red",
       immediateAlert: true,
+    },
+    {
+      id: "trial_not_started",
+      label: "Trial has not started since merge",
+      severity: "amber",
     },
     {
       id: "stalled_ingestion",
@@ -507,6 +558,7 @@ export const criticalPageShadowSpec: ReadoutSpecDefinition = {
       period: ctx.period,
       date: ctx.date,
       now: ctx.now,
+      previousSnapshot: ctx.previousSnapshot,
     });
   },
 };

@@ -56,10 +56,10 @@ const FRENCH_MONTH = /(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septem
 const FRENCH_MONTH_NAMES = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'] as const;
 const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.source}\s+((?:19|20)\d{2})\b`);
 const FRENCH_TRIAL_MONTH_RE = new RegExp(
-  String.raw`\b(?:ser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)|bientot jugee?s?|va comparaitre|doit comparaitre|comparait(?:ra|ront)? (?:devant|au tribunal|en correctionnelle)|confrontee?s? a ses manquements au tribunal)\b`,
+  String.raw`\b(?:ser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)|bientot jugee?s?|va comparaitre|doit comparaitre|comparait(?:ra|ront)? (?:devant|au tribunal|en correctionnelle)|confrontee?s? a ses manquements au tribunal|les grands proces(?: et (?:les )?decisions de justice)? attendue?s? en 20\d{2})\b`,
 );
 const FRENCH_COURTHOUSE_EMERGENCY_RE =
-  /\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|(?:ouvre|ouvrent|ouvert) le feu|fusillade|coups? de feu|coups? de couteau|poignardee?s?|incendie)\b.{0,25}\b(?:au|du|dans le|devant le) tribunal\b|\btribunal(?:\s+(?:judiciaire|correctionnel|administratif|de commerce|de grande instance))?(?:\s+(?:de|du|des|d')\s*(?:(?:la|le|les)\s+)?[a-z'-]+){0,2}\s+(?:(?:est|a ete|en cours d')\s*)?(?:evacuee?s?|evacuation|en flammes|en feu|sous alerte(?: a la bombe)?|visee? par|frappee? par|touchee? par)\b/;
+  /(?<!\bpour\s+(?:un|une|des|la|le|l'|son|sa|ses)\s+(?:fausse\s+)?)\b(?:evacuee?s?|evacuation|alerte a la bombe|colis suspect|(?:ouvre|ouvrent|ouvert) le feu|fusillade|coups? de feu|coups? de couteau|poignardee?s?|incendie)\b[^.!?;:]{0,45}\b(?:au|du|dans le|devant le) (?:tribunal|palais de justice)\b|\b(?:tribunal|palais de justice)(?:\s+(?:judiciaire|correctionnel|administratif|de commerce|de grande instance))?(?:\s+(?:de|du|des|d')\s*(?:(?:la|le|les)\s+)?[a-z'-]+){0,2}\s+(?:(?:est|a ete|en cours d')\s*)?(?:evacuee?s?|evacuation|en flammes|en feu|sous alerte(?: a la bombe)?|visee? par|frappee? par|touchee? par)\b/;
 const FRENCH_MONTHS_AFTER_RE =
   /\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|[2-9]|\d{2,})\s+mois(?:\s+a la rue)?\s+apres\b/;
 const FRENCH_NEW_INCIDENT_AFTER_PAST_RE =
@@ -85,6 +85,12 @@ const FRENCH_LIVE_EMERGENCY_TITLE_RE =
 const FRENCH_TRIBUTE_RE = /(?:^\s*un hommage(?: rendu)?\b|\bceremonie d'hommage\b)/;
 const FRENCH_TRIBUTE_EMERGENCY_RE =
   /\b(?:interrompue? par|perturbee? par|eclate|vise(?:nt|e)?|frappe(?:nt|e)?)\b|\b(?:alerte a la bombe|colis suspect|fuite de gaz|fuite chimique|effondrement|evacuation|evacuee?s?|en flammes|hospitalisee?s?)\b|\b(?:fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|attaque(?: au couteau)?|coups? de couteau|a l'arme blanche|attentat|braquage|prise d'otage|explosion|incendie)\b.{0,30}\b(?:lors d'|au cours d'|pendant |en marge d'|a (?:la |l')?)(?:une |la )?(?:ceremonie d')?hommage\b/;
+// Foreign armed-conflict and military-operation dispatches belong to geopolitical conflict feeds,
+// not civil public-safety incident reporting.
+const FRENCH_ARMED_CONFLICT_TITLE_RE =
+  /(?:^\s*guerre (?:en ukraine|au moyen-orient|a gaza|dans la bande de gaza|au liban|au soudan|en syrie|en iran|en israel|entre )\b|\b(?:(?<!pour (?:un|le) )cessez-le-feu|frappes? (?:aeriennes?|israeliennes?|russes?|iraniennes?|de drones?)|bombardements? (?:de l'armee|aeriens?|russes?|israeliens?)|(?:les etats-unis|israel|la russie|l'iran) (?:et (?:israel|les etats-unis) )?frappe(?:nt)?\b|\d+\s+combattants? (?:ont ete )?tues?|combattants? tues? (?:par|d'apres) l'armee)\b)/;
+const FRENCH_DOMESTIC_CIVIL_EMERGENCY_RE =
+  /\b(?:manifestations?|rassemblements?|corteges?|blocages?|greves?|heurts|affrontements|alerte a la bombe|colis suspect)\b/;
 
 const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
 const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
@@ -208,13 +214,35 @@ const FRENCH_FOLLOWUP_RE =
 // d'être"), and a past date is testimony.
 const FRENCH_VIOLENCE_RE =
   /\b(?:coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|(?:blesse|touche|tue)e?s? par balles?|blesse .{1,40} par balles?|tirs? (?:au fusil|contre (?:les|des) policiers)|braquage|vol a main armee|braquee?s?.{0,50}sequestree?s?|coups? de couteau|a l'arme blanche|poignardee?s?|(?:policiers?|pompiers?|gendarmes?|agents?|passants?|homme|femme) (?:ont ete |a ete )?agressee?s?|(?<!(?:(?<!vien(?:t|nent) d')\betre|\betes) )agressee?s? (?:en (?:plein )?centre-ville|dans la rue|par un individu)(?! (?:en (?:19|20)\d{2}|il y a (?:une?|deux|trois|\d+) (?:ans?|annees?|mois))\b))\b/;
+const FRENCH_INDUSTRIAL_FIRE_SITE_RE =
+  /\b(?:usines?|entrepots?|raffineries?|sites? seveso|sites? industriels?|zones? industrielles?|depots? (?:petroliers?|de carburant)|centrales? (?:nucleaires?|electriques?|thermiques?))\b/;
+const ENGLISH_INDUSTRIAL_FIRE_RE =
+  /\b(?:fire|blaze)\b.{0,35}\b(?:factory|refinery|warehouse|chemical plant|industrial plant|industrial park|industrial site|manufacturing plant|power plant|nuclear plant|oil terminal|fuel depot)\b/;
+const FRENCH_NON_FIRE_RE =
+  /\b(?:(?:coups?|echange|tirs?|ouvre|ouvrent|ouvert|cessez-le|sous le) (?:de )?feu|feu (?:vert|rouge|orange|tricolore|d'artifice|de signalisation)|(?:bornes?|bouches?|poteaux?|lances?|camions?|detecteurs?|alarmes?|exercices?|normes?|risques?|portes? coupe)[- ]?(?:d[' ])?incendie)\b/g;
 const FRENCH_FIRE_RE =
-  /\b(?:incendie criminel|(?:incendie|feu) (?:ravage|detruit|embrase|se declare)|feu de (?:bateaux?|navires?|maison|garage|voiture)|(?:prend|prennent|pris) feu|(?:devoree?s?|detruite?s?|ravagee?s?|embrasee?s?) par les flammes|en flammes)\b/;
+  /\b(?:incendie criminel|(?:incendie|feu) (?:ravage|detruit|endommage|embrase|frappe|touche|se declare|se declenche)|feu (?:de |d[' ]?)(?:habitation|immeuble|maison|appartement|garage|voiture|vehicule|camion|bus|poids lourd|bateaux?|navires?|ferme|hangar|toiture|cheminee|local|locaux|commerce|restaurant)|(?:prend|prennent|pris) feu|(?:devoree?s?|detruite?s?|ravagee?s?|endommagee?s?|embrasee?s?) par les flammes|proie des flammes|en flammes|en feu|(?:eteindre|lutter contre|maitriser) un(?: [a-z'-]+)? incendie|(?:morts?|decedee?s?|decede(?:nt)?|tuee?s?|blessee?s?|sauvee?s?|evacuee?s?|intoxiquee?s?) (?:dans|par|lors d[' ]|d[' ])(?:un |l[' ])?incendie)\b/;
 const FRENCH_FIRE_SITE_RE =
-  /\b(?:ports?|bateaux?|navires?|immeubles?|maisons?|appartements?|garages?|usines?|entrepots?|batiments?|ecoles?|hotels?|voitures?|vehicules?)\b/;
+  /\b(?:ports?|bateaux?|navires?|immeubles?|maisons?|habitations?|logements?|appartements?|garages?|batiments?|ecoles?|lycees?|colleges?|hotels?|restaurants?|commerces?|magasins?|pharmacies?|eglises?|fermes?|hangars?|cellules?|locaux|voitures?|vehicules?|camions?|bus|poids lourds?)\b/;
+const ENGLISH_NON_FIRE_RE =
+  /\b(?:(?:open(?:s|ed|ing)?|return(?:s|ed|ing)?|exchang(?:e|es|ed|ing)|under|cross|cease|friendly|rapid|gun|draw(?:s|ing)?|line of) fire|shots? fired|fire (?:crews?|fighters?|dept\.?|department|officials?|chief|marshals?|rescue|ems|paramedics?|stations?|trucks?|engines?|responders?|personnel|units?|district|bureau|captain|spokesperson|battalion|service|hydrants?|alarms? (?:test|drill)|drills?|safety|prevention)|fire and rescue)\b/g;
+const WILDFIRE_OR_UTILITY_FIRE_RE =
+  /\b(?:wildfires?|brush fires?|forest fires?|grass fires?|bushfires?|marsh fires?|peat fires?|moorland fires?|forets?|vegetation|broussailles|maquis|garrigue|pinede|substation|transformateurs?)\b/;
+const ENGLISH_FIRE_RE =
+  /\b(?:(?:house|home|apartment|condo|residential|structure|building|commercial|business|office|school|church|hotel|motel|restaurant|store|shop|mall|bar|barn|shed|garage|porch|roof|attic|basement|kitchen|chimney|mobile home|trailer|dorm|hospital|clinic|nursing home|prison|jail|boat|ship|marina|dock|car|vehicle|bus|truck|semi(?:-?truck)?|18-wheeler|tractor-trailer|suv|van|rv|camper|dumpster|scrapyard|junkyard|tire|multi-alarm|[2-5]-alarm|deadly|fatal|massive|major|large|overnight|early-morning|new year(?:'s)?(?: eve| day)?|christmas(?: eve)?) (?:structure )?(?:fire|blaze|inferno)|(?:fire|blaze|inferno) (?:(?:at|in|on|near) (?:[a-z0-9'.-]+ ){1,4})?(?:destroys?|damages?|guts?|engulfs?|rips? through|tears? through|breaks? out|erupts?|burns?|ravages?|leaves?|displaces?|kills?|injures?|forces? evacuation|prompts? evacuation|closes?|shuts? down|blocks?|reported (?:at|in|on|near))|(?:catches?|caught|bursts?|burst|goes?|went|up in|engulfed in|destroyed by|damaged by|gutted by|ravaged by) (?:fire|flames)|(?:battle|battling|battled|fight|fighting|fought|extinguish(?:ed|ing)?|put(?:ting)? out|knock(?:ed|ing)? down|contain(?:ed|ing)?|respond(?:s|ed|ing)? to) (?:(?:a|an|the) )?(?:[a-z0-9'-]+ ){0,3}(?:fire|blaze|inferno)|(?:dies?|died|dead|killed|injured|hurt|hospitalized|rescued|saved|evacuated|displaced) (?:in|after|following|from) (?:(?:a|an|the) )?(?:[a-z0-9'-]+ ){0,3}(?:fire|blaze|inferno)|arson|(?:house|home|apartment|building|garage|roof|car|vehicle|bus|truck|semi|boat|ship)\b.{0,30}\bon fire)\b/;
+const NON_TRAFFIC_ACCIDENT_RE =
+  /\b(?:(?:stock|market|crypto|bitcoin|housing|economic|financial|bank|system|server|app|software|computer|website|network|site|plane|aircraft|airplane|jet|airliner|helicopter|chopper|drone|rocket|spacecraft|boat|ship|ferry|train|amtrak|subway|metro|mid-?air) (?:crash(?:es|ed|ing)?|collision|wreck|accident)|(?:crash|collision|accident) (?:of|between|involving) (?:(?:a|an|two|three|\d+) )?(?:planes?|aircraft|airplanes?|jets?|airliners?|helicopters?|choppers?|boats?|ships?|vessels?|ferries|trains?|skiers?|snowboarders?)|crash course|gate[- ]?crash|train wreck|nervous wreck|shipwreck|(?:accident|collision|crash) (?:d[' ]|de |du |d[' ]un |d[' ]une )(?:avion|helicoptere|manege|chasse|ski|montagne|travail|chantier|domestique|bateau|navire|plongee|baignade|parapente|ascenseur|chute)|(?:avions?|airbus|boeing)\b.{0,35}\b(?:crash|ecrase|collision|frolent l'accident)|collision evitee)\b/g;
+const NON_ROAD_DOMAIN_RE =
+  /\b(?:mid-?air|pilots?|skiers?|snowboarders?|ski slopes?|on (?:the )?slopes?|trains?|amtrak|locomotives?|railcars?|subway|aircraft|airplanes?|planes?|airliners?|helicopters?|choppers?|jets?|boats?|ships?|vessels?|ferries|yachts?|canoes?|kayaks?|sailboats?|skydivers?|paragliders?)\b/;
+const ENGLISH_TRAFFIC_EXPLICIT_RE =
+  /\b(?:(?:car|auto|vehicle|motor vehicle|traffic|road|highway|interstate|freeway|motorcycle|bike|bicycle|truck|semi(?:-?truck)?|bus|suv|van|pickup|tractor-trailer|18-wheeler|single-vehicle|two-vehicle|three-vehicle|four-vehicle|multi-vehicle|\d+-vehicle|\d+-car|two-car|three-car|four-car|head-on|wrong-way|rear-end|hit-and-run|rollover|fiery|fatal|deadly) (?:crash|wreck|collision|pileup|accident)|(?:cars?|vehicles?|trucks?|buses?|motorcycles?|suvs?|semi(?:-?trucks?)?) collide(?:d|s)?|pileup|hit-and-run|(?:hit|struck|run over)(?:,? (?:and )?(?:killed|injured|hurt))? by (?:(?:a|an) )?(?:car|vehicle|truck|semi(?:-?truck)?|dump truck|pickup|suv|van|bus|driver|motorist|motorcycle|train)|(?:driver|motorist)\b.{0,35}\b(?:runs? over|crashes? into|plows? into|slams? into|(?:hits?|struck|strikes?) (?:(?:a|an|the|two|three|\d+) )?(?:pedestrian|cyclist|bicyclist|motorcyclist|child|boy|girl|teen|man|woman|person|people|officer|trooper|worker|runner|jogger|car|vehicle|truck|semi(?:-?truck)?|bus|suv|van|pickup|motorcycle|bike|bicycle|pole|tree|wall|building|house|home|bridge|guardrail|barrier|sign|train|deer))|(?:car|vehicle|bus|truck|semi(?:-?truck)?|suv|van|pickup|motorcycle|tractor-trailer|18-wheeler)\b.{0,35}\b(?:overturns?|overturned|rolls? over|rolled over|flips?|flipped|crashes? into|crashed into|plows? into|slams? into|ends? up on train tracks|veers? off|goes? off (?:the )?road)|(?:driver|motorist)\b.{0,30}\b(?:injured|killed|dead|hospitalized)\b.{0,30}\b(?:on (?:i-\d+|us[- ]\d+|route \d+|highway|interstate|freeway)|after (?:being )?(?:hit|struck)))\b/;
+const ENGLISH_TRAFFIC_CONTEXT_RE =
+  /\b(?:dead|deadly|dies?|died|killed|kills?|fatal|claims? life|fighting for life|critical|injured|injuries|hurt|wounded|hospitalized|airlifted|transported|patients?|victims?|trapped|pinned|extricated|dui|dwi|suspect sought|pedestrian|cyclist|motorcyclist|driver|passenger|car|vehicle|truck|semi|bus|suv|van|motorcycle|i-\d+|us[- ]\d+|route \d+|sr[- ]\d+|highway|interstate|freeway|parkway|turnpike|boulevard|intersection)\b/;
+const FRENCH_TRAFFIC_ACCIDENT_RE =
+  /\b(?:accidents? de la (?:route|circulation)|accidents? (?:routiers?|de voiture|de moto|de camion|de bus|de car|d'autocar)|carambolages?|chocs? fronta(?:l|ux)|chocs? fronto-latera(?:l|ux)|sorties? de route|delit de fuite|(?:accidents?|collisions?)\b.{0,45}\b(?:entre (?:deux|trois|quatre|\d+|plusieurs) (?:voitures?|vehicules?|camions?|motos?|deux-roues|poids lourds?)|entre une? (?:voiture|vehicule|camion|moto|fourgon|bus|scooter|velo|deux-roues)|impliquant (?:(?:un|une|deux|trois|\d+) )?(?:voitures?|vehicules?|camions?|poids lourds?|motos?|bus|transport)|avec une? (?:voiture|vehicule|camion|moto|poids lourd|bus|fourgon|sanglier|chevreuil|animal)|sur (?:l[' ]|la |le )?(?:autoroute|route|rocade|peripherique|chaussee|rond-point|penetrante|(?:rn|rd|rm|[adn]) ?\d+)|sous le tunnel|sur la ligne (?:de train|ferroviaire))|(?:grave |violent |terrible |dramatique |tragique |mortel )?accident(?: mortel)?\b.{0,45}\b(?:sur (?:l[' ]|la |le )?(?:autoroute|route|rocade|peripherique|penetrante|(?:rn|rd|rm|[adn]) ?\d+)|conducteur|conductrice|automobiliste|motard|pieton|cycliste|voiture|vehicule|camion|bus|car|desincarcere|sur le toit)|(?:conducteur|conductrice|automobiliste|motard|pieton|cycliste|voiture|vehicule|camion|bus|car)\b.{0,45}\b(?:desincarceree?s?|(?:tuee?s?|decedee?s?|blessee?s?) (?:dans|apres|lors d[' ])(?:un |l[' ])?accident)|(?:pietons?|cyclistes?|motards?|joggeu(?:r|se)s?|vehicules?(?: de police)?|voitures?)\b.{0,35}\b(?:mortellement )?(?:percutee?s?|renversee?s?|fauchee?s?)|(?:enfants?|fillettes?|garcons?|hommes?|femmes?|passants?|livreurs?|conducteurs?|automobilistes?|mere|fils|eleves?|collegiens?|lyceens?)\b.{0,35}\b(?:mortellement )?(?:percutee?s?|renversee?s?|fauchee?s?)(?: (?:en voiture|a velo|a pied|sur (?:le|la|un) [a-z'-]+))? par\b|(?:percute|fauche|emboutit)\b.{0,40}\b(?:(?:un|une|des|le|la|les|l[' ]) )?(?:pieton|cycliste|motard|joggeu(?:r|se)|enfant|livreur|voiture|vehicule|camion|remorque|tracteur|poteau|mur|borne|animal|sanglier|chevreuil|arbre|glissiere|immeuble|maison)|renverse\b.{0,30}\b(?:(?:un|une|des|le|la|les|l[' ]) )?(?:pieton|cycliste|motard|joggeu(?:r|se)|enfant|livreur|passant|eleve|collegien|lyceen)|(?:voiture|vehicule|camion|poids lourd|bus|car|fourgon|moto|motard|conducteur|automobiliste)\b.{0,30}\b(?<!\bse )heurte\b|(?:voiture|vehicule|camion|poids lourd|bus|car|fourgon|automobiliste)\b.{0,55}\b(?:sur le toit|quitte la route|sort de la route|rentre dans (?:un |le )?mur|s'encastre|se couche|se renverse|accidentee?))\b/;
 const FRENCH_TRAFFIC_QUEUE_RE = /\b(?:km|kilometres?) de bouchons?\b/;
 const FRENCH_TRANSPORT_RE =
-  /\b(?:trafic ferroviaire|circulation|trains?|metros?|trams?|tramways?|funiculaires?|lignes?|routes?|autoroutes?|[adn]\d+|tunnels?|ponts?)\b.{0,48}\b(?:coupe|ferme|bloque|perturbe|interrompu|suspendu)e?s?\b|\b(?:fermeture (?:du|des|de la) (?:tunnel|pont|route|gare)|avions?.{0,30}collision|collision.{0,30}avions?)\b/;
+  /\b(?:trafic ferroviaire|circulation|trains?|metros?|trams?|tramways?|funiculaires?|lignes?|routes?|autoroutes?|[adn]\d+|tunnels?|ponts?)\b.{0,48}\b(?:coupe|ferme|bloque|perturbe|interrompu|suspendu)e?s?\b|\b(?:fermeture (?:du|des|de la|de l[' ]?) ?(?:tunnel|pont|route|autoroute|gare)|avions?.{0,30}collision|collision.{0,30}avions?)\b/;
 const FRENCH_WEATHER_BACKGROUND_RE =
   /\b(?:tempete|seisme) (?:politique|electoral|mediatique|financier)|\bavalanche de (?:critiques|reactions|messages)|\b(?:possible tempete|vers une tempete|a quoi s'attendre|pourrait .{0,25}tempete|apres (?:la|une) canicule|canicule de (?:juin|juillet|aout).{0,36}surmortalite|previsions? meteo|risque d[e']|attendue?s?|annoncee?s?|envisagee?s?|prevue?s?|pour demain|semaine prochaine)\b/;
 const HEAT_BONUS_RE = /\bprimes? (?:de )?[«"']?\s*canicule\b/g;
@@ -261,7 +289,7 @@ const CLASS_RULES: ReadonlyArray<{ readonly incidentClass: IncidentClass; readon
   {
     incidentClass: 'industrial_accident',
     pattern:
-      /\b(?:chemical leak|fuite chimique|fuite de gaz|gas leak|warehouse fire|incendie d[' ]?entrepot|industrial fire|incendie industriel|factory explosion|explosion d[' ]?usine|seveso|toxic plume|nuage toxique|hazmat|oil spill|maree noire|refinery fire|nuclear incident)\b/,
+      /\b(?:chemical leak|fuite chimique|fuite de gaz|gas leak|carbon monoxide (?:leak|poisoning|emergency|exposure|incident|evacuation)|(?:intoxication au|fuite de) monoxyde de carbone|warehouse fire|incendie d[' ]?entrepot|feu d[' ]?(?:entrepot|usine)|feu de raffinerie|industrial fire|incendie industriel|factory fire|plant fire|factory explosion|explosion d[' ]?usine|explosion\b.{0,35}\b(?:factory|refinery|warehouse|chemical plant|industrial plant|industrial park|industrial site|manufacturing plant|power plant|nuclear plant|oil terminal|fuel depot)|oil tank\b.{0,35}\b(?:fire|flames|explosion|leak|spill)|seveso|toxic plume|nuage toxique|hazmat|oil spill|maree noire|refinery fire|nuclear incident)\b/,
   },
   {
     incidentClass: 'hazard_weather',
@@ -559,24 +587,62 @@ function isScheduledRailSuspension(normText: string): boolean {
   return /\bno trains (?:in |from |to |starting tomorrow\b)/.test(normText) && SCHEDULE_RE.test(normText);
 }
 
-function detectIncidentClass(normText: string, title: string, language: string): IncidentClass {
+function isFrenchFireTitle(title: string): boolean {
+  const cleaned = title.replace(FRENCH_NON_FIRE_RE, ' ');
+  return FRENCH_FIRE_RE.test(cleaned) ||
+    (/\b(?:incendiee?s?|brulent|ont brule|partent en fumee)\b/.test(cleaned) && FRENCH_FIRE_SITE_RE.test(cleaned));
+}
+
+function isNonIndustrialFireTitle(titleScope: string): boolean {
+  if (WILDFIRE_OR_UTILITY_FIRE_RE.test(titleScope) || FRENCH_INDUSTRIAL_FIRE_SITE_RE.test(titleScope)) return false;
+  if (isFrenchFireTitle(titleScope)) return true;
+  const enCleaned = titleScope.replace(ENGLISH_NON_FIRE_RE, ' ');
+  return ENGLISH_FIRE_RE.test(enCleaned);
+}
+
+function isTrafficAccidentTitle(titleScope: string): boolean {
+  const cleaned = titleScope.replace(NON_TRAFFIC_ACCIDENT_RE, ' ');
+  if (ENGLISH_TRAFFIC_EXPLICIT_RE.test(cleaned)) return true;
+  if (/\b(?:crash|wreck|collision)\b/.test(cleaned) && !NON_ROAD_DOMAIN_RE.test(cleaned) &&
+      ENGLISH_TRAFFIC_CONTEXT_RE.test(cleaned)) return true;
+  return FRENCH_TRAFFIC_ACCIDENT_RE.test(cleaned);
+}
+
+function detectIncidentClass(normText: string, title: string, language: string, titleScope: string = title): IncidentClass {
   // A blockade in response to an earlier fire describes the protest site.
   if (/\b(?:prison|centre penitentiaire) .{0,60}bloquee? apres\b/.test(title) &&
       /\b(?:mobilisation|blocage|intersyndicale)\b/.test(normText)) return 'civil_unrest';
   const isFrench = language === 'fr' || language.startsWith('fr-');
+  const titleTraffic = isTrafficAccidentTitle(titleScope);
+  const titleFire = isNonIndustrialFireTitle(titleScope);
   for (const { incidentClass, pattern } of CLASS_RULES) {
+    if (incidentClass === 'hazard_weather') {
+      if (pattern.test(titleScope)) return 'hazard_weather';
+      if (pattern.test(normText) && !titleFire && !titleTraffic) return 'hazard_weather';
+      continue;
+    }
+    if (incidentClass === 'official_advisory') {
+      if (titleTraffic) return 'traffic_accident';
+      if (titleFire) return 'fire';
+    }
     if (pattern.test(normText)) return incidentClass;
     // In French, "démonstration" means a showcase or dominant sports win, not a protest.
     if (incidentClass === 'civil_unrest' && !isFrench && /\bdemonstration\b/.test(normText)) return incidentClass;
     if (incidentClass === 'security_threat' && FRENCH_VIOLENCE_RE.test(withoutNegatedAssaults(title))) return incidentClass;
-    if (incidentClass === 'industrial_accident' && !/\b(?:forets?|vegetation|broussailles)\b/.test(title) &&
-        (FRENCH_FIRE_RE.test(title) || (/\b(?:incendie|brulent|ont brule|partent en fumee)\b/.test(title) &&
-          FRENCH_FIRE_SITE_RE.test(title)))) {
-      return incidentClass;
+    if (incidentClass === 'industrial_accident') {
+      if (ENGLISH_INDUSTRIAL_FIRE_RE.test(normText.replace(ENGLISH_NON_FIRE_RE, ' '))) return incidentClass;
+      if (!WILDFIRE_OR_UTILITY_FIRE_RE.test(title) &&
+          FRENCH_INDUSTRIAL_FIRE_SITE_RE.test(title) &&
+          (FRENCH_FIRE_RE.test(title.replace(FRENCH_NON_FIRE_RE, ' ')) ||
+            /\b(?:incendiee?s?|brulent|ont brule|partent en fumee)\b/.test(title.replace(FRENCH_NON_FIRE_RE, ' ')))) {
+        return incidentClass;
+      }
     }
     if (incidentClass === 'transport_disruption' && (FRENCH_TRANSPORT_RE.test(title) ||
-        (/\b(?:accident|collision)\b/.test(title) && FRENCH_TRAFFIC_QUEUE_RE.test(title)))) return incidentClass;
+        ((/\b(?:accident|collision)\b/.test(title) || titleTraffic) && FRENCH_TRAFFIC_QUEUE_RE.test(title)))) return incidentClass;
   }
+  if (titleTraffic) return 'traffic_accident';
+  if (titleFire) return 'fire';
   return isScheduledRailSuspension(normText) ? 'transport_disruption' : 'unknown';
 }
 
@@ -733,8 +799,11 @@ export function classifyReport(
     };
   }
 
+  const titleScope = (report.translatedTitle
+    ? `${normalizeIncidentText(headlineText)} ${normalizeIncidentText(report.translatedTitle)}`
+    : normalizeIncidentText(headlineText)).replace(HEAT_BONUS_RE, 'prime');
   const decision = authority === 'local_media' ? consensus : undefined;
-  const incidentClass = decision && decision !== 'none' ? decision : detectIncidentClass(normText, title, localizedText.language);
+  const incidentClass = decision && decision !== 'none' ? decision : detectIncidentClass(normText, title, localizedText.language, titleScope);
   // A proposed venue opening may reference a past evacuation. Keep separate
   // current sentences and structured impact fields when assessing the proposal.
   const proposedOpening = incidentClass === 'unknown' &&
@@ -851,6 +920,7 @@ export function classifyReport(
   } else if (
     !targetedLifecycle && (
       FRENCH_NON_INCIDENT_TITLE_RE.test(title) ||
+      (FRENCH_ARMED_CONFLICT_TITLE_RE.test(title) && !FRENCH_DOMESTIC_CIVIL_EMERGENCY_RE.test(title)) ||
       (FRENCH_TESTIMONY_OR_APPEAL_TITLE_RE.test(title) &&
         !RECENT_EVENT_RE.test(title) &&
         !FRENCH_ONGOING_EMERGENCY_RE.test(title)) ||

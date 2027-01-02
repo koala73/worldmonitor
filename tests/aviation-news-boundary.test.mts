@@ -262,6 +262,53 @@ test('drops serialized records above 3KiB in both producer and reader', async ()
   assert.deepEqual(JSON.parse(redis.redis.get('aviation:news:feeds:v2')!), produced);
 });
 
+test('parses Atom and attributed RSS aviation feeds consistently across seeder and RPC fallback', async () => {
+  const { seedAviationNews } = await import('../scripts/seed-aviation.mjs');
+  const transport = globalThis.fetch;
+  const recentIso = new Date(Date.now() - 60_000).toISOString();
+  const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <entry>
+          <title type="html">Emirates resumes Gulf flights</title>
+          <link rel="enclosure" href="https://cdn.example/photo.jpg"/>
+          <link rel="alternate" href="https://news.example/atom-1"/>
+          <published>${recentIso}</published>
+          <summary type="html"/>
+          <content type="text">Operations restored after airspace reopening</content>
+        </entry>
+      </feed>`;
+  const attributedRssXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss><channel>
+        <item>
+          <title type="text">Emirates attributed RSS link</title>
+          <link type="text/html">https://news.example/rss-attr-1</link>
+          <pubDate>${recentIso}</pubDate>
+          <description>Attributed link text body preserved</description>
+        </item>
+      </channel></rss>`;
+  globalThis.fetch = (async (input, init) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'redis.example') return transport(input, init);
+    return new Response(url.hostname === 'www.flightglobal.com' ? attributedRssXml : atomXml);
+  }) as typeof fetch;
+
+  const produced = await seedAviationNews();
+  assert.equal(produced.items.length, 9);
+  const attrItem = produced.items.find((i) => i.title === 'Emirates attributed RSS link');
+  const atomItem = produced.items.find((i) => i.title === 'Emirates resumes Gulf flights');
+  assert.equal(attrItem?.link, 'https://news.example/rss-attr-1');
+  assert.equal(atomItem?.link, 'https://news.example/atom-1');
+  assert.equal(atomItem?.description, 'Operations restored after airspace reopening');
+
+  // Clear Redis so the RPC fallback writer (list-aviation-news.ts) parses directly and must match.
+  redis.redis.delete(NEWS_CACHE_KEY);
+  const fallback = await read(['Emirates']);
+  assert.equal(fallback.source, 'rss');
+  assert.equal(fallback.items.length, 9);
+  assert.ok(fallback.items.some((i) => i.url === 'https://news.example/atom-1'));
+  assert.ok(fallback.items.some((i) => i.url === 'https://news.example/rss-attr-1'));
+});
+
 test('actual native sidecar requires its token before the news gateway', async () => {
   const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');

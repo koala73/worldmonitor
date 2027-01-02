@@ -239,11 +239,18 @@ describe('corroboration rule', () => {
 
   it('never counts a headline relay as the second source', () => {
     const sepah = candidate('sepah', cls({ place: 'Riyadh' }));
-    const relay = candidate('marketfeed', cls({ place: 'Riyadh' }), 5 * MIN);
-    assert.equal(events([relay]).length, 0, 'relay alone');
-    assert.equal(events([sepah, relay]).length, 0, 'a paraphrased state claim is not corroboration');
-    assert.equal(events([sepah, relay, candidate('IDFofficial', cls({ place: 'Riyadh' }))]).length, 1,
-      'a real second source still publishes');
+    for (const handle of ['marketfeed', 'osintlive', 'LiveUAMap']) {
+      const relay = candidate(handle, cls({ place: 'Riyadh', kind: 'claim', severity: 'elevated' }), 5 * MIN);
+      assert.equal(events([relay]).length, 0, `${handle} alone`);
+      assert.equal(events([sepah, relay]).length, 0, `${handle} repeating a state claim is not corroboration`);
+      assert.equal(events([sepah, relay, candidate('IDFofficial', cls({ place: 'Riyadh' }))]).length, 1,
+        `a real second source still publishes beside ${handle}`);
+    }
+    for (const handle of ['marketfeed', 'osintlive']) {
+      const observed = candidate(handle, cls({ place: 'Riyadh' }), 5 * MIN);
+      assert.equal(events([observed]).length, 0, `${handle} observed report alone`);
+      assert.equal(events([sepah, observed]).length, 0, `${handle} observed report is not corroboration`);
+    }
   });
 
   it('requires the agreeing report inside the corroboration window', () => {
