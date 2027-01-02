@@ -200,7 +200,7 @@ export function renderAuditBody(report, { runUrl = '', canaries, gridPriority = 
       .map(({ attempt, index }) => [text(slot.slot), text(slot.surface), entryCell(attempt, index), because(attempt)]));
     lines.push(
       '', '### Could not verify from the runner', '',
-      'An HLS 403, 451, 429 or 5xx, an HLS timeout, connection error or incomplete certificate chain, an HLS playlist that did not advance between reloads (a CDN edge can keep serving a cached copy), a region-locked channel refused outside its regions (HLS 403 or 451, YouTube player error 101 or 150), a YouTube player that never became ready, gave no verdict or never started while no canary played, a player that stopped reporting whether a video is live, or a YouTube player API that did not load can depend on the runner (its network, its region, or YouTube itself). These slots may still play for viewers, so they are not counted above. A YouTube player that stalls while a canary plays is checked alone up to twice within the audit time budget, and is counted above only if both checks stall.',
+      'An HLS 403, 451, 429 or 5xx, an HLS timeout, connection error or incomplete certificate chain, an HLS playlist that did not advance between reloads (a CDN edge can keep serving a cached copy), a region-locked channel refused outside its regions (HLS 403 or 451, YouTube player error 101 or 150), a channel embed refused with player error 101 or 150 when the channel page could not be read, a YouTube player that never became ready, gave no verdict or never started while no canary played, a player that stopped reporting whether a video is live, or a YouTube player API that did not load can depend on the runner (its network, its region, or YouTube itself). These slots may still play for viewers, so they are not counted above. A YouTube player that stalls while a canary plays is checked alone up to twice within the audit time budget, and is counted above only if both checks stall.',
       '', ...table(['Slot', 'Where it shows', 'Entry', 'Why'], rows, maxRows),
     );
   }
@@ -225,18 +225,57 @@ export function renderAuditBody(report, { runUrl = '', canaries, gridPriority = 
     '3. When it prints `LIVE`, paste its `paste:` line into the slot\'s list in `src/config/live-video-sources.ts`. Entries are tried in order.',
     '4. Re-check the slot before committing: `npm run live-video:check -- --slot <slot>`',
     '',
-    'Each daily run rewrites this issue, closes it once no slot needs attention, and reopens it if a slot regresses.',
+    'Each daily run rewrites this issue, comments when a slot newly breaks or after a week without a comment, closes it once no slot needs attention, and reopens it if a slot regresses.',
   );
   return lines.join('\n');
+}
+
+/**
+ * Editing an issue body notifies nobody, so an issue that stays open needs comments to be seen: one when slots break,
+ * and a reminder after a week without one. Half a day of slack keeps a late cron start from costing an extra day.
+ */
+const REMINDER_AFTER_MS = 6.5 * 24 * 60 * 60 * 1000;
+/** Hidden in the issue body: which broken slots a comment has already named, and when the last comment was posted. */
+const ANNOUNCEMENT_RECORD = /<!-- live-video-audit: (.*?) -->/;
+
+function readAnnouncement(body) {
+  try {
+    const { announced, commentedAt } = JSON.parse(ANNOUNCEMENT_RECORD.exec(body ?? '')[1]);
+    if (Array.isArray(announced) && Number.isFinite(Date.parse(commentedAt))) return { announced, commentedAt };
+  } catch { /* no record, or an edited one: announce everything again */ }
+  return { announced: [], commentedAt: null };
+}
+
+/**
+ * What to say on an issue that is already open, and the record to keep. A slot the runner could not verify today stays
+ * announced: it is the same failure if it is back tomorrow.
+ */
+function nextAnnouncement(report, previous) {
+  const broken = report.slots.filter(isFinding).map(({ slot }) => slot);
+  const unsure = report.slots.filter(({ status }) => status === 'unverifiable-from-runner').map(({ slot }) => slot);
+  const known = new Set(previous.announced);
+  const fresh = broken.filter((slot) => !known.has(slot));
+  const reminderDue = Date.parse(report.checkedAt) - Date.parse(previous.commentedAt) >= REMINDER_AFTER_MS;
+  const comment = fresh.length > 0
+    ? `${fresh.length} live video slot(s) newly need attention: ${fresh.join(', ')}. ${broken.length} in total; the issue body lists them.`
+    : reminderDue ? `Reminder: ${broken.length} live video slot(s) still need attention. The issue body lists them.` : null;
+  return {
+    comment,
+    record: {
+      announced: [...broken, ...unsure.filter((slot) => known.has(slot))],
+      commentedAt: comment ? report.checkedAt : previous.commentedAt,
+    },
+  };
 }
 
 /**
  * The body GitHub will accept: at most ISSUE_ROWS_PER_SECTION rows per section, halved until it fits under
  * MAX_ISSUE_BODY_CHARS. With no rows left the body is headings and counts, so it always fits.
  */
-function issueBody(report, rendering) {
+function issueBody(report, rendering, record) {
+  const hidden = `\n\n<!-- live-video-audit: ${JSON.stringify(record)} -->`;
   for (let maxRows = ISSUE_ROWS_PER_SECTION; ; maxRows = Math.floor(maxRows / 2)) {
-    const body = renderAuditBody(report, { ...rendering, maxRows });
+    const body = renderAuditBody(report, { ...rendering, maxRows }) + hidden;
     if (body.length <= MAX_ISSUE_BODY_CHARS || maxRows === 0) return body;
   }
 }
@@ -294,7 +333,6 @@ export async function publishAudit(report, {
   const canaries = confirmProbeWorks(report.canaries);
   const rendering = { runUrl, canaries, gridPriority: catalog.gridPriority ?? [] };
   if (summaryPath) appendFileSync(summaryPath, `${renderAuditBody(report, rendering)}\n`);
-  const body = issueBody(report, rendering);
 
   const findings = report.slots.filter(isFinding).length;
   const [existing] = auditIssues(repository, gh, 'open');
@@ -305,10 +343,18 @@ export async function publishAudit(report, {
     return { findings, action: 'closed', issue: existing.number };
   }
   if (existing) {
+    const { comment, record } = nextAnnouncement(report, readAnnouncement(existing.body));
+    // Before the record is saved: a failed run then repeats a comment tomorrow instead of losing it.
+    if (comment) {
+      const body = runUrl ? `${comment} [Workflow run](${runUrl})` : comment;
+      gh(['api', '--method', 'POST', `repos/${repository}/issues/${existing.number}/comments`, '--input', '-'], { body });
+    }
     // An issue closed between the lookup and this write is reopened, not left closed with a fresh body.
-    gh(['api', '--method', 'PATCH', `repos/${repository}/issues/${existing.number}`, '--input', '-'], { title: ISSUE_TITLE, body, state: 'open' });
-    return { findings, action: 'updated' };
+    gh(['api', '--method', 'PATCH', `repos/${repository}/issues/${existing.number}`, '--input', '-'], { title: ISSUE_TITLE, body: issueBody(report, rendering, record), state: 'open' });
+    return { findings, action: 'updated', commented: comment !== null };
   }
+  // Opening or reopening the issue announces every slot, so the record starts from nothing said before.
+  const body = issueBody(report, rendering, nextAnnouncement(report, readAnnouncement('')).record);
   // A regression after a recovery reopens the closed issue, so recover and regress cycles never pile up duplicates.
   const [closed] = auditIssues(repository, gh, 'closed');
   if (closed) {

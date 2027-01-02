@@ -94,6 +94,8 @@ const searchArgs = (state) => [
   '-f', `q=repo:owner/repo is:issue is:${state} in:title "${ISSUE_TITLE}"`, '-f', 'per_page=100',
 ];
 
+/** An issue body without the announcement record only the issue carries. */
+const withoutRecord = (body) => body.replace(/\n\n<!-- live-video-audit: .* -->$/, '');
 const unexpectedGh = () => { throw new Error('unexpected GitHub call'); };
 const publish = (report, options) => publishAudit(report, { repository: 'owner/repo', catalog: baseCatalog, ...options });
 
@@ -121,7 +123,7 @@ describe('live video audit issue', () => {
     assert.match(body, /Canaries: 2 of 2 live/);
     assert.match(body, /npm run live-video:check -- <url>/);
     assert.match(body, /`src\/config\/live-video-sources\.ts`/);
-    assert.equal(readFileSync(summaryPath, 'utf8'), `${body}\n`);
+    assert.equal(readFileSync(summaryPath, 'utf8'), `${withoutRecord(body)}\n`);
   });
 
   it('updates the open issue whose title matches exactly, ignoring pull requests and near misses', async () => {
@@ -135,12 +137,70 @@ describe('live video audit issue', () => {
 
     const result = await publish(report, { gh });
 
-    assert.deepEqual(result, { findings: 1, action: 'updated' });
-    assert.equal(calls.length, 2);
-    assert.deepEqual(calls[1].args, ['api', '--method', 'PATCH', 'repos/owner/repo/issues/6', '--input', '-']);
-    assert.equal(calls[1].payload.title, ISSUE_TITLE);
-    assert.equal(calls[1].payload.state, 'open', 'an issue closed between the lookup and the update is reopened');
-    assert.match(calls[1].payload.body, /webcams\/kyiv/);
+    assert.deepEqual(result, { findings: 1, action: 'updated', commented: true });
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[1].args, ['api', '--method', 'POST', 'repos/owner/repo/issues/6/comments', '--input', '-'], 'the comment goes first, so a failed update repeats it instead of losing it');
+    assert.deepEqual(calls[2].args, ['api', '--method', 'PATCH', 'repos/owner/repo/issues/6', '--input', '-']);
+    assert.equal(calls[2].payload.title, ISSUE_TITLE);
+    assert.equal(calls[2].payload.state, 'open', 'an issue closed between the lookup and the update is reopened');
+    assert.match(calls[2].payload.body, /webcams\/kyiv/);
+  });
+
+  describe('comments on an issue that stays open (#8545)', () => {
+    const broken = (...ids) => Object.fromEntries(ids.map((id) => [`webcams/${id}`, {
+      status: 'needs-replacement', attempts: baseCatalog.webcams[id].map(dead),
+    }]));
+    const unverified = (id) => ({ [`webcams/${id}`]: {
+      status: 'unverifiable-from-runner', attempts: baseCatalog.webcams[id].map((entry) => attempt(entry, 'unverifiable', { unverifiableFromRunner: true })),
+    } });
+    /** Publishes `problems` on `day` against an open issue with `body`; returns the comments posted and the new body. */
+    async function run(body, day, problems) {
+      const { calls, gh } = fakeGh([{ number: 6, title: ISSUE_TITLE, body }]);
+      await publish({ ...reportFor(baseCatalog, problems), checkedAt: `2026-12-${day}T05:20:00.000Z` }, { gh, runUrl: 'https://github.com/owner/repo/actions/runs/7' });
+      const sent = (suffix) => calls.filter(({ args }) => args.some((arg) => arg.endsWith(suffix))).map(({ payload }) => payload.body);
+      return { comments: sent('issues/6/comments'), body: sent('issues/6')[0] };
+    }
+
+    it('lists every slot once when the issue has no announcement record yet', async () => {
+      const first = await run('an older body', '01', broken('kyiv', 'taipei'));
+      assert.equal(first.comments.length, 1);
+      assert.match(first.comments[0], /webcams\/kyiv, webcams\/taipei/);
+      assert.match(first.comments[0], /actions\/runs\/7/);
+      assert.deepEqual((await run(first.body, '02', broken('kyiv', 'taipei'))).comments, [], 'the same slots a day later say nothing new');
+    });
+
+    it('names only the slots that broke since the last run', async () => {
+      const first = await run('', '01', broken('kyiv'));
+      const second = await run(first.body, '02', broken('kyiv', 'sydney'));
+      assert.equal(second.comments.length, 1);
+      assert.match(second.comments[0], /webcams\/sydney/);
+      assert.doesNotMatch(second.comments[0], /webcams\/kyiv/);
+    });
+
+    it('reminds after seven quiet days, then waits seven more', async () => {
+      let { body } = await run('', '01', broken('kyiv'));
+      const commentedOn = [];
+      for (let day = 2; day <= 16; day++) {
+        const next = await run(body, String(day).padStart(2, '0'), broken('kyiv'));
+        if (next.comments.length > 0) commentedOn.push(day);
+        body = next.body;
+      }
+      assert.deepEqual(commentedOn, [8, 15]);
+    });
+
+    it('announces a slot again after it recovered, but not after a day it could not be verified', async () => {
+      const { body } = await run('', '01', broken('kyiv', 'taipei'));
+      const unsure = await run(body, '02', { ...broken('taipei'), ...unverified('kyiv') });
+      assert.deepEqual((await run(unsure.body, '03', broken('kyiv', 'taipei'))).comments, []);
+      const recovered = await run(body, '02', broken('taipei'));
+      assert.match((await run(recovered.body, '03', broken('kyiv', 'taipei'))).comments[0], /webcams\/kyiv/);
+    });
+
+    it('treats an unreadable record as none', async () => {
+      for (const record of ['{', '[]', '{"announced":7,"commentedAt":"x"}']) {
+        assert.equal((await run(`<!-- live-video-audit: ${record} -->`, '01', broken('kyiv'))).comments.length, 1, record);
+      }
+    });
   });
 
   it('reopens the most recently updated closed issue with the exact title instead of creating another, with a Regressed comment', async () => {
@@ -531,7 +591,7 @@ describe('live video audit issue', () => {
     });
     const { calls, gh } = fakeGh([{ number: 6, title: ISSUE_TITLE }]);
 
-    assert.deepEqual(await publish(report, { gh, catalog }), { findings: 1, action: 'updated' });
+    assert.deepEqual(await publish(report, { gh, catalog }), { findings: 1, action: 'updated', commented: true });
     const { body } = calls.at(-1).payload;
     assert.match(body, /^Daily live video source audit: 1 slot\(s\) need attention, 1 of them shown by default\.$/m);
     assert.deepEqual(body.split('\n').filter((line) => line.startsWith('| webcams/kyiv |')), [
@@ -633,7 +693,7 @@ describe('live video audit issue', () => {
 
     assert.deepEqual(await publish(report, { gh, catalog, summaryPath }), { findings: 2, action: 'created' });
     const { body } = calls.at(-1).payload;
-    assert.equal(readFileSync(summaryPath, 'utf8'), `${body}\n`, 'the step summary carries the same inert body');
+    assert.equal(readFileSync(summaryPath, 'utf8'), `${withoutRecord(body)}\n`, 'the step summary carries the same inert body');
     const outsideCode = body.replace(/`[^`\n]*`/g, '');
     assert.doesNotMatch(outsideCode, /@\w/, 'a mention outside a code span');
     assert.doesNotMatch(outsideCode, /#\d/, 'an issue reference outside a code span');
