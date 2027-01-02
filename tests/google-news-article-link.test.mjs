@@ -55,7 +55,7 @@ describe('googleNewsArticleId', () => {
 
 describe('googleNewsSiteHosts', () => {
   it('collects the site: hosts of the catalog Google News searches', () => {
-    for (const host of ['middleeasteye.net', 'reuters.com', 'apnews.com', 'timesofisrael.com', 'english.alarabiya.net']) {
+    for (const host of ['middleeasteye.net', 'reuters.com', 'apnews.com', 'economist.com', 'english.alarabiya.net']) {
       assert.ok(CATALOG_HOSTS.has(host), host);
     }
     assert.ok(!CATALOG_HOSTS.has('news.google.com'));
