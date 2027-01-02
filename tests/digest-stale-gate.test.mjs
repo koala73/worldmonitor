@@ -124,6 +124,55 @@ describe('relay digest stale gate (#7084)', () => {
     assert.deepEqual([pooled.source, pooled.otherLanguage, pooled.fromPool], ['BBC World', undefined, true]);
   });
 
+  it('prefers a freshly published copy over a same-title copy admitted only via firstSeen', () => {
+    const now = Date.parse('2026-11-26T08:00:00Z');
+    const title = 'Debris injures resident after missile intercept';
+    const digest = {
+      categories: {
+        middleeast: {
+          items: [
+            {
+              title,
+              source: 'Gulf News',
+              publishedAt: now - 12 * 60 * 60 * 1000,
+              storyMeta: { firstSeen: now - 60 * 60 * 1000 },
+            },
+          ],
+        },
+        world: {
+          items: [
+            {
+              title,
+              source: 'Koha',
+              publishedAt: now - 60_000,
+              storyMeta: { firstSeen: now - 60 * 60 * 1000 },
+            },
+          ],
+        },
+      },
+    };
+    const pool = [
+      {
+        title,
+        source: 'Reuters',
+        publishedAt: now - 2 * 60 * 60 * 1000,
+      },
+    ];
+    // Non-English fresh copy must not overwrite the English firstSeen-only copy.
+    const withoutEnglishPool = buildClassifyCandidateMap(digest, [], 'full', now, 6 * 60 * 60 * 1000).get(title);
+    assert.deepEqual(
+      [withoutEnglishPool.source, withoutEnglishPool.publishedAt, withoutEnglishPool.otherLanguage],
+      ['Gulf News', now - 12 * 60 * 60 * 1000, undefined],
+    );
+    // English pool copy (omitting storyMeta as the producer does) replaces the
+    // firstSeen-only served copy while preserving served status and firstSeen.
+    const withFreshPool = buildClassifyCandidateMap(digest, [], 'full', now, 6 * 60 * 60 * 1000, undefined, pool).get(title);
+    assert.deepEqual(
+      [withFreshPool.source, withFreshPool.publishedAt, withFreshPool.firstSeen, withFreshPool.otherLanguage, withFreshPool.fromPool],
+      ['Reuters', now - 2 * 60 * 60 * 1000, now - 60 * 60 * 1000, undefined, undefined],
+    );
+  });
+
   it('skips a server-marked stale replay', () => {
     assert.equal(isStaleDigestReplay({ coverage: { servedStale: true, staleReason: 'build-error' } }), true);
     assert.equal(isStaleDigestReplay({ coverage: { servedStale: true, staleReason: 'gate-held' } }), true);

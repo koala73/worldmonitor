@@ -10,6 +10,7 @@ import vm from 'node:vm';
 const require = createRequire(import.meta.url);
 const { reachesRealtimeRules } = require('../scripts/lib/news-story-key.cjs');
 const { prioritizeCrossWordingCandidates } = require('../scripts/lib/classify-digest-request.cjs');
+const { effectiveCandidateRecencyAt } = require('../scripts/lib/digest-stale-gate.cjs');
 const relay = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
 const start = relay.indexOf('const CROSS_WORDING_MAX_CHECKS');
 const end = relay.indexOf('\nasync function seedClassifyForVariant(', start);
@@ -33,7 +34,7 @@ function harness({ module: loaded = true } = {}) {
     RELAY_GATES_READY: true, RELAY_TIER4_SOURCES: new Set(), RELAY_RECENCY_MS: 15 * 60_000,
     // 73 for a lone copy and 3 more per publisher, as tier 4 scores.
     relayComputeImportanceScore: (_level, _source, count) => 70 + 3 * count,
-    reachesRealtimeRules, prioritizeCrossWordingCandidates, console: { log: (line) => lines.push(line) }, Date, Map, Math, JSON,
+    reachesRealtimeRules, prioritizeCrossWordingCandidates, effectiveCandidateRecencyAt, console: { log: (line) => lines.push(line) }, Date, Map, Math, JSON,
   };
   vm.createContext(context);
   vm.runInContext(relay.slice(start, end), context);
@@ -86,9 +87,10 @@ describe('relay cross-wording corroboration (#10977)', () => {
       { title: 'x post', level: 'critical', meta: { fromX: true } },
       { title: 'dropped source', level: 'critical', meta: { source: 'Dropped Source' } },
       { title: 'too old', level: 'critical', meta: { publishedAt: Date.now() - 16 * 60_000 } },
+      { title: 'fresh sighting of reheadlined live blog', level: 'critical', meta: { publishedAt: Date.now() - 3 * 3600_000, firstSeen: Date.now() - 60_000 } },
     ]);
-    assert.deepEqual(titlesOf(h.recorded), ['dropped source', 'too old']);
-    assert.deepEqual(h.checked, []);
+    assert.deepEqual(titlesOf(h.recorded), ['dropped source', 'too old', 'fresh sighting of reheadlined live blog']);
+    assert.deepEqual(titlesOf(h.checked), ['fresh sighting of reheadlined live blog']);
   });
 
   it('checks at most the cycle cap, logs the rest, and checks again after a refill', async () => {
@@ -223,5 +225,23 @@ describe('relay cross-wording corroboration (#10977)', () => {
   it('adds nothing when the module failed to load', async () => {
     const h = harness({ module: false });
     assert.equal((await h.run([{ title: 'critical under the bar', level: 'critical' }])).size, 0);
+  });
+
+  it('bounds firstSeen recency extension to articles published within 24 hours', async () => {
+    const h = harness();
+    const now = Date.now();
+    await h.run([
+      {
+        title: '12h reheadlined critical strike',
+        level: 'critical',
+        meta: { publishedAt: now - 12 * 3600_000, firstSeen: now - 60_000 },
+      },
+      {
+        title: '48h backlog critical strike newly seen',
+        level: 'critical',
+        meta: { publishedAt: now - 48 * 3600_000, firstSeen: now - 60_000 },
+      },
+    ]);
+    assert.deepEqual(titlesOf(h.checked), ['12h reheadlined critical strike']);
   });
 });

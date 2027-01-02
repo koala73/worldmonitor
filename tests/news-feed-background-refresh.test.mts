@@ -922,6 +922,125 @@ describe('feeds that hang (#12757)', () => {
     assert.equal(read.items[0]?.title, 'Back again');
   });
 
+  it('clears the hung-feed blackout marker when a background probe recovers', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    const [marker] = [...redis.redis.keys()].filter((key) => key.startsWith('rss:feed-hung:'));
+    assert.ok(marker, 'hung marker was written on timeout');
+    answerWith(async () => new Response(rss(['Recovered by probe']), { status: 200 }));
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    await __testing__.settleFeedProbes();
+    assert.equal(redis.redis.has(marker), false, 'recovered probe must clear the 50-minute hung marker');
+  });
+
+  it('keeps the hung-feed blackout marker when a background probe still fails via relay timeout', async (t) => {
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    await hangOnce(t as never, aborted);
+    const [marker] = [...redis.redis.keys()].filter((key) => key.startsWith('rss:feed-hung:'));
+    assert.ok(marker, 'hung marker was written on timeout');
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    const settling = __testing__.settleFeedProbes();
+    for (let i = 0; i < 4; i += 1) {
+      await tick();
+      t.mock.timers.tick(8_000);
+    }
+    await settling;
+    assert.equal(redis.redis.has(marker), true, 'still-hanging probe with relay failure must keep the hung marker');
+  });
+
+  it('keeps the hung-feed blackout marker when a background probe only gets an X-Relay-Stale replay', async (t) => {
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    await hangOnce(t as never, aborted);
+    const [marker] = [...redis.redis.keys()].filter((key) => key.startsWith('rss:feed-hung:'));
+    assert.ok(marker, 'hung marker was written on timeout');
+    const { fetchImpl } = redis;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example')) return fetchImpl(input, init);
+      if (url.startsWith('https://relay.example/rss')) {
+        return new Response(rss(['Stale backoff replay']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml', 'X-Relay-Stale': '1' },
+        });
+      }
+      return aborted(init?.signal);
+    }) as typeof fetch;
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    const settling = __testing__.settleFeedProbes();
+    for (let i = 0; i < 4; i += 1) {
+      await tick();
+      t.mock.timers.tick(8_000);
+    }
+    await settling;
+    assert.equal(redis.redis.has(marker), true, 'X-Relay-Stale replay must not clear the hung marker');
+  });
+
+  it('probes deadline-starved unstarted feeds up to MAX_NOT_STARTED_PROBES_PER_BUILD and skips probes when not aborted', () => {
+    const entries = Array.from({ length: 25 }, (_, i) => ({
+      attemptId: `attempt-${i + 1}`,
+      feed: { name: `Feed ${i}`, url: `https://example.org/rss/${i}.xml`, lang: 'en' },
+    }));
+    const started = new Set(['attempt-1', 'attempt-2']);
+    const statusesNoAbort: Record<string, string> = {};
+    const probedNoAbort: string[] = [];
+    const countNoAbort = __testing__.probeStarvedFeeds(
+      entries,
+      started,
+      statusesNoAbort,
+      false,
+      VARIANT,
+      (f) => probedNoAbort.push(f.name),
+    );
+    assert.equal(countNoAbort, 0);
+    assert.equal(probedNoAbort.length, 0);
+    assert.equal(Object.keys(statusesNoAbort).length, 23);
+
+    const statusesAborted: Record<string, string> = {};
+    const probedAborted: string[] = [];
+    const countAborted = __testing__.probeStarvedFeeds(
+      entries,
+      started,
+      statusesAborted,
+      true,
+      VARIANT,
+      (f) => probedAborted.push(f.name),
+    );
+    assert.equal(countAborted, __testing__.MAX_NOT_STARTED_PROBES_PER_BUILD);
+    assert.equal(probedAborted.length, 20);
+    assert.equal(Object.keys(statusesAborted).length, 23);
+  });
+
+  it('caches X-Relay-Stale relay responses with short TTL instead of 1 hour', async () => {
+    redis = createRedisFetch({});
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    const { fetchImpl } = redis;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example')) return fetchImpl(input, init);
+      if (url.startsWith('https://relay.example/rss')) {
+        return new Response(rss(['Stale backoff copy']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/xml', 'X-Relay-Stale': '1' },
+        });
+      }
+      return new Response(null, { status: 403 });
+    }) as typeof fetch;
+    const result = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    assert.equal(result.items[0]?.title, 'Stale backoff copy');
+    const ttl = redis.expires.get(KEY);
+    assert.ok(typeof ttl === 'number' && ttl <= 300, `expected short TTL <= 300s for X-Relay-Stale response, got ${ttl}`);
+    const olderAt = Date.now() - 600_000;
+    const healthy = await parsed(['Existing healthy story'], { fetchedAt: olderAt, parsedAt: olderAt });
+    seed(healthy);
+    const tasks: Promise<unknown>[] = [];
+    const ctx = new DigestLifecycle({ waitUntil(p) { tasks.push(p); } });
+    await runWithUsageScope({ ctx, requestId: ctx.lifecycleId, customerId: null, route: 'digest', tier: 0 },
+      () => fetchAndParseRss(FEED, VARIANT, new AbortController().signal));
+    assert.equal(tasks.length, 1, 'expected one background refresh task to run');
+    await Promise.allSettled(tasks);
+    assert.equal(cachedEntry().items[0]?.title, 'Existing healthy story');
+    assert.equal(cachedEntry().fetchedAt, olderAt);
+  });
+
   function install2xx() {
     const { fetchImpl } = redis;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>

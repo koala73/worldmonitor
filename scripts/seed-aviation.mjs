@@ -1135,7 +1135,43 @@ const AVIATION_RSS_FEEDS = [
   { url: 'https://www.aviationweek.com/rss',      name: 'Aviation Week' },
 ];
 
-const xmlParser = new XMLParser({ ignoreAttributes: true });
+const xmlParser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
+
+function xmlText(value) {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  if (value && typeof value === 'object') {
+    const text = value['#text'];
+    if (typeof text === 'string') return text;
+    if (typeof text === 'number') return String(text);
+  }
+  return '';
+}
+
+function extractFeedLink(linkNode, guidNode) {
+  if (typeof linkNode === 'string') {
+    const trimmed = linkNode.trim();
+    if (trimmed) return trimmed;
+  }
+  const candidates = Array.isArray(linkNode) ? linkNode : (linkNode && typeof linkNode === 'object' ? [linkNode] : []);
+  let fallback = '';
+  for (const node of candidates) {
+    if (typeof node === 'string') {
+      const trimmed = node.trim();
+      if (trimmed) return trimmed;
+      continue;
+    }
+    if (!node || typeof node !== 'object') continue;
+    const href = typeof node['@_href'] === 'string' ? node['@_href'].trim() : '';
+    const candidate = href || xmlText(node).trim();
+    if (!candidate) continue;
+    if (!fallback) fallback = candidate;
+    const rel = typeof node['@_rel'] === 'string' ? node['@_rel'].toLowerCase() : '';
+    if (!rel || rel === 'alternate') return candidate;
+  }
+  if (fallback) return fallback;
+  return xmlText(guidNode).trim();
+}
 
 function parseRssItems(xml, sourceName) {
   try {
@@ -1148,10 +1184,10 @@ function parseRssItems(xml, sourceName) {
 
       // Bound matching text and serialized records: 270 x 3KiB stays below the local cache limit.
       return rawItems.slice(0, 30).map((item) => ({
-          title: String(item?.title ?? '').trim().slice(0, 512),
-          link: typeof (item?.link ?? item?.guid) === 'string' ? (item.link ?? item.guid).trim() : '',
-          pubDate: String(item?.pubDate ?? item?.published ?? item?.updated ?? '').trim().slice(0, 128),
-          description: String(item?.description ?? item?.summary ?? item?.content ?? '').trim().slice(0, 2048),
+          title: xmlText(item?.title).trim().slice(0, 512),
+          link: extractFeedLink(item?.link, item?.guid),
+          pubDate: (xmlText(item?.pubDate).trim() || xmlText(item?.published).trim() || xmlText(item?.updated).trim()).slice(0, 128),
+          description: (xmlText(item?.description).trim() || xmlText(item?.summary).trim() || xmlText(item?.content).trim()).slice(0, 2048),
           _source: sourceName,
       })).filter(item => item.link.length > 0 && item.link.length <= 2048 && new TextEncoder().encode(JSON.stringify(item)).byteLength <= 3072);
   } catch {

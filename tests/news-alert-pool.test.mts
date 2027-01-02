@@ -104,7 +104,7 @@ it('keeps a 3-hour-old Tier-1 wire item ahead of a saturated pool of older lower
   });
   const globalTier2 = item('BBC regional update', 120, { source: 'BBC News' });
   const localOptInFlood = Array.from({ length: ALERT_POOL_MAX_ITEMS }, (_, i) =>
-    item(`Local story ${i}`, (i % 60) + 20, { source: 'The St. Kitts-Nevis Observer' }),
+    item(`Local story ${i}`, (i % 60) + 50, { source: 'The St. Kitts-Nevis Observer' }),
   );
   const pool = alertPoolItems([...localOptInFlood, globalTier2, wire], [], now, 'en');
   assert.equal(pool.length, ALERT_POOL_MAX_ITEMS);
@@ -165,15 +165,21 @@ it('keeps the freshest non-Tier-4 duplicate while carrying its best tier into cr
   );
 });
 
-it('orders pool slots by freshness band (<=15m first) then effective tier (Tier 1, Tier 2 / corroborated opt-in, Tier 3 / local opt-in, unlisted, explicit Tier 4)', () => {
+it('orders pool slots by freshness band (<=45m first, matching RELAY_RECENCY_MS) then effective tier (Tier 1, Tier 2 / corroborated opt-in, Tier 3 / local opt-in, unlisted, explicit Tier 4)', () => {
+  const relaySrc = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
+  const relayRecencyMatch = relaySrc.match(/const RELAY_RECENCY_MS = ([^;]+);/);
+  assert.ok(relayRecencyMatch, 'RELAY_RECENCY_MS not found in ais-relay.cjs');
+  const relayRecencyMs = Function(`return (${relayRecencyMatch[1]});`)();
+  assert.equal(__testing__.ALERT_POOL_FRESH_WINDOW_MS, relayRecencyMs, 'ALERT_POOL_FRESH_WINDOW_MS must match RELAY_RECENCY_MS');
+
   const candidates = [
-    item('fresh-local', 5, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
-    item('fresh-wire', 10, { source: 'Reuters World' }),
-    item('explicit-tier4', 20, { source: 'Crypto News' }),
-    item('unlisted', 25, { source: 'Unlisted Regional Wire' }),
-    item('local-opt-in', 30, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
-    item('corroborated-opt-in', 40, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 2 }),
-    item('global-tier2', 50, { source: 'BBC News' }),
+    item('fresh-local', 25, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
+    item('fresh-wire', 30, { source: 'Reuters World' }),
+    item('explicit-tier4', 50, { source: 'Crypto News' }),
+    item('unlisted', 55, { source: 'Unlisted Regional Wire' }),
+    item('local-opt-in', 60, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 1 }),
+    item('corroborated-opt-in', 70, { source: 'The St. Kitts-Nevis Observer', corroborationCount: 2 }),
+    item('global-tier2', 80, { source: 'BBC News' }),
     item('tier1-wire', 200, { source: 'Reuters — Myanmar (Burma)' }),
   ];
   assert.deepEqual(alertPoolItems(candidates, [], now, 'en').map(i => i.title), [

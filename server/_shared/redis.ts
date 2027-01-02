@@ -882,6 +882,16 @@ function pipelineFailureDetail(
  * their remaining budget instead of either starting a full five-second call
  * or leaving work behind after their response has completed.
  */
+export async function deleteCachedKey(key: string, raw = false): Promise<boolean> {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
+    const { sidecarCacheDelete } = await import('./sidecar-cache.js');
+    sidecarCacheDelete(key);
+    return true;
+  }
+  const results = await runRedisPipeline([['DEL', key]], raw);
+  return results.length === 1 && !results[0]?.error;
+}
+
 export async function runRedisPipeline(
   commands: RedisPipelineCommand[],
   raw = false,

@@ -1,12 +1,24 @@
 // The digest reads classification labels and story aliases with MGET, so each
 // read is billed per chunk rather than per key.
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_shared';
 import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier';
 import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
+
+const require = createRequire(import.meta.url);
+const { buildClassifyCandidateMap } = require('../scripts/lib/digest-stale-gate.cjs') as {
+  buildClassifyCandidateMap: (
+    digest: unknown,
+    xCandidates: unknown[],
+    variant: string,
+    now: number,
+    recencyMs: number,
+  ) => Map<string, unknown>;
+};
 
 const { enrichWithAiCache, readAdoptionState } = __testing__;
 type DigestItem = Parameters<typeof enrichWithAiCache>[0][number];
@@ -215,6 +227,47 @@ describe('story tracking HMGET', () => {
     assert.deepEqual(tracks.get('short'), { firstSeen: 1000, mentionCount: 4 });
     assert.deepEqual(tracks.get('legacy'), tracks.get('short'));
     assert.deepEqual([...unread], ['short']);
+  });
+
+  it('does not stamp firstSeen=now for unread tracks so an old story cannot re-enter alert candidates on tracking read failure', async () => {
+    const now = Date.parse('2027-01-02T12:00:00Z');
+    const oldPublishedAt = now - 48 * 60 * 60 * 1000;
+    const unread = new Set<string>();
+    // Deadline exceeded (0) marks the hash unread and returns no track row.
+    const unreadTracks = await __testing__.readStoryTracks(['old-hash'], 0, unread);
+    assert.equal(unread.has('old-hash'), true);
+    const unreadMeta = __testing__.buildItemStoryMeta(unreadTracks.get('old-hash'), unread.has('old-hash'), 1, now);
+    assert.equal(unreadMeta.firstSeen, 0);
+    assert.equal(unreadMeta.phase, 'STORY_PHASE_BREAKING');
+
+    // A clean read returning [null, null, null] is a genuinely new story.
+    fakeRedis(new Map(), () => ({ result: [null, null, null] }));
+    const cleanUnread = new Set<string>();
+    const cleanTracks = await __testing__.readStoryTracks(['new-hash'], Infinity, cleanUnread);
+    assert.equal(cleanUnread.has('new-hash'), false);
+    const cleanMeta = __testing__.buildItemStoryMeta(cleanTracks.get('new-hash'), cleanUnread.has('new-hash'), 1, now);
+    assert.equal(cleanMeta.firstSeen, now);
+
+    const candidates = buildClassifyCandidateMap(
+      {
+        categories: {
+          middleeast: {
+            items: [
+              { title: '12h story on unread track', source: 'Reuters', publishedAt: now - 12 * 60 * 60 * 1000, storyMeta: unreadMeta },
+              { title: '48h old story on clean read', source: 'Reuters', publishedAt: oldPublishedAt, storyMeta: cleanMeta },
+              { title: 'Reheadlined 12h story genuinely first seen now', source: 'Reuters', publishedAt: now - 12 * 60 * 60 * 1000, storyMeta: cleanMeta },
+            ],
+          },
+        },
+      },
+      [],
+      'full',
+      now,
+      6 * 60 * 60 * 1000,
+    );
+    assert.equal(candidates.has('12h story on unread track'), false);
+    assert.equal(candidates.has('48h old story on clean read'), false);
+    assert.equal(candidates.has('Reheadlined 12h story genuinely first seen now'), true);
   });
 });
 

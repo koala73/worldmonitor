@@ -56,7 +56,7 @@ ModuleWithLoad._load = function patchedLoad(this: unknown, request: string, ...r
 };
 const { ruleDropReason } = relayRequire('./notification-relay.cjs');
 ModuleWithLoad._load = originalLoad;
-const { buildClassifyCandidateMap } = relayRequire('./lib/digest-stale-gate.cjs');
+const { buildClassifyCandidateMap, effectiveCandidateRecencyAt } = relayRequire('./lib/digest-stale-gate.cjs');
 const storyKey = relayRequire('./lib/news-story-key.cjs');
 const NEWS_CATALOG = relayRequire('../scripts/shared/news-catalog.json');
 
@@ -262,6 +262,7 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
     isNonEventAlertHeadline: relayRequire('../shared/non-event-alert.js').isNonEventAlertHeadline,
     alertLatency: relayRequire('./lib/classify-digest-request.cjs').alertLatency,
     prioritizeCrossWordingCandidates: relayRequire('./lib/classify-digest-request.cjs').prioritizeCrossWordingCandidates,
+    effectiveCandidateRecencyAt,
     ...storyKey,
     upstashPipeline: store.pipeline,
     newsCorroborationPromise: Promise.resolve(bound),
