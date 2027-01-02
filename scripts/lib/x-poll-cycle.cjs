@@ -123,6 +123,7 @@ function createXPollCycle(deps = {}) {
     if (!hydrated) return false;
     xState.lastDeletionAuditAt = hydrated.lastDeletionAuditAt;
     xState.lastMembershipCheckAt = hydrated.lastMembershipCheckAt;
+    xState.listMismatches = hydrated.listMismatches;
     xState.lastCycleUsage = hydrated.lastCycleUsage;
     xState.postBudget = hydrated.postBudget;
     xState.items = hydrated.items;
@@ -166,6 +167,7 @@ function createXPollCycle(deps = {}) {
       coverage: snapshot.coverage,
       sourceState: listAccepted && cycleComplete ? 'ok' : 'degraded',
       ...(!listAccepted ? { errorCode: errorCode || 'X_LIST_REJECTED' } : {}),
+      ...(state.listMismatches ? { listMismatches: state.listMismatches } : {}),
     };
     const published = await upstashPublishXIfLockOwner({
       lockKey: X_FEED_POLL_LOCK_KEY,
@@ -175,6 +177,7 @@ function createXPollCycle(deps = {}) {
       pollStateKey: X_FEED_POLL_STATE_KEY,
       pollState: xNewsAccounts.buildXPollState(state, { expectedAccounts }),
       ttlSeconds: X_FEED_TTL_SECONDS,
+      pollStateTtlSeconds: X_FEED_META_TTL_SECONDS,
       metaKey: X_FEED_META_KEY,
       meta,
       metaTtlSeconds: X_FEED_META_TTL_SECONDS,
@@ -345,6 +348,7 @@ function createXPollCycle(deps = {}) {
         generation: xState.generation + 1,
         lastDeletionAuditAt: next.lastDeletionAuditAt || 0,
         lastMembershipCheckAt: next.lastMembershipCheckAt || 0,
+        listMismatches: next.listMismatches || 0,
         lastCycleUsage: next.lastCycleUsage || null,
         postBudget: next.postBudget || null,
         items: next.listAccepted ? next.items : xState.items,

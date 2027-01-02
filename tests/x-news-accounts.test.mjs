@@ -943,6 +943,12 @@ describe('under-lock poll-state merge (multi-replica)', () => {
     );
     assert.equal(merged.lastDeletionAuditAt, 700);
     assert.equal(merged.lastMembershipCheckAt, 900);
+
+    // The mismatch count belongs to whichever check ran last, so a peer's repair
+    // is not undone by this process's older finding, nor the reverse.
+    const mismatch = (mine, peer) => xNews.mergeRefreshedPollState({ ...base, ...mine }, { ...base, ...peer }).listMismatches;
+    assert.equal(mismatch({ lastMembershipCheckAt: 400, listMismatches: 3 }, { lastMembershipCheckAt: 900, listMismatches: 0 }), 0);
+    assert.equal(mismatch({ lastMembershipCheckAt: 900, listMismatches: 3 }, { lastMembershipCheckAt: 400, listMismatches: 0 }), 3);
   });
 
   it('takes each slot id from whichever copy owns the later matching clock', () => {
@@ -1029,6 +1035,30 @@ describe('X List membership verification at poll time', () => {
     assert.equal(next.accountsFailed, 3);
     assert.equal(next.accountsPolled, accounts.length - 3);
     assert.match(next.lastError, /membership drift/i);
+  });
+
+  it('remembers a mismatch between daily checks and clears it only on a clean check', async () => {
+    // The check runs once a day and the very next poll reports full coverage
+    // again, so without this the mismatch is visible for one 15-minute slot.
+    const found = await pollWith(membershipFetch({ members: accounts.slice(3) }));
+    assert.equal(found.listMismatches, 3);
+    const nextSlot = await pollWith(
+      membershipFetch({ members: accounts.slice(3) }),
+      { lastMembershipCheckAt: NOW - 60_000, listMismatches: 3 },
+    );
+    assert.equal(nextSlot.cycleComplete, true);
+    assert.equal(nextSlot.listMismatches, 3);
+    const readable = membershipFetch({ members: accounts });
+    const unreadable = await pollWith(
+      async (input) => (new URL(input).pathname === `/2/lists/${listId}`
+        ? Response.json({ errors: [{ title: 'Service Unavailable' }] })
+        : readable(input)),
+      { listMismatches: 3 },
+    );
+    assert.match(unreadable.lastError, /inconclusive/i);
+    assert.equal(unreadable.listMismatches, 3);
+    const repaired = await pollWith(membershipFetch({ members: accounts }), { listMismatches: 3 });
+    assert.equal(repaired.listMismatches, 0);
   });
 
   it('treats an emptied List as drift rather than a healthy quiet slot', async () => {

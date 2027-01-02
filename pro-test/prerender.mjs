@@ -451,7 +451,7 @@ function injectWelcomeRoot(html, file, content, localeId) {
   // splices a SECOND `<div id="root">` into the page and hydration mounts on
   // the wrong one; a backtick (which React does not escape) splices the whole
   // preceding document. A function replacement is taken literally.
-  const rootAttributes = ` data-wm-prerendered="welcome" data-wm-prerender-lang="${localeId}"`;
+  const rootAttributes = ` translate="no" data-wm-prerendered="welcome" data-wm-prerender-lang="${localeId}"`;
   return html.replace(emptyRoot, () => `<div id="root"${rootAttributes}>${content}</div>`);
 }
 

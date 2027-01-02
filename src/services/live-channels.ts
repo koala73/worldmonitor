@@ -88,6 +88,7 @@ export const OPTIONAL_LIVE_CHANNELS: BuiltinLiveChannel[] = [
   { id: 'dw-espanol', name: 'DW Español' },
   { id: 'rt-espanol', name: 'RT Español' },
   { id: 'cgtn-espanol', name: 'CGTN Español' },
+  { id: 'telesur-english', name: 'teleSUR English', handle: '@telesurenglish' },
   // Asia
   { id: 'tbs-news', name: 'TBS NEWS DIG', handle: '@tbsnewsdig' },
   { id: 'ann-news', name: 'ANN News', handle: '@ANNnewsCH' },
@@ -108,6 +109,7 @@ export const OPTIONAL_LIVE_CHANNELS: BuiltinLiveChannel[] = [
   { id: 'sky-news-arabia', name: 'Sky News Arabia', handle: '@skynewsarabia' },
   { id: 'trt-world', name: 'TRT World', handle: '@TRTWorld' },
   { id: 'iran-intl', name: 'Iran International', handle: '@IranIntl' },
+  { id: 'bbc-persian', name: 'BBC News Persian', handle: '@BBCNewsPersian' },
   { id: 'cgtn-arabic', name: 'CGTN Arabic', handle: '@CGTNArabic' },
   { id: 'kan-11', name: 'Kan 11', handle: '@KAN11NEWS' },
   { id: 'i24-news', name: 'i24NEWS (Israel)', handle: '@i24NEWS_HE' },
@@ -118,12 +120,14 @@ export const OPTIONAL_LIVE_CHANNELS: BuiltinLiveChannel[] = [
   { id: 'al-qahera-news', name: 'Al Qahera News' },
   { id: 'press-tv', name: 'Press TV' },
   { id: 'dw-arabic', name: 'DW Arabic' },
+  { id: 'france24-ar', name: 'France 24 Arabic', handle: '@France24_ar' },
   { id: 'rt-arabic', name: 'RT Arabic' },
   { id: 'rudaw', name: 'Rudaw' },
   // Africa
   { id: 'africanews', name: 'Africanews', handle: '@africanews' },
   { id: 'channels-tv', name: 'Channels TV', handle: '@ChannelsTelevision' },
   { id: 'ktn-news', name: 'KTN News', handle: '@ktnnews_kenya' },
+  { id: 'k24-tv', name: 'K24 TV (Kenya)', handle: '@k24tv' },
   { id: 'enca', name: 'eNCA', handle: '@encanews' },
   { id: 'sabc-news', name: 'SABC News', handle: '@SABCDigitalNews' },
   { id: 'arise-news', name: 'Arise News', handle: '@AriseNewsChannel' },
@@ -146,10 +150,10 @@ export const OPTIONAL_LIVE_CHANNELS: BuiltinLiveChannel[] = [
 const _REGION_ENTRIES: { key: string; labelKey: string; channelIds: string[] }[] = [
   { key: 'na', labelKey: 'components.liveNews.regionNorthAmerica', channelIds: ['bloomberg', 'yahoo', 'cnn', 'fox-news', 'livenow-fox', 'newsmax', 'abc-news', 'cbs-news', 'nbc-news', 'cbc-news', 'ctv-news', 'reuters-tv', 'nasa'] },
   { key: 'eu', labelKey: 'components.liveNews.regionEurope', channelIds: ['sky', 'euronews', 'dw', 'france24', 'bbc-news', 'gb-news', 'the-guardian', 'france24-en', 'phoenix', 'rtp3', 'welt', 'rtve', 'trt-haber', 'ntv-turkey', 'cnn-turk', 'tv-rain', 'rt', 'tvp-info', 'telewizja-republika', 'tagesschau24', 'euronews-fr', 'euronews-gr', 'skai-tv', 'ert-news', 'france24-fr', 'france-info', 'bfmtv', 'tv5monde-info', 'nrk1'] },
-  { key: 'latam', labelKey: 'components.liveNews.regionLatinAmerica', channelIds: ['cnn-brasil', 'jovem-pan', 'record-news', 'band-jornalismo', 'tn-argentina', 'c5n', 'milenio', 'noticias-caracol', 'ntn24', 't13', 'dw-espanol', 'rt-espanol', 'cgtn-espanol'] },
+  { key: 'latam', labelKey: 'components.liveNews.regionLatinAmerica', channelIds: ['cnn-brasil', 'jovem-pan', 'record-news', 'band-jornalismo', 'tn-argentina', 'c5n', 'milenio', 'noticias-caracol', 'ntn24', 't13', 'dw-espanol', 'rt-espanol', 'cgtn-espanol', 'telesur-english'] },
   { key: 'asia', labelKey: 'components.liveNews.regionAsia', channelIds: ['tbs-news', 'ann-news', 'ntv-news', 'cti-news', 'cgtn', 'wion', 'ndtv', 'cna-asia', 'nhk-world', 'arirang-news', 'india-today', 'abp-news'] },
-  { key: 'me', labelKey: 'components.liveNews.regionMiddleEast', channelIds: ['alarabiya', 'aljazeera', 'al-hadath', 'sky-news-arabia', 'trt-world', 'iran-intl', 'press-tv', 'cgtn-arabic', 'kan-11', 'i24-news', 'asharq-news', 'aljazeera-arabic', 'aljazeera-mubasher', 'alarabiya-business', 'al-qahera-news', 'dw-arabic', 'rt-arabic', 'rudaw'] },
-  { key: 'africa', labelKey: 'components.liveNews.regionAfrica', channelIds: ['africanews', 'channels-tv', 'ktn-news', 'enca', 'sabc-news', 'arise-news'] },
+  { key: 'me', labelKey: 'components.liveNews.regionMiddleEast', channelIds: ['alarabiya', 'aljazeera', 'al-hadath', 'sky-news-arabia', 'trt-world', 'iran-intl', 'bbc-persian', 'press-tv', 'cgtn-arabic', 'kan-11', 'i24-news', 'asharq-news', 'aljazeera-arabic', 'aljazeera-mubasher', 'alarabiya-business', 'al-qahera-news', 'dw-arabic', 'france24-ar', 'rt-arabic', 'rudaw'] },
+  { key: 'africa', labelKey: 'components.liveNews.regionAfrica', channelIds: ['africanews', 'channels-tv', 'ktn-news', 'k24-tv', 'enca', 'sabc-news', 'arise-news'] },
   { key: 'oc', labelKey: 'components.liveNews.regionOceania', channelIds: ['abc-news-au'] },
 ];
 export const OPTIONAL_CHANNEL_REGIONS: { key: string; labelKey: string; channelIds: string[] }[] = [

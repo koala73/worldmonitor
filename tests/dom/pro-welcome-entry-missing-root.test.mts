@@ -64,13 +64,14 @@ describe('welcome entry bootstrap', () => {
     expect(react.hydrateRoot).not.toHaveBeenCalled();
   });
 
-  it('renders into #root when it is present', async () => {
+  it('renders into #root when it is present and marks it untranslatable', async () => {
     const root = document.createElement('div');
     root.id = 'root';
     document.body.append(root);
 
     await runWelcomeEntry();
 
+    expect(root.getAttribute('translate')).toBe('no');
     expect(react.createRoot).toHaveBeenCalledWith(root);
     expect(react.render).toHaveBeenCalledOnce();
   });

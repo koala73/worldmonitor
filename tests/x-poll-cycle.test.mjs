@@ -175,7 +175,7 @@ function createHarness(options = {}) {
     X_FEED_POLL_STATE_KEY: POLL_STATE_KEY,
     X_FEED_POLL_LOCK_KEY: LOCK_KEY,
     X_FEED_TTL_SECONDS: 5400,
-    X_FEED_META_TTL_SECONDS: 3600,
+    X_FEED_META_TTL_SECONDS: 7 * 86400,
     X_FEED_POLL_LOCK_TTL_SECONDS: options.xFeedPollLockTtlSeconds ?? 120,
     X_MAX_FEED_ITEMS: 200,
     X_MAX_TEXT_CHARS: 800,
@@ -198,6 +198,91 @@ describe('fixed X poll slots', () => {
       startsAt: Date.parse(SLOT_ID),
       endsAt: Date.parse('2026-09-03T12:15:00.000Z'),
     });
+  });
+
+  it('keeps the List mismatch and last success when the relay is down longer than the feed lives', async () => {
+    const HOUR = 60 * 60_000;
+    const redis = new Map();
+    const first = createHarness({
+      redis,
+      publishResult: (args) => {
+        // Redis after a two-hour stop: only entries that live longer survive.
+        if (args.ttlSeconds > 7200) redis.set(CACHE_KEY, args.snapshot);
+        if ((args.pollStateTtlSeconds ?? args.ttlSeconds) > 7200) redis.set(POLL_STATE_KEY, args.pollState);
+        return true;
+      },
+      pollXFeed: async () => pollResult({ listMismatches: 1, lastMembershipCheckAt: NOW }),
+    });
+    await first.cycle.pollOnce({ generation: 1 });
+    assert.equal(redis.has(CACHE_KEY), false);
+    const lastSuccess = first.calls.publish[0].meta.fetchedAt;
+
+    const metaAfterRestart = async (result) => {
+      const restarted = createHarness({
+        redis: new Map(redis),
+        now: () => NOW + 2 * HOUR,
+        pollXFeed: async ({ state }) => pollResult({ listMismatches: state.listMismatches, ...result }),
+      });
+      await restarted.cycle.hydrate();
+      await restarted.cycle.pollOnce({ generation: 1 });
+      return restarted.calls.publish[0].meta;
+    };
+    const inconclusive = await metaAfterRestart({ lastError: 'X List membership check inconclusive' });
+    assert.equal(inconclusive.listMismatches, 1);
+    const stillFailing = await metaAfterRestart({
+      listAccepted: false, cycleComplete: false, providerSuccess: false, errorCode: 'X_CREDITS_EXHAUSTED',
+    });
+    assert.equal(stillFailing.fetchedAt, lastSuccess);
+  });
+
+  it('keeps publishing a List mismatch from a relay that stays up', async () => {
+    let clock = NOW;
+    const received = [];
+    const { calls, cycle } = createHarness({
+      now: () => clock,
+      pollXFeed: async ({ state }) => {
+        received.push(state.listMismatches);
+        return received.length === 1
+          ? pollResult({ cycleComplete: false, accountsFailed: 1, listMismatches: 1, lastMembershipCheckAt: NOW })
+          : pollResult({ listMismatches: state.listMismatches, lastMembershipCheckAt: state.lastMembershipCheckAt });
+      },
+    });
+    await cycle.pollOnce({ generation: 1 });
+    clock += 15 * 60_000;
+    await cycle.pollOnce({ generation: 1 });
+    clock += 15 * 60_000;
+    await cycle.pollOnce({ generation: 1 });
+    assert.deepEqual(received.slice(1), [1, 1]);
+    assert.deepEqual(calls.publish.map(({ meta }) => meta.listMismatches), [1, 1, 1]);
+  });
+
+  it('keeps publishing a List mismatch after later clean polls and a relay restart', async () => {
+    const metaOf = (harness) => harness.calls.publish.at(-1).meta;
+    const first = createHarness({
+      pollXFeed: async () => pollResult({
+        cycleComplete: false, accountsPolled: 0, accountsFailed: 1, listMismatches: 1, lastMembershipCheckAt: NOW,
+      }),
+    });
+    await first.cycle.pollOnce({ generation: 1 });
+    assert.equal(metaOf(first).listMismatches, 1);
+
+    const carryOver = async ({ state }) => pollResult({
+      listMismatches: state.listMismatches, lastMembershipCheckAt: state.lastMembershipCheckAt,
+    });
+    const restarted = createHarness({ redis: first.redis, now: () => NOW + 15 * 60_000, pollXFeed: carryOver });
+    assert.equal(await restarted.cycle.hydrate(), true);
+    await restarted.cycle.pollOnce({ generation: 1 });
+    assert.equal(metaOf(restarted).coverage.complete, true);
+    assert.equal(metaOf(restarted).listMismatches, 1);
+
+    const repaired = createHarness({
+      redis: restarted.redis,
+      now: () => NOW + 30 * 60_000,
+      pollXFeed: async () => pollResult({ listMismatches: 0, lastMembershipCheckAt: NOW + 30 * 60_000 }),
+    });
+    assert.equal(await repaired.cycle.hydrate(), true);
+    await repaired.cycle.pollOnce({ generation: 1 });
+    assert.equal('listMismatches' in metaOf(repaired), false);
   });
 
   it('does not admit work twice in a slot, including after hydration', async () => {

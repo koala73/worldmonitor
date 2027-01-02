@@ -144,6 +144,7 @@ const TELEGRAM_STRIKE_TRUST = {
   Osintlatestnews: [4, 'medium', null],
   osintlive: [4, 'medium', null],
   wfwitness: [3, 'medium', null],
+  marketfeed: [4, 'medium', null],
   war_monitor: [3, 'medium', null],
   nayaforiraq: [3, 'medium', null],
   yediotnews25: [2, 'low', null],
@@ -181,6 +182,10 @@ const TELEGRAM_STRIKE_TRUST = {
   rybar: [4, 'high', 'Russia'],
 };
 const TRUST_BY_LOWER = new Map(Object.entries(TELEGRAM_STRIKE_TRUST).map(([handle, value]) => [handle.toLowerCase(), { handle, value }]));
+
+// Channels that only repeat other outlets' headlines. A paraphrase escapes the
+// word-for-word repost check, so these never count toward corroboration.
+const HEADLINE_RELAYS = new Set(['marketfeed']);
 
 /**
  * official     tier 1, not propaganda-risk 'high'  -> stands alone
@@ -822,7 +827,7 @@ function independenceGroups(telegram) {
  * enough sources.
  */
 function isCorroborated(support) {
-  const telegram = support.filter((c) => c.src === 'telegram');
+  const telegram = support.filter((c) => c.src === 'telegram' && !HEADLINE_RELAYS.has(c.handle));
   const gdelt = support.filter((c) => c.src === 'gdelt');
   const gdeltCounts = gdelt.length > 0 && gdeltSupport(gdelt).qualifies;
   const groups = independenceGroups(telegram);

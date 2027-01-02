@@ -65,6 +65,7 @@ describe('sign-up resume overlay', () => {
       fallbackRedirectUrl: `${window.location.origin}${DASHBOARD}`,
     });
     expect(rec.mounts[0]!.host.isConnected).toBe(true);
+    expect(rec.mounts[0]!.host.getAttribute('translate')).toBe('no');
     expect(surface.isOpen()).toBe(true);
   });
 
