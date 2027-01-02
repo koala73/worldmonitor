@@ -363,7 +363,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-20"
+        "on": "2027-01-02"
       },
       "wordings": [
         {
@@ -432,7 +432,8 @@
           "corroboratedBy": [
             "label:hindu",
             "ndtv"
-          ]
+          ],
+          "repeatOf": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
         }
       ],
       "matches": [
@@ -488,8 +489,8 @@
             "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
           ],
           "votes": [
-            0,
-            0
+            1,
+            1
           ]
         }
       ]
