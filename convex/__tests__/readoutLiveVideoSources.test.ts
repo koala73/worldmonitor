@@ -110,6 +110,6 @@ describe("Live videos daily readout", () => {
     const ev = await evaluate(result([]), null, 401);
     expect(ev).toMatchObject({ verdict: "BROKEN", needsAction: true });
     expect(ev.cause).toContain("Could not read the live video check");
-    expect((await spec.evaluate({ ...context(result([])), env: {} })).verdict).toBe("BROKEN");
+    expect((await spec.evaluate({ ...context(result([])), env: { UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "" } })).verdict).toBe("BROKEN");
   });
 });
