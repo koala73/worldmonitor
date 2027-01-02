@@ -5444,7 +5444,8 @@ async function publishAcceptedDecisionAudit(response: ListFeedDigestResponse, de
     if (decisionFieldsWritten(replies, fields)) markDecisionFieldsSent(audit, fields);
   } catch (err) {
     // The audit is a record of the build. It must never fail the build.
-    console.warn('[digest] decision audit write failed:', err);
+    // Message only: the error itself goes to Sentry below.
+    console.warn('[digest] decision audit write failed:', err instanceof Error ? err.message : String(err));
     captureSilentError(err, {
       tags: { operation: 'decision-audit-write' },
       fingerprint: ['decision-audit-write', err instanceof Error ? err.name : 'non-error'],

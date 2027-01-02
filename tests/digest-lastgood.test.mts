@@ -1008,10 +1008,24 @@ describe('durable last-good wiring (#7084)', () => {
       attempted = true;
       throw new Error('redis down');
     };
-    const served = await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+    const logged: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args) => logged.push(args);
+    let served;
+    try {
+      served = await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+    } finally {
+      console.warn = originalWarn;
+    }
     assert.equal(attempted, true, 'the accepted build tried to write its audit');
     assert.equal(served, data);
     assert.deepEqual(stub.captures.map((c: any) => c.opts?.tags?.operation), ['decision-audit-write']);
+    // The log line carries the message only. An Error object prints its stack, and every
+    // frame of a bundled module repeats the module's whole source.
+    assert.deepEqual(
+      logged.filter((args) => String(args[0]).includes('decision audit write failed')),
+      [['[digest] decision audit write failed:', 'redis down']],
+    );
   });
 
   it('a publication outage defers the next build so the isolate fallback can serve', async () => {
