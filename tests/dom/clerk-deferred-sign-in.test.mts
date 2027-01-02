@@ -1020,6 +1020,9 @@ describe('Sign In clicked before Clerk loads', () => {
 
     it('still reports the failure when another attempt starts during the server probe', async () => {
       const clerk = await loadClerkWithServer(true);
+      const captureException = vi.fn();
+      const sentry = await import('@/bootstrap/sentry-defer');
+      vi.spyOn(sentry, 'enqueueSentryCall').mockImplementation((call) => { call({ captureException } as never); });
       let answer!: (response: Response) => void;
       vi.mocked(fetch).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
       const first = clerk.openSignUp();
@@ -1032,7 +1035,9 @@ describe('Sign In clicked before Clerk loads', () => {
       answer(new Response(null, { status: 200 }));
       await first;
       await second;
-      expect(console.error).toHaveBeenCalledExactlyOnceWith('[clerk] open-sign-up failed (clerk-load-failed):', expect.anything());
+      expect(captureException).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        tags: expect.objectContaining({ action: 'open-sign-up', reason: 'clerk-load-failed', server_reached: 'yes' }),
+      }));
       expect(notice()).toBeNull();
     });
 
