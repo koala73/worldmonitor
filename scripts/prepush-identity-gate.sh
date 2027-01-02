@@ -17,7 +17,8 @@
 # Input: the pre-push stdin, one line per ref:
 #   <local ref> <local sha> <remote ref> <remote sha>
 # New branches (all-zero remote sha) are checked as "commits not on any
-# origin ref"; deletions (all-zero local sha) are skipped.
+# origin ref"; update pushes leave out commits already on origin/main
+# (e.g. merged main history); deletions (all-zero local sha) are skipped.
 set -euo pipefail
 
 # Fixture-pattern emails only — names are too ambiguous to block on.
@@ -64,7 +65,12 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
   [ -z "${local_sha:-}" ] && continue
   if printf '%s' "$local_sha" | grep -qE "$ZERO_RE"; then continue; fi # deletion
   if [ -n "${remote_sha:-}" ] && ! printf '%s' "$remote_sha" | grep -qE "$ZERO_RE"; then
-    if ! check_range "$remote_sha..$local_sha"; then
+    if git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+      set -- "$remote_sha..$local_sha" --not refs/remotes/origin/main
+    else
+      set -- "$remote_sha..$local_sha"
+    fi
+    if ! check_range "$@"; then
       # Advertised remote tip is not in the local object database (unfetched
       # force-push target). Fail closed: scan everything locally reachable
       # that origin does not already have; if even that cannot resolve,
