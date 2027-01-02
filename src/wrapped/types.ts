@@ -223,8 +223,8 @@ export interface CountryWindow2026 {
 export type CountryQuestionId = 'hit' | 'economy' | 'depend' | 'unstable' | 'noticed';
 
 export interface QuestionSpark {
-  a: number[];
-  b?: number[];
+  a: Array<number | null>;
+  b?: Array<number | null>;
   aLabel: string;
   bLabel?: string;
   caption: string;

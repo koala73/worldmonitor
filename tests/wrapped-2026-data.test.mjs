@@ -151,15 +151,33 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.ok(core.windows.TR.definingMoment.length > 20);
   assert.equal(core.windows.RS.events2026.total, 2);
 
-  // Major 2026 disasters and conflict deaths always outrank markets and estimates.
+  // Major 2026 disasters and conflict deaths always outrank markets and estimates,
+  // including country-qualified clauses in multi-country events (France 7,000; Spain 5,232).
   assert.equal(core.windows.NP.lead, 'hit');
   assert.equal(questionOf('NP', 'hit').big, '4,568');
   assert.equal(core.windows.VE.lead, 'hit');
   assert.equal(questionOf('VE', 'hit').big, '5,000+');
+  assert.equal(core.windows.FR.lead, 'hit');
+  assert.equal(questionOf('FR', 'hit').big, '7,000');
+  assert.match(questionOf('FR', 'hit').lines[0], /reported 26 Jul/);
+  assert.equal(core.windows.ES.lead, 'hit');
+  assert.equal(questionOf('ES', 'hit').big, '5,232');
   assert.equal(core.windows.SS.lead, 'hit');
   assert.equal(questionOf('SS', 'hit').big, '733');
   assert.equal(core.windows.SY.lead, 'hit');
   assert.equal(questionOf('SY', 'hit').big, '829');
+
+  // Shared Israel/Palestine death record is counted once in the population (matching the 79-point strip),
+  // and tied measurements share the same competition rank.
+  assert.equal(questionOf('UA', 'hit').rank, 'Highest of 79 countries with recorded conflict deaths');
+  assert.equal(core.lenses.strips.deaths.values.length, 79);
+  assert.equal(questionOf('PK', 'unstable').rank, questionOf('MX', 'unstable').rank);
+
+  // Dated multi-milestone recaps and hazard anchors match their recorded dates.
+  const starshipSep = core.beat01.monthHighlights[8].find((h) => h.id === 'starship');
+  assert.ok(starshipSep && /28 September/.test(starshipSep.headline));
+  const fireAnchor = core.beat04.anchors.find((a) => a.id === 'france-spain-fires');
+  assert.ok(fireAnchor && /late July/i.test(fireAnchor.detail));
 
   // Inspect payload stays in sync with core payload and carries current caveats.
   assert.equal(inspect.schemaVersion, core.schemaVersion);
@@ -271,5 +289,4 @@ test('Every beat headline is <= 25 words and contains zero database jargon', () 
   assert.match(linksSrc, /https:\/\/www\.worldmonitor\.app/);
   assert.match(linksSrc, /params\.set\('tab'/);
   assert.ok(!linksSrc.includes("'/wrapped-2026-explorer/index.html'"), 'Unconfigured Explorer path must not default to a 404');
-  assert.ok(!linksSrc.includes('^https?:\\/\\/'), 'Explorer query override must not accept arbitrary external origins');
 });

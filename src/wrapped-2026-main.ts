@@ -56,8 +56,8 @@ function syncUrlQuery(beatIndex: number, windowCode: string): void {
   try {
     const url = new URL(window.location.href);
     url.searchParams.set('b', String(beatIndex + 1));
-    if (windowCode !== 'GLOBAL') url.searchParams.set('c', windowCode);
-    else url.searchParams.delete('c');
+    url.searchParams.set('c', windowCode);
+    url.searchParams.delete('country');
     window.history.replaceState(null, '', url.toString());
   } catch {
     // Ignore history restrictions
@@ -187,6 +187,7 @@ async function boot(): Promise<void> {
     e.stopPropagation();
     state.paused = !state.paused;
     pauseBtn.textContent = state.paused ? '▶' : '⏸';
+    if (!state.paused) ensureProgressLoop();
   });
 
   const shareBeatBtn = el('button', {
@@ -448,8 +449,9 @@ async function boot(): Promise<void> {
     renderBeat(dir);
   }
 
-  // Smooth auto-advance bar (paused on interaction, reduced-motion, or final slide)
+  // Smooth auto-advance bar (paused initially on reduced-motion or final slide; starts if user explicitly clicks Play)
   let lastTick = performance.now();
+  let progressLoopStarted = false;
   const tickProgress = (now: number) => {
     const dtMs = Math.min(100, now - lastTick);
     lastTick = now;
@@ -461,10 +463,17 @@ async function boot(): Promise<void> {
     }
     requestAnimationFrame(tickProgress);
   };
-  if (!reduced) requestAnimationFrame(tickProgress);
+  const ensureProgressLoop = () => {
+    if (progressLoopStarted) return;
+    progressLoopStarted = true;
+    lastTick = performance.now();
+    requestAnimationFrame(tickProgress);
+  };
+  if (!reduced) ensureProgressLoop();
 
   // Keyboard navigation
   window.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === 'Escape' && drawer.isOpen()) {
       drawer.close();
@@ -483,6 +492,7 @@ async function boot(): Promise<void> {
       e.preventDefault();
       state.paused = !state.paused;
       pauseBtn.textContent = state.paused ? '▶' : '⏸';
+      if (!state.paused) ensureProgressLoop();
     } else if (e.key.toLowerCase() === 'i') {
       e.preventDefault();
       void openCurrentInspect();

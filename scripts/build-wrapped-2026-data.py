@@ -250,19 +250,59 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
-def complete_first_sentence(text: str) -> str:
-    """Return the COMPLETE first sentence cleanly — NEVER truncate mid-clause with '...'!"""
+MONTH_NAMES_FULL = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+
+
+def split_sentences(text: str) -> list[str]:
     s = " ".join(text.split()).strip()
     if not s:
-        return ""
-    # Split on sentence boundary (period followed by space + uppercase/digit, avoiding abbreviations like U.S.)
+        return []
+    out: list[str] = []
+    start = 0
     for i in range(len(s) - 1):
         if s[i] == "." and s[i + 1] == " ":
-            # Avoid splitting on short abbreviations like 'U.S.' or 'St.'
-            before = s[: i + 1]
-            if len(before) >= 24 and not before.endswith(("U.S.", "U.K.", "U.N.", "St.", "Dr.", "Mr.", "Ms.")):
-                return before
-    return s if s.endswith(".") else s + "."
+            seg = s[start : i + 1].strip()
+            if len(seg) >= 24 and not seg.endswith(("U.S.", "U.K.", "U.N.", "St.", "Dr.", "Mr.", "Ms.")):
+                out.append(seg)
+                start = i + 2
+    tail = s[start:].strip()
+    if tail:
+        out.append(tail if tail.endswith(".") else tail + ".")
+    return out
+
+
+def complete_first_sentence(text: str) -> str:
+    """Return the COMPLETE first sentence cleanly — NEVER truncate mid-clause with '...'!"""
+    sentences = split_sentences(text)
+    return sentences[0] if sentences else ""
+
+
+def dated_event_headline(ev: dict[str, str]) -> str:
+    """Pick the sentence matching the event's own date when a multi-date recap opens with another month."""
+    sentences = split_sentences(ev.get("account", ""))
+    if not sentences:
+        return ""
+    if len(sentences) == 1 or len(ev.get("event_date", "")) < 10:
+        return sentences[0]
+    m_num = int(ev["event_date"][5:7])
+    d_num = int(ev["event_date"][8:10])
+    target_month = MONTH_NAMES_FULL[m_num - 1]
+    other_months = [m for m in MONTH_NAMES_FULL if m != target_month]
+    first_has_other_month = any(re.search(rf"\b{m}\b", sentences[0]) for m in other_months)
+    first_has_target_month = bool(re.search(rf"\b{target_month}\b", sentences[0]))
+    if first_has_other_month and not first_has_target_month:
+        exact_day_re = re.compile(rf"\b(?:{d_num}\s+{target_month}|{target_month}\s+{d_num})\b")
+        for s in sentences[1:]:
+            if exact_day_re.search(s):
+                return s
+        month_re = re.compile(rf"\b{target_month}\b")
+        for s in sentences[1:]:
+            if month_re.search(s):
+                return s
+    return sentences[0]
 
 
 def format_mentions(n: int) -> str:
@@ -685,7 +725,7 @@ def build() -> None:
                 "date": ev["event_date"],
                 "month": m_idx + 1,
                 "tag": PLAIN_TOPIC.get(ev["topic"], ev["topic"]),
-                "headline": complete_first_sentence(ev["account"]),
+                "headline": dated_event_headline(ev),
                 "toll": ev["toll"],
                 "breadth": int(ev["event_breadth"]) if ev["event_breadth"].isdigit() else 0,
             })
@@ -699,7 +739,7 @@ def build() -> None:
                 "date": ev["event_date"],
                 "month": m_idx + 1,
                 "tag": PLAIN_TOPIC.get(ev["topic"], ev["topic"]),
-                "headline": complete_first_sentence(ev["account"]),
+                "headline": dated_event_headline(ev),
                 "toll": ev["toll"],
                 "breadth": int(ev["event_breadth"]) if ev["event_breadth"].isdigit() else 0,
             })
@@ -795,7 +835,7 @@ def build() -> None:
         {"id": "415", "label": "Venezuela Twin Quakes", "short": "Venezuela · 5,000+", "lat": 10.60, "lon": -67.22, "date": "2026-06-24", "month": 6, "toll": "5,000+ lives lost", "detail": "Two earthquakes (M7.2 & M7.5) struck northern Venezuela 32 seconds apart.", "source": "USGS / CBS News", "kind": "quake"},
         {"id": "543", "label": "Nepal Flash Floods", "short": "Nepal · 4,568", "lat": 28.05, "lon": 85.33, "date": "2026-08-26", "month": 8, "toll": "4,568 lives lost", "detail": "August flash floods devastated mountain corridors across Nepal.", "source": "GDACS / The Hindu", "kind": "flood"},
         {"id": "758", "label": "Ebola Outbreak", "short": "Ebola · 7,000+", "lat": 0.72, "lon": 29.74, "date": "2026-12-26", "month": 12, "toll": "7,000+ lives lost", "detail": "14,000 cases by Dec 27 (WHO Dec 2 confirmed: 6,209 deaths), spreading to Kenya & Nigeria.", "source": "WHO / Africanews", "kind": "outbreak"},
-        {"id": "france-spain-fires", "label": "France & Spain Wildfires", "short": "Europe Fires · 250k+", "lat": 42.60, "lon": 1.80, "date": "2026-07-25", "month": 7, "toll": "250,000+ evacuated", "detail": "Summer heatwaves and wildfires forced mass evacuations during Earth's warmest August.", "source": "Copernicus / NPR", "kind": "fire"},
+        {"id": "france-spain-fires", "label": "France & Spain Wildfires", "short": "Europe Fires · 250k+", "lat": 42.60, "lon": 1.80, "date": "2026-07-25", "month": 7, "toll": "250,000+ evacuated", "detail": "Summer heatwaves and wildfires forced more than 250,000 people to evacuate in late July.", "source": "Copernicus / NPR", "kind": "fire"},
     ]
 
     # ---- BEAT 05: Conflicts & Displacement ----
@@ -913,7 +953,7 @@ def build() -> None:
                 "date": ev["event_date"],
                 "month": int(ev["event_date"][5:7]),
                 "tag": PLAIN_TOPIC.get(ev["topic"], ev["topic"]),
-                "headline": complete_first_sentence(ev["account"]),
+                "headline": dated_event_headline(ev),
                 "toll": ev["toll"],
             })
         return out
@@ -1093,20 +1133,55 @@ def build() -> None:
     toll_notes: dict[str, dict[str, str]] = {}
     disaster_notes: dict[str, dict[str, Any]] = {}
     disaster_toll_re = re.compile(
-        r"^([\d,]+)(\+?)\s*(excess\s+deaths|heat[- ]?linked\s+deaths|heat\s+deaths|dead|killed|deaths)",
+        r"^([\d,]+)(\+?)\s*(excess\s+deaths|heat[- ]?(?:linked|related)\s+deaths|heat\s+deaths|dead|killed|deaths)",
         re.IGNORECASE,
     )
     multi_country_shared_tolls = {"30"}  # Floods across Mozambique, South Africa & Zimbabwe (single combined toll)
+    name_to_iso2: dict[str, str] = {c["name"].lower(): c["iso2"] for c in countries_geo}
+    for alias, canon in GEO_NAME_ALIASES.items():
+        if canon.lower() in name_to_iso2:
+            name_to_iso2[alias.lower()] = name_to_iso2[canon.lower()]
+    for alias, canon in EVENT_COUNTRY_ALIASES.items():
+        if canon.lower() in name_to_iso2:
+            name_to_iso2[alias.lower()] = name_to_iso2[canon.lower()]
 
-    def extract_disaster_note(ev_list: list[dict[str, str]]) -> dict[str, Any] | None:
-        best: dict[str, Any] | None = None
-        for ev in ev_list:
-            if ev["id"] in multi_country_shared_tolls:
-                continue
-            if ev["topic"] not in ("Natural hazards and climate", "Health, hunger and displacement"):
-                continue
-            first_clause = (ev["toll"] or "").split(";")[0].strip()
-            m = disaster_toll_re.match(first_clause)
+    def sentence_for_country(account: str, country_name: str) -> str:
+        sentences = split_sentences(account)
+        if not sentences:
+            return ""
+        c_re = re.compile(rf"\b{re.escape(country_name)}\b", re.IGNORECASE)
+        for s in sentences:
+            if c_re.search(s) and re.search(r"\d", s):
+                return s
+        for s in sentences:
+            if c_re.search(s):
+                return s
+        return sentences[0]
+
+    # Collect disaster tolls independently of single-country story ownership so multi-country
+    # events with country-qualified clauses (e.g. France & Spain heatwave deaths) credit each country accurately.
+    for ev in events:
+        if ev["id"] in multi_country_shared_tolls:
+            continue
+        if ev["topic"] not in ("Natural hazards and climate", "Health, hunger and displacement"):
+            continue
+        raw_toll = (ev["toll"] or "").strip()
+        if not raw_toll:
+            continue
+        raw_countries = [c.strip() for c in (ev["countries"] or "").split("|") if c.strip()]
+        resolved_countries: list[tuple[str, str]] = []
+        for rc in raw_countries:
+            canon = EVENT_COUNTRY_ALIASES.get(rc, GEO_NAME_ALIASES.get(rc, rc))
+            iso = name_to_iso2.get(canon.lower()) or name_to_iso2.get(rc.lower())
+            if iso:
+                resolved_countries.append((iso, iso_to_name.get(iso, canon)))
+        if not resolved_countries:
+            continue
+        clauses = [cl.strip() for cl in raw_toll.split(";") if cl.strip()]
+        as_of = ev["toll_as_of"] or ev["event_date"]
+        when = day_month(as_of)
+        for clause in clauses:
+            m = disaster_toll_re.match(clause)
             if not m:
                 continue
             count = int(m.group(1).replace(",", ""))
@@ -1114,23 +1189,40 @@ def build() -> None:
                 continue
             plus = m.group(2)
             kind_word = m.group(3).lower()
-            as_of = ev["toll_as_of"] or ev["event_date"]
-            when = day_month(as_of)
             if "heat" in kind_word or "excess" in kind_word:
                 label = f"estimated heat-linked deaths reported in 2026 (as of {when})"
-            elif "children" in first_clause.lower():
+            elif "children" in clause.lower():
                 label = f"children killed in a verified 2026 outbreak (as of {when})"
             else:
                 label = f"people killed in a verified 2026 disaster or outbreak (as of {when})"
+            target: tuple[str, str] | None = None
+            if len(resolved_countries) == 1:
+                target = resolved_countries[0]
+            else:
+                for iso, cname_match in resolved_countries:
+                    if re.search(rf"\bin\s+{re.escape(cname_match)}\b", clause, re.IGNORECASE):
+                        target = (iso, cname_match)
+                        break
+                if target is None:
+                    mentioned = [
+                        (iso, cname_match)
+                        for iso, cname_match in resolved_countries
+                        if re.search(rf"\b{re.escape(cname_match)}\b", ev["account"], re.IGNORECASE)
+                    ]
+                    if len(mentioned) == 1:
+                        target = mentioned[0]
+            if not target:
+                continue
+            t_iso, t_name = target
             cand = {
                 "count": count,
                 "big": f"{count:,}{plus}",
                 "label": label,
-                "detail": complete_first_sentence(ev["account"]),
+                "detail": sentence_for_country(ev["account"], t_name) if len(resolved_countries) > 1 else complete_first_sentence(ev["account"]),
             }
-            if best is None or count > best["count"]:
-                best = cand
-        return best
+            prev = disaster_notes.get(t_iso)
+            if prev is None or count > prev["count"]:
+                disaster_notes[t_iso] = cand
     for c in countries_geo:
         iso2 = c["iso2"]
         cname = c["name"]
@@ -1233,10 +1325,10 @@ def build() -> None:
         direct_chokepoints[iso2] = direct_cp
         toll_ev = next((e for e in cevts if e["toll"] and any(w in e["toll"].lower() for w in ("displaced", "evacuated"))), None)
         if toll_ev:
-            toll_notes[iso2] = {"toll": toll_ev["toll"].split(";")[0].strip(), "date": toll_ev["event_date"]}
-        d_note = extract_disaster_note(cevts)
-        if d_note:
-            disaster_notes[iso2] = d_note
+            toll_notes[iso2] = {
+                "toll": toll_ev["toll"].split(";")[0].strip(),
+                "date": toll_ev["toll_as_of"] or toll_ev["event_date"],
+            }
 
         # Chokepoint metadata kept optional/accurate (only shown on map when direct!)
         cp_fallback = direct_cp or chokepoints_by_name["Strait of Hormuz"]

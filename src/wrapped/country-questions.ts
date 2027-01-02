@@ -62,22 +62,30 @@ function buildStrip(strip: LensStrip, value: number): HTMLElement {
   );
 }
 
-function linePath(series: number[], lo: number, hi: number, w: number, h: number, padY: number, slots = series.length): string {
+function linePath(series: Array<number | null>, lo: number, hi: number, w: number, h: number, padY: number, slots = series.length): string {
   const span = hi - lo || 1;
   const denom = Math.max(slots - 1, 1);
-  return series
-    .map((v, i) => {
-      const px = slots > 1 ? (i / denom) * w : w / 2;
-      const py = padY + (1 - (v - lo) / span) * (h - padY * 2);
-      return `${i === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`;
-    })
-    .join(' ');
+  const parts: string[] = [];
+  let started = false;
+  for (let i = 0; i < series.length; i++) {
+    const v = series[i];
+    if (v === null || v === undefined || !Number.isFinite(v)) {
+      started = false;
+      continue;
+    }
+    const px = slots > 1 ? (i / denom) * w : w / 2;
+    const py = padY + (1 - (v - lo) / span) * (h - padY * 2);
+    parts.push(`${started ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`);
+    started = true;
+  }
+  return parts.join(' ');
 }
 
 function buildSpark(spark: QuestionSpark): HTMLElement {
   const w = 300;
   const h = 52;
-  const all = spark.b ? [...spark.a, ...spark.b] : spark.a;
+  const rawAll = spark.b ? [...spark.a, ...spark.b] : spark.a;
+  const all = rawAll.filter((v): v is number => v !== null && Number.isFinite(v));
   const lo = spark.fixed ? spark.fixed[0] : Math.min(0, ...all);
   const hi = spark.fixed ? spark.fixed[1] : Math.max(...all, 1);
   const slots = Math.max(spark.a.length, spark.b?.length ?? 0);

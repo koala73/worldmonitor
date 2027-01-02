@@ -101,8 +101,9 @@ function buildSensorHudLine(win: CountryWindow2026): string {
   if (s.conflicts >= 15) parts.push(`${s.conflicts.toLocaleString('en-US')} RECORDED ATTACKS`);
   if (s.wildfires > 0) parts.push(`${s.wildfires.toLocaleString('en-US')} WILDFIRES`);
   if (s.quakesM5 > 0) parts.push(`${s.quakesM5} QUAKES OF M5 OR MORE`);
-  const hydro = s.floods + s.storms + s.volcanoes;
+  const hydro = s.floods + s.storms;
   if (hydro > 0) parts.push(`${hydro} FLOODS/STORMS`);
+  if (s.volcanoes > 0) parts.push(`${s.volcanoes} ${s.volcanoes === 1 ? 'VOLCANO' : 'VOLCANOES'}`);
   if (s.conflicts >= 15 && win.hotspots.length > 0 && win.code !== 'GLOBAL') {
     parts.push(`MOST: ${win.hotspots.slice(0, 3).map((h) => h.name.toUpperCase()).join(', ')}`);
   } else if (win.chokepoint.direct) {
@@ -1073,32 +1074,43 @@ function drawBlindspotPoster(
     y += isStory ? 68 : 46;
   }
 
-  const barW = w - pad * 2;
-  const topY = y + (isStory ? 110 : 40);
+  const cardW = w - pad * 2;
+  const cardH = isStory ? 132 : 76;
+  const topY = y + (isStory ? 96 : 28);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = `700 ${isStory ? 32 : 22}px ${FONT_SANS}`;
+  ctx.font = `700 ${isStory ? 32 : 21}px ${FONT_SANS}`;
   ctx.fillText(pair.over.title, pad, topY);
+  ctx.fillStyle = 'rgba(234, 179, 8, 0.14)';
+  ctx.fillRect(pad, topY + 18, cardW, cardH);
   ctx.fillStyle = '#eab308';
-  ctx.fillRect(pad, topY + 24, barW, isStory ? 110 : 62);
-  ctx.fillStyle = '#0a0a0a';
-  ctx.font = `800 ${isStory ? 44 : 28}px ${FONT_MONO}`;
-  ctx.fillText('1,227 NEWS SITES', pad + 24, topY + (isStory ? 94 : 65));
+  ctx.fillRect(pad, topY + 18, 10, cardH);
+  ctx.fillStyle = '#fde047';
+  ctx.font = `800 ${isStory ? 44 : 26}px ${FONT_MONO}`;
+  ctx.fillText('1,227 DISTINCT NEWS SITES', pad + 32, topY + 18 + (isStory ? 74 : 46));
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = `500 ${isStory ? 22 : 14}px ${FONT_SANS}`;
+  ctx.fillText('April 2026 archive count (distinct sites)', pad + 32, topY + 18 + (isStory ? 110 : 66));
 
-  const lowY = topY + (isStory ? 290 : 165);
+  const lowY = topY + cardH + (isStory ? 90 : 54);
   ctx.fillStyle = '#ffffff';
-  ctx.font = `700 ${isStory ? 32 : 22}px ${FONT_SANS}`;
+  ctx.font = `700 ${isStory ? 32 : 21}px ${FONT_SANS}`;
   ctx.fillText(pair.under.title, pad, lowY);
-  const tinyW = Math.max(24, Math.round((25 / 1227) * barW));
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+  ctx.fillRect(pad, lowY + 18, cardW, cardH);
   ctx.fillStyle = '#ef4444';
-  ctx.fillRect(pad, lowY + 24, tinyW, isStory ? 110 : 62);
-  ctx.fillStyle = '#ef4444';
-  ctx.font = `800 ${isStory ? 38 : 25}px ${FONT_MONO}`;
-  ctx.fillText('~25 ENGLISH HEADLINES', pad + tinyW + 20, lowY + (isStory ? 94 : 65));
+  ctx.fillRect(pad, lowY + 18, 10, cardH);
+  ctx.fillStyle = '#f87171';
+  ctx.font = `800 ${isStory ? 40 : 25}px ${FONT_MONO}`;
+  ctx.fillText('~25 ENGLISH HEADLINES (7 DAYS)', pad + 32, lowY + 18 + (isStory ? 74 : 46));
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = `500 ${isStory ? 22 : 14}px ${FONT_SANS}`;
+  ctx.fillText('September 2026 archive window (headline count, shown separately from sites)', pad + 32, lowY + 18 + (isStory ? 110 : 66));
 
+  const noteY = Math.min(h - (isStory ? 148 : 84), lowY + 18 + cardH + (isStory ? 56 : 32));
   ctx.fillStyle = '#9aa5a0';
-  ctx.font = `500 ${isStory ? 22 : 15}px ${FONT_SANS}`;
-  ctx.fillText('Measured across 36.8 million archived 2026 English headlines', pad, Math.min(h - 140, lowY + (isStory ? 210 : 130)));
+  ctx.font = `500 ${isStory ? 22 : 14}px ${FONT_SANS}`;
+  ctx.fillText('Measured across 36.8 million archived 2026 English headlines', pad, noteY);
 }
 
 function drawArtemisPoster(
@@ -1169,6 +1181,10 @@ function triggerDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+function isShareAbortError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && 'name' in err && (err as { name?: unknown }).name === 'AbortError');
+}
+
 export async function exportShareCardPng(opts: {
   format: ShareCardFormat;
   kind: EvidenceCardKind;
@@ -1176,7 +1192,7 @@ export async function exportShareCardPng(opts: {
   windowData: CountryWindow2026;
   landGeo: GeoPermissibleObjects | null;
   preferNativeShare?: boolean;
-}): Promise<{ method: 'share' | 'download'; filename: string }> {
+}): Promise<{ method: 'share' | 'download' | 'cancelled'; filename: string }> {
   const canvas = renderShareCardCanvas(opts);
   const blob = await canvasToPngBlob(canvas);
   const slug = opts.windowData.code.toLowerCase();
@@ -1193,8 +1209,11 @@ export async function exportShareCardPng(opts: {
           files: [file],
         });
         return { method: 'share', filename };
-      } catch {
-        // Fall back to direct PNG download
+      } catch (err) {
+        if (isShareAbortError(err)) {
+          return { method: 'cancelled', filename };
+        }
+        // Fall back to direct PNG download on non-cancellation share errors
       }
     }
   }
@@ -1208,7 +1227,7 @@ export async function exportStoryPackPng(opts: {
   windowData: CountryWindow2026;
   landGeo: GeoPermissibleObjects | null;
   preferNativeShare?: boolean;
-}): Promise<{ method: 'share' | 'download'; filenames: string[] }> {
+}): Promise<{ method: 'share' | 'download' | 'cancelled'; filenames: string[] }> {
   const kinds: EvidenceCardKind[] = ['decoy', 'blindspot', 'artemis', 'receipt'];
   const slug = opts.windowData.code.toLowerCase();
   const items = await Promise.all(
@@ -1230,8 +1249,11 @@ export async function exportStoryPackPng(opts: {
           files,
         });
         return { method: 'share', filenames: items.map((i) => i.filename) };
-      } catch {
-        // Fall back to staggered downloads
+      } catch (err) {
+        if (isShareAbortError(err)) {
+          return { method: 'cancelled', filenames: items.map((i) => i.filename) };
+        }
+        // Fall back to staggered downloads on non-cancellation share errors
       }
     }
   }

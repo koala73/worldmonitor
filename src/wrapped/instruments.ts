@@ -93,7 +93,7 @@ function buildBeat01YearPulse(ctx: InstrumentContext): HTMLElement {
     clearNode(monthHeader);
     monthHeader.append(
       el('strong', { className: 'month-title' }, `${MONTH_FULL[m]} 2026`),
-      el('span', { className: 'mono-pill' }, `${monthCounts[m]} major moments · ${(mArticles / 1_000_000).toFixed(1)}M headlines`),
+      el('span', { className: 'mono-pill' }, `${monthCounts[m]} verified moments · ${(mArticles / 1_000_000).toFixed(1)}M headlines`),
     );
 
     clearNode(headlineList);
@@ -651,18 +651,14 @@ function buildBeat06Blindspot(ctx: InstrumentContext): HTMLElement {
             el('strong', null, over.title),
             el('strong', { className: 'mono-val elevated' }, '1,227 sites'),
           ),
-          el('div', { className: 'vbar-track xl' },
-            el('div', { className: 'vbar-fill elevated', style: 'width:100%' }),
-          ),
+          el('span', { className: 'mono-dim' }, 'Distinct news sites tracked in April 2026'),
         ),
         el('div', { className: 'ratio-item' },
           el('div', { className: 'vbar-head' },
             el('strong', null, under.title),
             el('strong', { className: 'mono-val critical' }, '~25 headlines'),
           ),
-          el('div', { className: 'vbar-track xl' },
-            el('div', { className: 'vbar-fill critical', style: 'width:2.2%' }),
-          ),
+          el('span', { className: 'mono-dim' }, 'English headlines in the 7-day archive window (different unit from sites)'),
         ),
       );
 
@@ -822,10 +818,12 @@ function buildBeat08Lift(ctx: InstrumentContext): HTMLElement {
   const detailBox = el('div', { className: 'orbital-card-detail' });
   const stepBtns: HTMLButtonElement[] = [];
 
-  const renderStep = () => {
+  const renderStep = (syncProgress = true) => {
     const ms = artemis.milestones[activeStep] ?? artemis.milestones[0];
     if (!ms) return;
-    ctx.stage.setArtemisProgress(Math.max(0.08, ms.t));
+    if (syncProgress) {
+      ctx.stage.setArtemisProgress(Math.max(0.08, ms.t));
+    }
     clearNode(detailBox);
     detailBox.append(
       el('strong', { className: 'orbital-step-title' }, ms.label),
@@ -840,7 +838,7 @@ function buildBeat08Lift(ctx: InstrumentContext): HTMLElement {
     b.addEventListener('click', () => {
       activeStep = i;
       slider.value = String(Math.round(ms.t * 100));
-      renderStep();
+      renderStep(true);
     });
     stepBtns.push(b);
     tabs.appendChild(b);
@@ -868,10 +866,10 @@ function buildBeat08Lift(ctx: InstrumentContext): HTMLElement {
       }
     });
     activeStep = nearest;
-    renderStep();
+    renderStep(false);
   });
 
-  renderStep();
+  renderStep(true);
   wrap.append(
     tabs,
     detailBox,

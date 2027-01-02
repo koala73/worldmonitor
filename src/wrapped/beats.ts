@@ -119,7 +119,7 @@ export const BEATS: readonly BeatDefinition[] = [
     code: '06',
     eyebrow: 'WHAT YOU WATCHED',
     headline: '1,227 news sites covered a war of words—while ~25 headlines covered 5.4 million facing hunger.',
-    heroStat: '49× Gap',
+    heroStat: '1,227 vs ~25',
     heroCaption: 'Take the 1-tap test: guess what dominated 2026 newsrooms',
     footnote: 'English news archive comparison · Somalia count is a UN hunger projection',
     wmCtaLabel: 'Open Somalia brief →',

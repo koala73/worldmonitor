@@ -85,11 +85,26 @@ async function snapshotPorts() {
 async function snapshotOil() {
   const series = await getJson('energy:oil-trade-series:v1');
   const out = {};
+  const startMonths = new Set();
+  const provisionalDates = new Set();
   for (const [iso2, c] of Object.entries(series?.countries ?? {})) {
     const kbd = c?.production?.kbd;
-    if (Array.isArray(kbd)) out[iso2] = kbd;
+    if (!Array.isArray(kbd)) continue;
+    if (typeof c?.from === 'string' && /^\d{4}-\d{2}$/.test(c.from)) {
+      startMonths.add(c.from);
+    }
+    const prov = c?.production?.provisionalFrom;
+    if (typeof prov === 'string' && /^\d{4}-\d{2}$/.test(prov)) {
+      provisionalDates.add(prov);
+    }
+    out[iso2] = kbd;
   }
-  return { startMonth: series?.startMonth ?? '2025-01', provisionalFrom: series?.provisionalFrom ?? null, countries: out };
+  if (startMonths.size > 1) {
+    throw new Error(`Mixed oil series start months: ${[...startMonths].sort().join(', ')}`);
+  }
+  const startMonth = [...startMonths][0] ?? series?.startMonth ?? '2025-01';
+  const provisionalFrom = [...provisionalDates].sort()[0] ?? series?.provisionalFrom ?? null;
+  return { startMonth, provisionalFrom, countries: out };
 }
 
 async function snapshotFuel() {

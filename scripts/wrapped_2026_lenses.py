@@ -114,6 +114,20 @@ def load_lens_inputs() -> dict[str, Any]:
 
 # ---------------------------------------------------------------- economy ----
 
+def competition_ranks(values: dict[str, float], reverse: bool = False) -> dict[str, int]:
+    """Standard competition ranking (1, 1, 3) so tied measurements always share the same rank."""
+    ordered = sorted(values.items(), key=lambda kv: kv[1], reverse=reverse)
+    ranks: dict[str, int] = {}
+    prev_val: float | None = None
+    prev_rank = 0
+    for idx, (iso2, val) in enumerate(ordered):
+        if prev_val is None or val != prev_val:
+            prev_rank = idx + 1
+            prev_val = val
+        ranks[iso2] = prev_rank
+    return ranks
+
+
 def port_table(snapshot: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], float]:
     """Per-country change in port calls, and the size of an ordinary year's swing."""
     table: dict[str, dict[str, Any]] = {}
@@ -128,10 +142,12 @@ def port_table(snapshot: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], flo
                 "m25": [round(v) for v in years["2025"]], "m26": [round(v) for v in years["2026"]],
             }
     band = round(percentile(sorted(placebo), 0.9), 1)
-    ranked = sorted(table.items(), key=lambda kv: kv[1]["pct"])
-    for idx, (_, row) in enumerate(ranked):
-        row["fallRank"] = idx + 1
-        row["riseRank"] = len(ranked) - idx
+    pct_values = {iso2: row["pct"] for iso2, row in table.items()}
+    fall_ranks = competition_ranks(pct_values, reverse=False)
+    rise_ranks = competition_ranks(pct_values, reverse=True)
+    for iso2, row in table.items():
+        row["fallRank"] = fall_ranks[iso2]
+        row["riseRank"] = rise_ranks[iso2]
     return table, band
 
 
@@ -139,14 +155,14 @@ def oil_table(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Largest same-month change in oil output, using confirmed months only."""
     oil = snapshot["oil"]
     start_year, start_month = (int(x) for x in oil["startMonth"].split("-"))
-    last_confirmed = 24
     # November and December 2026 output is still provisional at the source.
     py, pm = (int(x) for x in (oil.get("provisionalFrom") or OIL_PROVISIONAL_FROM).split("-"))
     last_confirmed = (py - start_year) * 12 + (pm - start_month)
     table: dict[str, dict[str, Any]] = {}
     for iso2, kbd in oil["countries"].items():
         best = None
-        for idx in range(12, min(last_confirmed, len(kbd))):
+        limit = min(last_confirmed, len(kbd))
+        for idx in range(12, limit):
             now, before = kbd[idx], kbd[idx - 12]
             if not before or before <= 0 or now is None:
                 continue
@@ -154,15 +170,19 @@ def oil_table(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
             if best is None or abs(change) > abs(best["pct"]):
                 best = {"pct": round(change, 1), "month": (start_month - 1 + idx) % 12, "now": round(now), "before": round(before)}
         if best:
-            end_idx = min(last_confirmed, len(kbd)) - 1
-            best["latest"] = round(kbd[end_idx])
-            best["latestMonth"] = (start_month - 1 + end_idx) % 12
-            best["series"] = [round(v) if v is not None else 0 for v in kbd[: end_idx + 1]]
+            latest_idx = next((idx for idx in range(limit - 1, 11, -1) if kbd[idx] is not None), None)
+            if latest_idx is None:
+                continue
+            best["latest"] = round(kbd[latest_idx])
+            best["latestMonth"] = (start_month - 1 + latest_idx) % 12
+            best["series"] = [round(v) if v is not None else None for v in kbd[: latest_idx + 1]]
             table[iso2] = best
-    ranked = sorted(table.items(), key=lambda kv: kv[1]["pct"])
-    for idx, (_, row) in enumerate(ranked):
-        row["fallRank"] = idx + 1
-        row["riseRank"] = len(ranked) - idx
+    pct_values = {iso2: row["pct"] for iso2, row in table.items()}
+    fall_ranks = competition_ranks(pct_values, reverse=False)
+    rise_ranks = competition_ranks(pct_values, reverse=True)
+    for iso2, row in table.items():
+        row["fallRank"] = fall_ranks[iso2]
+        row["riseRank"] = rise_ranks[iso2]
     return table
 
 
@@ -171,9 +191,12 @@ def fx_table(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
     table = {iso2: dict(row) for iso2, row in snapshot["fx"].items() if abs(row["pct"]) >= 1}
     ranked = sorted(table.items(), key=lambda kv: kv[1]["pct"])
     median = ranked[len(ranked) // 2][1]["pct"]
-    for idx, (_, row) in enumerate(ranked):
-        row["fallRank"] = idx + 1
-        row["riseRank"] = len(ranked) - idx
+    pct_values = {iso2: row["pct"] for iso2, row in table.items()}
+    fall_ranks = competition_ranks(pct_values, reverse=False)
+    rise_ranks = competition_ranks(pct_values, reverse=True)
+    for iso2, row in table.items():
+        row["fallRank"] = fall_ranks[iso2]
+        row["riseRank"] = rise_ranks[iso2]
         row["median"] = median
         row["telling"] = row["pct"] <= median - FX_TELLING_PCT or row["pct"] >= FX_TELLING_PCT
     return table
@@ -311,6 +334,7 @@ def hit_question(iso2: str, win: dict[str, Any], ctx: dict[str, Any]) -> dict[st
 
     if deaths >= CONFLICT_DEATHS_FLOOR:
         ranks = ctx["deathRank"]
+        total = ctx["deathTotal"]
         shared = iso2 in ("IL", "PS")
         where = "in Israel, Gaza and the West Bank together" if shared else "inside its borders"
         lines.append(f"{s['conflicts'] if iso2 != 'PS' else ctx['conflicts']['IL']:,} recorded attacks and clashes")
@@ -326,9 +350,9 @@ def hit_question(iso2: str, win: dict[str, Any], ctx: dict[str, Any]) -> dict[st
             "big": f"{deaths:,}",
             "label": f"people killed in armed violence {where}, 1 Jan to 30 Nov",
             "lines": lines,
-            "rank": f"{nth(ranks[iso2], 'highest').capitalize()} of {len(ranks)} countries with recorded conflict deaths",
+            "rank": f"{nth(ranks[iso2], 'highest').capitalize()} of {total} countries with recorded conflict deaths",
             "strip": "deaths", "value": deaths,
-            "tail": ranks[iso2] / len(ranks), "telling": True,
+            "tail": ranks[iso2] / total, "telling": True,
         }
 
     if max_mag >= QUAKE_TELLING_MAG:
@@ -539,8 +563,7 @@ def headline_for(lead: dict[str, Any] | None, deaths: int, rank: int | None, tot
 # ------------------------------------------------------------------ apply ----
 
 def rank_desc(values: dict[str, float]) -> dict[str, int]:
-    ordered = sorted(values.items(), key=lambda kv: kv[1], reverse=True)
-    return {iso2: idx + 1 for idx, (iso2, _) in enumerate(ordered)}
+    return competition_ranks(values, reverse=True)
 
 
 TOLL_QUANTITY = re.compile(r"^((?:[\d][\d,.]*|[\d.]+ (?:million|thousand))\+?)\s+(.+)$")
@@ -631,35 +654,38 @@ def apply_lenses(
             instability[iso2] = {"dates": [d for d, _ in kept], "scores": [s for _, s in kept]}
 
     growth = {iso2: row["growthPct"] for iso2, row in snapshot["imf"].items() if row.get("growthYear") == 2026 and "growthPct" in row}
-    growth_rise = rank_desc(growth)
+    growth_rise = competition_ranks(growth, reverse=True)
+    growth_fall = competition_ranks(growth, reverse=False)
     supply_values = {
         key: {iso2: row[key]["ratio"] for iso2, row in snapshot["selfSupply"].items() if key in row}
         for key in ("food", "energy")
     }
 
+    # Count Israel/Palestine's shared conflict record once in the population; add PS as a lookup alias.
+    canonical_deaths = {c: v for c, v in deaths.items() if v > 0 and c != "PS"}
+    death_rank = rank_desc(canonical_deaths)
+    death_total = len(canonical_deaths)
+    if "IL" in death_rank and deaths.get("PS"):
+        death_rank["PS"] = death_rank["IL"]
+
     ctx = {
         "snapshot": snapshot, "ports": ports, "portBand": port_band, "oil": oil, "fx": fx,
         "deaths": deaths, "conflicts": conflicts,
-        "deathRank": rank_desc({c: v for c, v in deaths.items() if v > 0 and c != "PS"} | ({"PS": deaths["PS"]} if deaths.get("PS") else {})),
+        "deathRank": death_rank,
+        "deathTotal": death_total,
         "hazards": hazards,
         "hazardRank": {k: rank_desc({c: v for c, v in vals.items() if v > 0}) for k, vals in hazards.items()},
         "quakeMagRank": rank_desc(quake_mag),
         "instability": instability,
         "instabilityRank": rank_desc({c: s["scores"][-1] for c, s in instability.items()}),
         "growthRiseRank": growth_rise,
-        "growthFallRank": {c: len(growth_rise) - r + 1 for c, r in growth_rise.items()},
+        "growthFallRank": growth_fall,
         "supplyRank": {
             key: rank_desc({c: abs(math.log(max(v, 0.02))) for c, v in vals.items()})
             for key, vals in supply_values.items()
         },
         "attentionTotal": attention_total,
     }
-    # Israel and Palestine share one death count, so they share one rank.
-    if "PS" in ctx["deathRank"] and "IL" in ctx["deathRank"]:
-        shared = min(ctx["deathRank"]["PS"], ctx["deathRank"]["IL"])
-        ctx["deathRank"] = {c: (shared if c in ("IL", "PS") else (r - 1 if r > shared else r)) for c, r in ctx["deathRank"].items()}
-        del ctx["deathRank"]["PS"]
-        ctx["deathRank"]["PS"] = shared
 
     disaster_notes = disaster_notes or {}
     for iso2 in country_codes:
