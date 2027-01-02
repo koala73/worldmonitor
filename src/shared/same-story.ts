@@ -1,4 +1,5 @@
 import { STORY_SIMILARITY_THRESHOLD, cosineSimilarity, storyVector, type StoryVector } from '../../shared/story-identity.js';
+import { publisherFamilyFor } from '../../shared/publisher-families.js';
 
 /**
  * Whether two headlines report one event closely enough for a search to list
@@ -10,13 +11,17 @@ import { STORY_SIMILARITY_THRESHOLD, cosineSimilarity, storyVector, type StoryVe
  *   - numbers must not contradict. The vectors put a 2.2 and a 2.4 magnitude
  *     quake in one town at 0.85, well over the threshold.
  *   - publication within a day. The same words on another day are another event.
- *   - a site name both titles end with is not evidence. Every headline ending
- *     "- Region - World - Ahram Online" is otherwise one story.
+ *   - two publishers. One publisher's near-identical titles are mostly separate
+ *     items: on a week of full/en history 1,223 of 1,747 such pairs were
+ *     templates ("Gold Rate Today in Delhi"), and others were opposites ("FAA
+ *     eases", "FAA extends Cuba airspace"). Across publishers it was 20 of 2,905.
  * Callers compare with the listed row only, never through a third headline: the
  * digest's clusters chain, and would fold 35 Iran headlines into one.
  */
 export interface StoryHeadline {
   title: string;
+  /** The outlet, as shown. */
+  source: string;
   /** Unix epoch milliseconds; 0 when unknown, which matches nothing. */
   publishedAt: number;
 }
@@ -43,25 +48,12 @@ function titleFeatures(title: string): TitleFeatures {
   return known;
 }
 
-const TAIL_SEPARATOR_RE = /\s+[-|\u2013\u2014]\s+/;
-
-/** Both titles without the trailing " - Site name" parts they have in common. */
-function withoutSharedTail(a: string, b: string): [string, string] {
-  const left = a.split(TAIL_SEPARATOR_RE);
-  const right = b.split(TAIL_SEPARATOR_RE);
-  let shared = 0;
-  while (shared < left.length - 1 && shared < right.length - 1
-    && left[left.length - 1 - shared] === right[right.length - 1 - shared]) shared += 1;
-  if (shared === 0) return [a, b];
-  return [left.slice(0, -shared).join(' - '), right.slice(0, -shared).join(' - ')];
-}
-
 export function isSameStory(a: StoryHeadline, b: StoryHeadline): boolean {
   if (!(a.publishedAt > 0) || !(b.publishedAt > 0)) return false;
   if (Math.abs(a.publishedAt - b.publishedAt) > SAME_STORY_WINDOW_MS) return false;
-  const [leftTitle, rightTitle] = withoutSharedTail(a.title, b.title);
-  const left = titleFeatures(leftTitle);
-  const right = titleFeatures(rightTitle);
+  if (publisherFamilyFor(a.source) === publisherFamilyFor(b.source)) return false;
+  const left = titleFeatures(a.title);
+  const right = titleFeatures(b.title);
   if (!left.vector || !right.vector) return false;
   if (left.numbers.size > 0 && right.numbers.size > 0 && ![...left.numbers].some((n) => right.numbers.has(n))) return false;
   return cosineSimilarity(left.vector, right.vector) >= STORY_SIMILARITY_THRESHOLD;

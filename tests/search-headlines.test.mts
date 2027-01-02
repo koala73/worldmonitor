@@ -567,14 +567,14 @@ describe('headline search', () => {
   });
 
   it('applies the window on every request, also to an index it already holds', async () => {
-    await served(NOW - 24 * HOUR + 10_000, [item('Hamburg dock strike begins', 'https://www.reuters.com/begins')]);
-    await served(NOW, [item('Rotterdam pilots join dock strike over pay', 'https://www.reuters.com/spreads')]);
+    await served(NOW - 24 * HOUR + 10_000, [item('Dock strike begins', 'https://www.reuters.com/begins')]);
+    await served(NOW, [item('Dock strike spreads', 'https://www.reuters.com/spreads')]);
     assert.equal((await search(freeRoute, 'dock strike')).payload.headlines.length, 2, '23:59:50 old is inside the window');
 
     commands = [];
     mock.timers.setTime(NOW + 30_000);
     const { payload } = await search(freeRoute, 'dock strike');
-    assert.deepEqual(titles(payload), ['Rotterdam pilots join dock strike over pay'], '24:00:20 old is outside it');
+    assert.deepEqual(titles(payload), ['Dock strike spreads'], '24:00:20 old is outside it');
     assert.equal(payload.searchedHeadlines, 1);
     assert.equal(commands.filter(command => command[0] === 'HVALS').length, 0, 'answered from the index already read');
   });

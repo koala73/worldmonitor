@@ -223,7 +223,7 @@ describe('a digest build', () => {
 
 describe('one row per story', () => {
   const near = (a: string, b: string, hoursApart = 1) =>
-    isSameStory({ title: a, publishedAt: NOW }, { title: b, publishedAt: NOW - hoursApart * HOUR });
+    isSameStory({ title: a, source: 'Gulf News', publishedAt: NOW }, { title: b, source: 'Khaleej Times', publishedAt: NOW - hoursApart * HOUR });
 
   it('joins outlets reporting one event', () => {
     assert.equal(near(QUAKES[0]!.title, QUAKES[1]!.title), true);
@@ -240,10 +240,11 @@ describe('one row per story', () => {
     assert.equal(near('Oil prices rise as trouble returns to Hormuz', 'Oil prices rise as trouble returns to Hormuz', 25), false, 'another day');
   });
 
-  it('does not count a site name both titles end with', () => {
-    assert.equal(near('Eileen - Homeland Security (.gov)', 'Tanya - Homeland Security (.gov)'), false);
-    assert.equal(near('Oil Prices Down - 29-12-26 - Armenpress', 'US stocks down - 29-12-26 - Armenpress'), false);
-    assert.equal(near('Trump says Washington is having extremely good talks with Cuba - Reuters', 'Trump says US in extremely good talks with Cuba - Reuters'), true);
+  it('never joins two items of one publisher, whose near-identical titles are usually separate items', () => {
+    const one = (left: string, right: string, source: string, other = source) =>
+      isSameStory({ title: left, source, publishedAt: NOW }, { title: right, source: other, publishedAt: NOW });
+    assert.equal(one('FAA eases Cuba airspace restrictions for US airlines after military strikes', 'FAA extends Cuba airspace ban for US airlines after military strikes', 'Reuters World', 'Reuters US'), false);
+    assert.equal(one('Gold Rate Today in Delhi (26 Dec 2026)', 'Gold Rate Today in Agartala (26 Dec 2026)', 'Kotak Neo'), false);
   });
 
   it('compares with the listed row, so a chain of near matches cannot swallow a different headline', async () => {

@@ -416,7 +416,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
   const seenIdentities = new Set<string>();
   // Headlines listed so far, loaded and from the history alike: another
   // outlet's copy of a listed story adds its name to that row, not a row.
-  const stories: { title: string; publishedAt: number; result: SearchResult; sources: string[] }[] = [];
+  const stories: { title: string; source: string; publishedAt: number; result: SearchResult; sources: string[] }[] = [];
   for (const type of RESULT_TYPE_PRIORITY) {
     const matches = byType.get(type) ?? [];
     matches.sort((left, right) => (right._score - left._score) || ((right._publishedAt ?? 0) - (left._publishedAt ?? 0)));
@@ -436,7 +436,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
       const identity = searchMatchIdentity(candidate);
       if (seenIdentities.has(identity)) continue;
       if (type === 'news' || type === 'headline') {
-        const headline = { title: match.title, publishedAt: match._publishedAt ?? 0 };
+        const headline = { title: match.title, source: match._sources?.[0] ?? '', publishedAt: match._publishedAt ?? 0 };
         const sources = onePerPublisher(match._sources ?? []);
         // A title typed or pasted whole is listed as itself.
         const story = match._score < 3 ? stories.find((listed) => isSameStory(listed, headline)) : undefined;
