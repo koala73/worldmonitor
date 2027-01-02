@@ -1356,6 +1356,12 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
       'Strasbourg', '67482',
     ],
     [
+      'heading-route-explicit-headline-site-wins',
+      'Ostheim. Accident à Strasbourg : trafic interrompu entre Sélestat et Colmar, 3 blessés',
+      '',
+      'Strasbourg', '67482',
+    ],
+    [
       'hospitalise-apres-explosion-keeps-paris',
       'Un homme hospitalisé après une explosion d’usine à Paris',
       '',

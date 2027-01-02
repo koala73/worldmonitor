@@ -300,7 +300,11 @@ function locateReport(report) {
         geolocateReport({ ...report, title: '', summary: 'à ' + name }).precision !== 'unknown'
         || Boolean(frenchLocality('à ' + name, evidence));
       if (isRoutePlace(endpointMatch[1]) || isRoutePlace(endpointMatch[2])) {
-        const headingCommune = frenchLocality(redactPersonalAddress(headingRoute[1] + '.').sanitized, evidence);
+        const hasBodySite = citedSites(redactPersonalAddress(headingRoute[2]).sanitized).some(s =>
+          geolocateReport({ ...report, title: '', summary: s }).precision !== 'unknown' || frenchLocality(s, evidence));
+        const headingCommune = !hasBodySite
+          ? frenchLocality(redactPersonalAddress(headingRoute[1] + '.').sanitized, evidence)
+          : undefined;
         if (headingCommune && !mentionsCommune(headingRoute[3], headingCommune.label) && !hasExplicitSummarySite(headingCommune)) {
           return { ...headingCommune, redactedPersonalAddress: redacted };
         }

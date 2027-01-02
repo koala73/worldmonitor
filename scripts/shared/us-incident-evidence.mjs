@@ -100,7 +100,8 @@ function places() {
 const LOCAL_WEEKDAY_SUFFIX = / (?:on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:early |late )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: morning| afternoon| night)?|overnight|last night)$/i;
 const LOCAL_ATTRIBUTION_SUFFIX = /, (?:police|officials|authorities|firefighters)\b.*$/i;
 const OREGON_QUALIFIER_BEFORE_END = /, OR(?=[.!?]?$| (?:on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:early |late )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: morning| afternoon| night)?|overnight|last night)(?:, (?:police|officials|authorities|firefighters)\b.*)?[.!?]?$|, (?:police|officials|authorities|firefighters)\b)/;
-const MUNICIPAL_AGENCY_RE = /([\p{Lu}][\p{L}.' -]{1,40}?)\s+(?:(?:[Mm]etro(?:politan)?\s+)?(?:[Ff]ire(?:fighters|\s+(?:[Dd]epartment|[Dd]ept\.?|crews?|fighters))?|[Pp]olice(?:\s+(?:[Dd]epartment|[Dd]ept\.?))?)|FD|PD)\b(?!\s+(?:[Oo]fficer|[Dd]eputy|[Dd]etective|[Ss]ergeant|[Cc]aptain|[Cc]hief|[Ll]ieutenant|[Ff]irefighter|[Pp]aramedic|[Ee]mployee|[Ww]orker|[Vv]eteran)\b)/gu;
+const MUNICIPAL_AGENCY_RE = /([\p{Lu}][\p{L}.' -]{1,40}?)\s+(?:(?:[Mm]etro(?:politan)?\s+)?(?:[Ff]ire(?:fighters|\s+(?:[Dd]epartment|[Dd]ept\.?|crews?|fighters))?|[Pp]olice(?:\s+(?:[Dd]epartment|[Dd]ept\.?))?)|FD|PD)\b/gu;
+const AGENCY_PERSONNEL_AFTER_RE = /^\.?\s+(?:officers?|deput(?:y|ies)|detectives?|sergeants?|captains?|chiefs?|lieutenants?|firefighters?|paramedics?|employees?|workers?|veterans?)\b/i;
 const MAX_MUNICIPAL_MUTUAL_AID_KM = 25;
 
 function distanceKm(lat1, lon1, lat2, lon2) {
@@ -114,6 +115,7 @@ function distanceKm(lat1, lon1, lat2, lon2) {
 function conflictsWithMunicipalAgency(prefix, state, place, index) {
   if (place.lon === undefined) return false;
   for (const match of prefix.matchAll(MUNICIPAL_AGENCY_RE)) {
+    if (AGENCY_PERSONNEL_AFTER_RE.test(prefix.slice(match.index + match[0].length))) continue;
     const words = match[1].trim().split(/\s+/);
     for (let i = 0; i < words.length; i++) {
       const candidate = words.slice(i).join(' ');

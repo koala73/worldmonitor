@@ -68,6 +68,9 @@ test('local feeds recognize Census aliases and reject conflicting or internation
   assert.equal(usLocality('Louisville Metropolitan Police investigate shooting in Germantown', 'whas11.com'), undefined);
   assert.equal(usLocality('Louisville Fire crews respond to house fire in St. Matthews', 'wlky.com')?.label, 'St. Matthews');
   assert.equal(usLocality('Louisville police officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville police officers survive shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville Police Department officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
+  assert.equal(usLocality('Louisville Police Dept. officer survives shooting in Lexington', 'wlky.com')?.label, 'Lexington');
   assert.equal(usLocality('Storm Lake police investigate robbery in Storm Lake', 'kcci.com')?.label, 'Storm Lake');
   assert.equal(usLocality('North Bend police investigate shooting in North Bend', 'kgw.com')?.label, 'North Bend');
   assert.equal(usLocality('West Chicago police investigate shooting in West Chicago', 'nbcchicago.com')?.label, 'West Chicago');
