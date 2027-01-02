@@ -161,13 +161,25 @@ function normalizeFlight(f: AVSFlight, now: number): FlightInstance {
     const schedArr = airportMs(f.arrival?.scheduled, destination.timezone);
     const rawEstArr = airportMs(f.arrival?.estimated, destination.timezone);
     const actualArr = airportMs(f.arrival?.actual, destination.timezone);
-    const estArr = rawEstArr && (rawEstArr !== schedArr || arrDelayMs === 0)
+    let estArr = rawEstArr && (rawEstArr !== schedArr || arrDelayMs === 0)
         ? rawEstArr
         : (schedArr && arrDelayMs > 0 ? schedArr + arrDelayMs : rawEstArr);
 
     let status = statusToProto(f.flight_status ?? '');
     const effectiveDep = actualDep || estDep || schedDep;
-    const effectiveArr = actualArr || estArr || schedArr;
+    // When a departure-only delay pushes departure to or past an unadjusted
+    // arrival estimate/schedule (and no actual arrival exists), project
+    // arrival from the scheduled block duration instead of returning an
+    // impossible arrival earlier than departure.
+    if (!actualArr && effectiveDep > 0) {
+        const candidateArr = estArr || schedArr;
+        if (candidateArr > 0 && candidateArr <= effectiveDep) {
+            estArr = schedDep > 0 && schedArr > schedDep
+                ? effectiveDep + (schedArr - schedDep)
+                : 0;
+        }
+    }
+    const effectiveArr = actualArr || estArr || (effectiveDep > 0 && schedArr <= effectiveDep ? 0 : schedArr);
     // Upgrade stale `scheduled` (or empty) status when the flight has departed
     // and not yet landed, or already has an actual arrival timestamp. Never
     // override explicit cancelled, diverted, landed, active, or incident rows.

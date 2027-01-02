@@ -212,6 +212,51 @@ describe('normalizeFlights server-side status and delay normalization', () => {
     assert.equal(displayIncident.status, 'unknown');
     assert.equal(resolveFlightStatus(displayIncident, now), 'unknown');
     assert.equal(formatFlightStatusLabel(resolveFlightStatus(displayIncident, now)), 'unknown');
+
+    // Incident rows also stay unknown even when actualArrival is present.
+    const incidentWithActualArr = makeFlight({
+      ...displayIncident,
+      actualArrival: new Date(now - 60_000),
+    });
+    assert.equal(resolveFlightStatus(incidentWithActualArr, now), 'unknown');
+  });
+
+  it('projects arrival from scheduled duration on a departure-only delay so arrival never precedes departure', () => {
+    // 10:00Z–14:00Z flight (4h block) delayed 5h on departure (15:00Z) with no arrival delay/update.
+    const depOnlyDelayRow: AVSFlight = {
+      flight: { iata: 'EY99', icao: 'ETD99', codeshared: null },
+      airline: { iata: 'EY', icao: 'ETD', name: 'Etihad Airways' },
+      departure: {
+        iata: 'LHR', icao: 'EGLL', airport: 'London Heathrow', timezone: 'UTC',
+        scheduled: '2027-01-02T10:00:00+00:00',
+        estimated: '2027-01-02T10:00:00+00:00',
+        delay: 300,
+      },
+      arrival: {
+        iata: 'JFK', icao: 'KJFK', airport: 'JFK', timezone: 'UTC',
+        scheduled: '2027-01-02T14:00:00+00:00',
+        estimated: '2027-01-02T14:00:00+00:00',
+      },
+      flight_status: 'scheduled',
+    };
+    const nowMidFlight = Date.parse('2027-01-02T17:00:00Z');
+    const [serverFlight] = normalizeFlights([depOnlyDelayRow], nowMidFlight);
+    assert.equal(serverFlight?.estimatedDeparture, Date.parse('2027-01-02T15:00:00Z'));
+    assert.equal(serverFlight?.estimatedArrival, Date.parse('2027-01-02T19:00:00Z'));
+    assert.equal(serverFlight?.status, 'FLIGHT_INSTANCE_STATUS_AIRBORNE');
+
+    // Client-side helper mirrors the same rule even if fed an unadjusted cached payload.
+    const unadjustedClient = makeFlight({
+      scheduledDeparture: new Date('2027-01-02T10:00:00Z'),
+      estimatedDeparture: new Date('2027-01-02T10:00:00Z'),
+      scheduledArrival: new Date('2027-01-02T14:00:00Z'),
+      estimatedArrival: new Date('2027-01-02T14:00:00Z'),
+      delayMinutes: 300,
+      status: 'scheduled',
+    });
+    assert.equal(effectiveDeparture(unadjustedClient)?.toISOString(), '2027-01-02T15:00:00.000Z');
+    assert.equal(effectiveArrival(unadjustedClient)?.toISOString(), '2027-01-02T19:00:00.000Z');
+    assert.equal(resolveFlightStatus(unadjustedClient, nowMidFlight), 'airborne');
   });
 });
 

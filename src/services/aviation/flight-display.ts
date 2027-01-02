@@ -46,29 +46,55 @@ export function effectiveDeparture(f: FlightInstance): Date | null {
   return null;
 }
 
-/** Best known arrival timestamp for a flight. */
+/**
+ * Best known arrival timestamp for a flight.
+ *
+ * Preserves `actualArrival`. When `actualArrival` is absent and a departure
+ * delay pushed `effectiveDeparture` to or past the unadjusted arrival time,
+ * projects arrival as `effectiveDeparture + scheduledDuration` (or returns
+ * `null` if no valid scheduled duration exists) rather than displaying an
+ * arrival earlier than departure.
+ */
 export function effectiveArrival(f: FlightInstance): Date | null {
-  return f.actualArrival || f.estimatedArrival || f.scheduledArrival || null;
+  if (f.actualArrival) return f.actualArrival;
+  const candidate = f.estimatedArrival || f.scheduledArrival || null;
+  if (!candidate) return null;
+  const dep = effectiveDeparture(f);
+  if (dep && candidate.getTime() <= dep.getTime()) {
+    if (
+      f.scheduledDeparture
+      && f.scheduledArrival
+      && f.scheduledArrival.getTime() > f.scheduledDeparture.getTime()
+    ) {
+      const scheduledDurationMs = f.scheduledArrival.getTime() - f.scheduledDeparture.getTime();
+      return new Date(dep.getTime() + scheduledDurationMs);
+    }
+    return null;
+  }
+  return candidate;
 }
 
 /**
- * Resolve a flight's live status, upgrading stale `scheduled`/`boarding`/`unknown`
+ * Resolve a flight's live status, upgrading stale `scheduled`/`boarding`
  * statuses when the flight has actually departed and has not yet landed.
  *
- * Unrecognized status strings pass through unchanged so callers still render
+ * `unknown` (which includes explicit AviationStack `incident` rows) and
+ * unrecognized status strings pass through unchanged so callers still render
  * and escape them as text.
  */
 export function resolveFlightStatus(f: FlightInstance, nowMs = Date.now()): FlightStatus | string {
   if (f.cancelled || f.status === 'cancelled') return 'cancelled';
   if (f.diverted || f.status === 'diverted') return 'diverted';
   if (f.status === 'landed' || f.status === 'arrived') return f.status;
-  if (f.actualArrival && f.actualArrival.getTime() <= nowMs) return 'landed';
-  if (f.status === 'airborne' || f.status === 'departed') return 'airborne';
 
-  // Only upgrade scheduled/boarding client-side; `unknown` includes explicit
-  // AviationStack `incident` rows that must not be disguised as normal flights
-  // (missing/empty upstream statuses are already resolved server-side).
-  if (f.status === 'scheduled' || f.status === 'boarding') {
+  const canInfer = f.status === 'scheduled' || f.status === 'boarding';
+  const isInFlight = f.status === 'airborne' || f.status === 'departed';
+  if ((canInfer || isInFlight) && f.actualArrival && f.actualArrival.getTime() <= nowMs) {
+    return 'landed';
+  }
+  if (isInFlight) return 'airborne';
+
+  if (canInfer) {
     const dep = effectiveDeparture(f);
     const arr = effectiveArrival(f);
     if (
