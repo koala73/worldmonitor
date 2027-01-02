@@ -465,6 +465,7 @@ describe('classifyByKeyword — historical downgrade integration', () => {
         'Remembering the killing of civilians during the Iraq invasion',
         'Remembering the missile strikes Putin ordered in Ukraine',
         'Anniversary of the killing of civilians in the Iraq invasion',
+        'The shelling of Kyiv remembered on invasion anniversary',
       ]) {
         const r = classifyByKeyword(title);
         assert.equal(r.level, 'info', title);

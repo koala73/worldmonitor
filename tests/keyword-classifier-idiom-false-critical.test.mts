@@ -192,12 +192,25 @@ describe('keyword classifier: unified digest and browser parity', () => {
       assert.equal(portStrikes.level, 'critical');
       assert.equal(portStrikes.category, 'conflict');
 
+      const portWorkersFlee = classify('Russia steps up port strikes in Ukraine as workers flee');
+      assert.equal(portWorkersFlee.level, 'critical');
+      assert.equal(portWorkersFlee.category, 'conflict');
+
+      const portKillWorkers = classify('Russian port strikes kill workers in Ukraine');
+      assert.equal(portKillWorkers.level, 'high');
+      assert.equal(portKillWorkers.category, 'conflict');
+
       const hospitalStrikes = classify('Israeli hospital strikes draw condemnation');
       assert.equal(hospitalStrikes.level, 'high');
       assert.equal(hospitalStrikes.category, 'conflict');
 
+      const hospitalStaffKilled = classify('Israeli hospital strikes kill medical staff in Gaza');
+      assert.equal(hospitalStaffKilled.level, 'high');
+      assert.equal(hospitalStaffKilled.category, 'conflict');
+
       assert.equal(classify('Union calls port strikes over wages').level, 'info');
       assert.equal(classify('Hospital staff plan hospital strikes over pay').level, 'info');
+      assert.equal(classify('Union strikes and port strikes spread across China').level, 'info');
     });
 
     it(`${name}: breaking strike, escalation, and ceasefire headlines stay in parity`, () => {
