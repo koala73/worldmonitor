@@ -253,6 +253,12 @@ function hasOpinionUrlSegment(link) {
   }
 }
 
+// Daily retail bullion/fuel rate-sheet boilerplate ("Silver Rate Today in
+// Koderma (02 Jan 2027) - Kotak Neo", "Gold Rate Today in Mumbai") is never
+// a breaking event and otherwise crowds out commodity alert-pool slots.
+const RETAIL_RATE_SHEET_RE =
+  /^\s*(?:(?:22k|24k)\s+)?(?:gold|silver|platinum|palladium|petrol|diesel)\s+(?:rate|price)s?\s+today\s+in\b/i;
+
 // Explicit editorial framing only. Anniversary coverage can include a new attack.
 export function hasRetrospectivePrefix(title) {
   return typeof title === 'string' && HISTORICAL_ALWAYS_RE.some((re) => re.test(title.slice(0, MAX_TITLE_CHARS)));
@@ -273,6 +279,7 @@ export function isNonEventAlertHeadline(title, link, publisher) {
   if (QUESTION_END_RE.test(withoutPublisherCredit(text, publisher))) return true;
   if (hasRetrospectivePrefix(text)) return true;
   if (HISTORICAL_CONTEXTUAL_RE.some((re) => re.test(text)) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
+  if (RETAIL_RATE_SHEET_RE.test(text) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
   if (hasOpinionUrlSegment(link)) return true;
   // The toll rule reads the whole claim, so it skips a title it cannot see the end of.
   if (title.length <= MAX_TITLE_CHARS && isSmallTollUpdate(text, publisher)) return true;

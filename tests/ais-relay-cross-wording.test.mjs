@@ -82,13 +82,16 @@ describe('relay cross-wording corroboration (#10977)', () => {
 
   it('leaves out X posts, and never checks a copy the relay gates will drop', async () => {
     const h = harness();
+    const now = Date.now();
     await h.run([
       { title: 'x post', level: 'critical', meta: { fromX: true } },
       { title: 'dropped source', level: 'critical', meta: { source: 'Dropped Source' } },
-      { title: 'too old', level: 'critical', meta: { publishedAt: Date.now() - 16 * 60_000 } },
+      { title: 'too old', level: 'critical', meta: { publishedAt: now - 16 * 60_000 } },
+      { title: 'rewritten live blog still stale', level: 'critical', meta: { publishedAt: now - 4 * 3600_000, firstSeen: now - 16 * 60_000 } },
+      { title: 'rewritten live blog fresh firstSeen', level: 'critical', meta: { publishedAt: now - 4 * 3600_000, firstSeen: now - 2 * 60_000 } },
     ]);
-    assert.deepEqual(titlesOf(h.recorded), ['dropped source', 'too old']);
-    assert.deepEqual(h.checked, []);
+    assert.deepEqual(titlesOf(h.recorded), ['dropped source', 'too old', 'rewritten live blog still stale', 'rewritten live blog fresh firstSeen']);
+    assert.deepEqual(titlesOf(h.checked), ['rewritten live blog fresh firstSeen']);
   });
 
   it('checks at most the cycle cap, logs the rest, and checks again after a refill', async () => {
