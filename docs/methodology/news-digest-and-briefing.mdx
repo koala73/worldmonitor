@@ -364,10 +364,13 @@ The digest notification cron reads `digest:accumulator:v1:{variant}:{lang}` for
 the user's digest window, then batch-reads story-track hashes.
 
 The read-time freshness floor is anchored to the user's own digest window and
-has a 24-hour buffer. Daily users have a 48-hour effective cutoff; weekly users
-have an 8-day effective cutoff. Legacy rows without `publishedAt` are kept for
-backward compatibility, but current rows with stale source publication times
-are dropped.
+has a 24-hour buffer. Daily users have a default 48-hour effective cutoff;
+weekly users have a default 8-day effective cutoff. A row from a feed whose
+catalog entry sets `maxAgeHours` (the Sumlator CVE feed uses 90 days) uses that
+feed window instead of the digest-window default, so it can pass the read-time
+age check for up to `maxAgeHours`. Legacy rows without `publishedAt` are kept
+for backward compatibility, but current rows with stale source publication
+times are dropped.
 
 The cron excludes rows that are not event-driven intelligence:
 
