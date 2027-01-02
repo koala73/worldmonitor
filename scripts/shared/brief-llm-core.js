@@ -484,7 +484,7 @@ const DEMONYM_NORMALIZE = (() => {
 // EXCLUSIVELY common nouns / function words / discourse markers.
 // Real proper nouns at sentence start ("Trump said...", "Israel
 // announced...", "WHO declared...") MUST pass through unfiltered.
-const SENTENCE_START_AMBIGUOUS = new Set([
+export const SENTENCE_START_AMBIGUOUS = new Set([
   'the', 'a', 'an',
   'this', 'that', 'these', 'those',
   'it', 'he', 'she', 'they', 'we', 'you', 'i',

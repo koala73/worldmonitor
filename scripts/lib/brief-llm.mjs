@@ -39,6 +39,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  SENTENCE_START_AMBIGUOUS,
   WHY_MATTERS_SYSTEM,
   WHY_MATTERS_V1_MAX_CHARS,
   WHY_MATTERS_V1_MIN_CHARS,
@@ -397,6 +398,71 @@ export function buildStoryDescriptionPrompt(story) {
   return { system: STORY_DESCRIPTION_SYSTEM, user: lines.join('\n') };
 }
 
+// A decimal point ("1.5") is never followed by whitespace, so the lookahead
+// skips it. A period after an abbreviation or initial only ends the sentence
+// when the next word looks like a new sentence; this keeps "U.S. Treasury",
+// "Jane Q. Public" and "Dr. Ada" together while cutting "Acme Inc. It...",
+// "plan B. Officials..." and "the U.S. It..." (#13062).
+const DESCRIPTION_SENTENCE_END_RE = /[.!?](?=["'’”)\]]*(?:\s|$))/g;
+const DESCRIPTION_ABBREVIATIONS = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'prof', 'gen', 'col', 'lt', 'sen', 'rep', 'gov', 'st', 'vs', 'no',
+  'inc', 'ltd', 'co', 'corp', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept',
+  'oct', 'nov', 'dec', 'etc', 'jr', 'sr', 'al',
+]);
+// Titles, versus/number signs, and the Latin exemplifiers normally continue
+// into a name, number, or example rather than ending a sentence.
+const DESCRIPTION_CONTINUATION_ABBREVIATIONS = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'prof', 'gen', 'col', 'lt', 'sen', 'rep', 'gov', 'st', 'vs', 'no',
+  'e.g', 'i.e',
+]);
+// Company suffixes and the like can end a sentence before any capitalised
+// word; e.g. "Acme Inc. It..." vs the continuation "Acme Inc. said...".
+const DESCRIPTION_TERMINAL_ABBREVIATIONS = new Set([
+  'inc', 'ltd', 'co', 'corp', 'etc', 'jr', 'sr',
+]);
+// A company suffix can also introduce an executive title ("Acme Inc. CEO
+// Jane Smith"); that is still the same noun phrase, not a sentence break.
+const DESCRIPTION_TITLE_CONTINUATIONS = new Set([
+  'ceo', 'cfo', 'coo', 'cto', 'cmo', 'chief', 'chair', 'chairman', 'chairwoman',
+  'president', 'founder', 'director', 'manager', 'spokesman', 'spokeswoman', 'spokesperson',
+]);
+// The shared set covers common sentence-opening function words. "officials"
+// is a frequent newsroom subject that follows sentence-ending abbreviations
+// in this feed and is not in that conservative list.
+const DESCRIPTION_SENTENCE_STARTERS = new Set([...SENTENCE_START_AMBIGUOUS, 'officials']);
+
+/**
+ * Whether the period at `periodIndex` ends the sentence.
+ *
+ * @param {string} text
+ * @param {number} periodIndex
+ */
+function descriptionPeriodEndsSentence(text, periodIndex) {
+  const before = text.slice(0, periodIndex);
+  const dotted = /((?:\p{L}+\.)+\p{L})$/u.exec(before)?.[1] ?? '';
+  const word = /([\p{L}]+)$/u.exec(before)?.[1] ?? '';
+  const lower = word.toLowerCase();
+  const dottedLower = dotted.toLowerCase();
+  const isAbbreviation = word.length === 1 || DESCRIPTION_ABBREVIATIONS.has(lower) || dotted !== '';
+  if (!isAbbreviation) return true;
+  if (
+    DESCRIPTION_CONTINUATION_ABBREVIATIONS.has(lower) ||
+    DESCRIPTION_CONTINUATION_ABBREVIATIONS.has(dottedLower)
+  ) {
+    return false;
+  }
+  const nextMatch = /^[^\p{L}\p{N}]*([\p{L}\p{N}]+)(\.)?/u.exec(text.slice(periodIndex + 1));
+  const next = nextMatch?.[1] ?? '';
+  const nextIsInitial = nextMatch?.[2] === '.' && next.length === 1;
+  if (!next) return true;
+  if (!/^\p{Lu}/u.test(next)) return false;
+  if (DESCRIPTION_TERMINAL_ABBREVIATIONS.has(lower)) {
+    return !DESCRIPTION_TITLE_CONTINUATIONS.has(next.toLowerCase());
+  }
+  if (nextIsInitial) return false;
+  return DESCRIPTION_SENTENCE_STARTERS.has(next.toLowerCase());
+}
+
 /**
  * Parse + validate the LLM story-description output. Rejects empty
  * responses, boilerplate preambles that slipped through the system
@@ -415,8 +481,12 @@ export function parseStoryDescription(text, headline, groundText) {
   let s = text.trim();
   if (!s) return null;
   s = s.replace(/^[\u201C"']+/, '').replace(/[\u201D"']+$/, '').trim();
-  const match = s.match(/^[^.!?]+[.!?]/);
-  const sentence = match ? match[0].trim() : s;
+  let sentence = s;
+  for (const match of s.matchAll(DESCRIPTION_SENTENCE_END_RE)) {
+    if (match[0] === '.' && !descriptionPeriodEndsSentence(s, match.index)) continue;
+    sentence = s.slice(0, match.index + 1).trim();
+    break;
+  }
   if (sentence.length < 40 || sentence.length > 400) return null;
   if (typeof headline === 'string') {
     const normalise = /** @param {string} x */ (x) => x.trim().toLowerCase().replace(/\s+/g, ' ');

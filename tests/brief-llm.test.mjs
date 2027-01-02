@@ -1517,6 +1517,61 @@ describe('parseStoryDescription', () => {
     );
   });
 
+  it('does not cut the first sentence at a decimal point (#13062)', () => {
+    const raw = 'The council of Exampletown raised its housing budget by nearly 1.5 million dollars on Monday.';
+    assert.equal(parseStoryDescription(raw), raw);
+  });
+
+  it('does not cut the first sentence at dotted initialisms (#13062)', () => {
+    const first = 'The council of Exampletown said the new rules would affect the U.S. Treasury and take effect at 9 a.m. Monday.';
+    assert.equal(parseStoryDescription(`${first} Officials said the change is immediate.`), first);
+  });
+
+  it('does not cut the first sentence at common abbreviations or initials (#13062)', () => {
+    const first = 'Mayor Jane Q. Public said Dr. Ada Lovelace would present the housing plan, permits, etc. to the council.';
+    assert.equal(parseStoryDescription(`${first} The vote is expected later.`), first);
+  });
+
+  it('stops after a sentence-final company abbreviation (#13062)', () => {
+    const raw = 'The government awarded the satellite contract to Acme Inc. It will launch next year.';
+    assert.equal(parseStoryDescription(raw), 'The government awarded the satellite contract to Acme Inc.');
+  });
+
+  it('keeps a title after a terminal company abbreviation in the same sentence (#13062)', () => {
+    const raw = 'The government confirmed on Monday that Acme Inc. CEO Jane Smith signed the satellite contract.';
+    assert.equal(parseStoryDescription(raw), raw);
+  });
+
+  it('stops after a sentence-final single-letter label (#13062)', () => {
+    const raw = 'The council rejected the proposed housing plan B. Officials will vote again on Monday.';
+    assert.equal(parseStoryDescription(raw), 'The council rejected the proposed housing plan B.');
+  });
+
+  it('stops after a sentence-final dotted initialism (#13062)', () => {
+    const raw = 'The security agreement was signed by the U.S. It will take effect next year.';
+    assert.equal(parseStoryDescription(raw), 'The security agreement was signed by the U.S.');
+  });
+
+  it('keeps initials after lowercase words inside the sentence (#13062)', () => {
+    const first = 'The report was prepared by J. Smith and released to the committee on Thursday.';
+    assert.equal(parseStoryDescription(`${first} A response is expected later.`), first);
+  });
+
+  it('does not stop between consecutive initials (#13062)', () => {
+    const raw = 'The committee selected a new representative named John A. A. Smith for the housing board.';
+    assert.equal(parseStoryDescription(raw), raw);
+  });
+
+  it('still stops before a new sentence that starts with the word A (#13062)', () => {
+    const first = 'The committee selected a new representative named John A.';
+    assert.equal(parseStoryDescription(`${first} A response is expected later.`), first);
+  });
+
+  it('does not split at abbreviations that introduce a continuation (#13062)', () => {
+    const first = 'The court considered Smith vs. The State of New York during its Wednesday session.';
+    assert.equal(parseStoryDescription(`${first} A ruling is expected later.`), first);
+  });
+
   it('rejects output that is a verbatim echo of the headline', () => {
     const headline = 'Iran threatens to close Strait of Hormuz if US blockade continues';
     assert.equal(parseStoryDescription(headline, headline), null);

@@ -37,6 +37,8 @@ export function parseWhyMatters(text: unknown): string | null;
 
 export function hasTerminalPunctuation(text: unknown): boolean;
 
+export const SENTENCE_START_AMBIGUOUS: Set<string>;
+
 export function hashBriefStory(story: BriefStoryHashInput): Promise<string>;
 
 // ── v2 (analyst path only) ────────────────────────────────────────────────
