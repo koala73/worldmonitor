@@ -5644,7 +5644,7 @@ const RELAY_RECENCY_MS = 15 * 60 * 1000; // 15 min — matches client-side recen
 // tier there, and the relay must score it on that tier (#10977).
 const RELAY_SOURCE_TIERS = {
   ...requireShared('source-tiers.json'),
-  ...requireShared('telegram-source-tiers.json'),
+  ...Object.fromEntries(requireShared('telegram-channel-trust.json').map((entry) => [entry.name, entry.tier])),
   ...requireShared('x-account-source-tiers.json'),
 };
 const {

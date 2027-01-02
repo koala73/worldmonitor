@@ -31,7 +31,10 @@ const { callLLM } = require('./lib/llm-chain.cjs');
 const { OPENROUTER_FREE_BACKUP_MODEL } = require('./lib/llm-model-policy.cjs');
 
 const NEWS_CATALOG = JSON.parse(readFileSync(new URL('./shared/news-catalog.json', import.meta.url), 'utf8'));
-const OUTLET_PROFILES = JSON.parse(readFileSync(new URL('./shared/outlet-profile.json', import.meta.url), 'utf8'));
+const OUTLET_PROFILES = {
+  ...JSON.parse(readFileSync(new URL('./shared/outlet-profile.json', import.meta.url), 'utf8')),
+  ...JSON.parse(readFileSync(new URL('./shared/telegram-outlet-profile.json', import.meta.url), 'utf8')),
+};
 
 const HOUR = 3600_000;
 const CRON_MINUTES = 30;

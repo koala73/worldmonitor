@@ -1,6 +1,6 @@
 ---
 name: add-rss-feed
-description: Add or change a WorldMonitor news/RSS feed — catalog entry, RSS proxy allowlist mirrors, source tier, propaganda-risk review, and attribution. Use when adding a feed URL, a publisher, or a domain that the RSS proxy must fetch.
+description: Add or change a WorldMonitor news/RSS feed — catalog entry, RSS proxy allowlist mirrors, source tier, propaganda-risk review, and attribution. Use when adding a feed URL, a publisher, a Telegram channel, or a domain that the RSS proxy must fetch.
 metadata:
   internal: true
 ---
@@ -30,6 +30,16 @@ Source: [CONTRIBUTING.md#adding-rss-feeds](../../../CONTRIBUTING.md#adding-rss-f
 7. Run `npm run generate`, then `node scripts/generate-source-provenance-declarations.mjs`, in that order. The provenance generator reads the browser catalog that `npm run generate` writes, and `npm run generate` does not run the provenance generator. `tests/source-provenance.test.mts` fails on a stale `shared/source-provenance-declarations.ts`.
 8. Add the feed to the inventory table in `docs/data-sources/news-and-feed-aggregation.mdx`.
 9. If the feed's edge refuses the relay's default request (a 403 challenge, a reset, or a hang), add a per-host row to `RSS_HOST_EXTRA_HEADERS` in `scripts/ais-relay.cjs` and a case to `tests/ais-relay-rss-ssrf-e2e.test.mjs`. Akamai government sites such as `www.cyber.gov.au` need browser `Sec-Fetch-*` headers; Cloudflare may challenge the Chrome User-Agent from Node and accept an honest one. The digest fetches directly first and falls back to the relay. A direct request that is still hanging at the digest deadline skips the relay leg; that build gets no items for the feed and schedules a background probe through the relay, so the feed can first appear one build late.
+
+## Telegram channels
+
+A Telegram channel is one record in `data/telegram-channels.json`. Copy a neighbouring record, then run `npm run generate` and commit what it rewrote. It rejects a record with a missing field.
+
+- `tier` is the poll priority. `trust.tier` is the public editorial tier.
+- Set `repeatsOtherOutlets` to true for a channel that only repeats headlines from other outlets. It then never counts as the second source for a strike.
+- `outlet` is the outlet profile. Leave it out when `scripts/shared/outlet-profile.json` already profiles that name for an RSS feed or X account.
+
+Verify with `node scripts/run-data-tests.mjs tests/telegram-trust-registry.test.mjs tests/outlet-profile-completeness.test.mts`.
 
 ## Verify
 
