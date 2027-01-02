@@ -117,6 +117,12 @@ export function evaluateCriticalPageShadow(
   },
 ): SpecEvaluation {
   const questionSet = opts.questionSet ?? PAGE_SHADOW_QUESTION_SET;
+  const alreadyStarted = Boolean((opts.previousSnapshot as PageShadowReadoutSnapshot | undefined)?.started);
+  const startOverdue = !alreadyStarted && opts.now >= PAGE_SHADOW_START_OVERDUE_MS;
+  const notStartedCause =
+    "No classify:page-shadow:v1 rows 24h+ after PR #13177 merged; check NEWS_PAGE_SHADOW_UNTIL (future UTC date) and OPENROUTER_API_KEY on ais-relay";
+  const notStartedFix =
+    "Set NEWS_PAGE_SHADOW_UNTIL on ais-relay (production) to a future UTC date, about 14 days out, and confirm OPENROUTER_API_KEY is set";
 
   if (result.error || !result.value) {
     const errMsg = result.error?.message ?? "critical page shadow Redis read failed";
@@ -143,6 +149,9 @@ export function evaluateCriticalPageShadow(
           summary: errMsg,
         },
       ],
+      // Carry the start marker through failed reads: the ledger keeps only eight
+      // prior rows, so a gap of failed reads must not forget a trial that ran.
+      snapshot: { started: alreadyStarted } satisfies PageShadowReadoutSnapshot,
       detailSlots: [
         {
           kind: "alert_card",
@@ -166,10 +175,6 @@ export function evaluateCriticalPageShadow(
     !snap.truncated &&
     snap.malformedRows === 0
   ) {
-    // A trial that already collected rows and later expired (30-day Redis TTL)
-    // is finished, not unstarted. Only flag one that never started.
-    const alreadyStarted = Boolean((opts.previousSnapshot as PageShadowReadoutSnapshot | undefined)?.started);
-    const startOverdue = !alreadyStarted && opts.now >= PAGE_SHADOW_START_OVERDUE_MS;
     return {
       experimentId: "critical-page-shadow",
       period: opts.period,
@@ -177,12 +182,8 @@ export function evaluateCriticalPageShadow(
       verdict: "INCONCLUSIVE",
       phase: "running",
       needsAction: startOverdue,
-      nextAction: startOverdue
-        ? "Set NEWS_PAGE_SHADOW_UNTIL on ais-relay (production) to a future UTC date, about 14 days out"
-        : undefined,
-      cause: startOverdue
-        ? "No classify:page-shadow:v1 rows 24h+ after PR #13177 merged; NEWS_PAGE_SHADOW_UNTIL is unset on ais-relay"
-        : undefined,
+      nextAction: startOverdue ? notStartedFix : undefined,
+      cause: startOverdue ? notStartedCause : undefined,
       primaryLabel: "Shadow loss rate",
       primaryValue: "not started",
       primaryNumeric: null,
@@ -199,12 +200,10 @@ export function evaluateCriticalPageShadow(
         },
         {
           id: "trial_not_started",
-          label: "Trial never switched on after merge",
+          label: "Trial has not started since merge",
           severity: "amber",
           triggered: startOverdue,
-          summary: startOverdue
-            ? "No classify:page-shadow:v1 rows 24h+ after PR #13177 merged; NEWS_PAGE_SHADOW_UNTIL is unset on ais-relay"
-            : "Trial not started yet",
+          summary: startOverdue ? notStartedCause : "Trial not started yet",
         },
         {
           id: "stalled_ingestion",
@@ -286,7 +285,7 @@ export function evaluateCriticalPageShadow(
     },
     {
       id: "trial_not_started",
-      label: "Trial never switched on after merge",
+      label: "Trial has not started since merge",
       severity: "amber",
       triggered: false,
       summary: "Trial started",
@@ -520,7 +519,7 @@ export const criticalPageShadowSpec: ReadoutSpecDefinition = {
     },
     {
       id: "trial_not_started",
-      label: "Trial never switched on after merge",
+      label: "Trial has not started since merge",
       severity: "amber",
     },
     {

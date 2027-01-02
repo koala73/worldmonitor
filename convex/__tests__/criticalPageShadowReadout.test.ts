@@ -210,6 +210,9 @@ describe("criticalPageShadow readout spec", () => {
     expect(ev.needsAction).toBe(true);
     expect(ev.primaryValue).toBe("not started");
     expect(ev.nextAction).toContain("NEWS_PAGE_SHADOW_UNTIL");
+    expect(ev.nextAction).toContain("OPENROUTER_API_KEY");
+    expect(ev.cause).toContain("NEWS_PAGE_SHADOW_UNTIL");
+    expect(ev.cause).not.toContain("is unset");
     expect(ev.guardrails.find((g) => g.id === "trial_not_started")?.triggered).toBe(true);
     expect(ev.guardrails.find((g) => g.id === "loss_rate")?.triggered).toBe(false);
     expect(ev.immediateAlerts).toEqual([]);
@@ -237,6 +240,55 @@ describe("criticalPageShadow readout spec", () => {
     expect(ev.verdict).toBe("INCONCLUSIVE");
     expect(ev.needsAction).toBe(false);
     expect(ev.guardrails.find((g) => g.id === "trial_not_started")?.triggered).toBe(false);
+  });
+
+  test("keeps the start marker across eight failed reads so recovery does not re-flag a finished trial", () => {
+    let snapshot: unknown = { started: true };
+    for (let day = 1; day <= 8; day++) {
+      const ev = evaluateCriticalPageShadow(
+        {
+          source: "redis-shadow",
+          value: null,
+          coverage: { complete: false, partial: true, truncated: false, notes: [] },
+          freshness: { asOfMs: null, ageMs: null, stale: true },
+          error: {
+            code: "fetch_failed",
+            message: "redis down",
+            retryable: true,
+          },
+        },
+        {
+          period: `2027-02-0${day + 1}`,
+          date: `2027-02-0${day + 1}`,
+          now: Date.parse(`2027-02-0${day + 1}T02:00:00Z`),
+          previousSnapshot: snapshot,
+        },
+      );
+      expect(ev.verdict).toBe("BROKEN");
+      expect(ev.snapshot).toEqual({ started: true });
+      snapshot = ev.snapshot;
+    }
+    const recovered = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [],
+        days: [],
+        totalAsked: 0,
+        totalFailed: 0,
+        totalSkipped: 0,
+        listLength: 0,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      {
+        period: "2027-03-01",
+        date: "2027-03-01",
+        now: Date.parse("2027-03-01T02:00:00Z"),
+        previousSnapshot: snapshot,
+      },
+    );
+    expect(recovered.verdict).toBe("INCONCLUSIVE");
+    expect(recovered.needsAction).toBe(false);
+    expect(recovered.guardrails.find((g) => g.id === "trial_not_started")?.triggered).toBe(false);
   });
 
   test("reports healthy mid-trial progress, disagreements, and renders in daily digest email", () => {
@@ -539,11 +591,11 @@ describe("criticalPageShadow readout spec", () => {
     expect(out.renderedData.needsYou[0]).toMatchObject({
       experimentId: "critical-page-shadow",
       severity: "amber",
-      label: "Trial never switched on after merge",
+      label: "Trial has not started since merge",
       nextAction: expect.stringContaining("NEWS_PAGE_SHADOW_UNTIL"),
     });
     for (const body of [out.html, out.text]) {
-      expect(body).toContain("NEWS_PAGE_SHADOW_UNTIL is unset on ais-relay");
+      expect(body).toContain("check NEWS_PAGE_SHADOW_UNTIL");
       expect(body).toContain("Set NEWS_PAGE_SHADOW_UNTIL on ais-relay");
     }
   });
