@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const indexHtml = readFileSync(resolve(__dirname, '../index.html'), 'utf-8');
@@ -24,9 +25,29 @@ const variantBootstrapScript = indexHtml.match(/<script data-wm-prepaint>([\s\S]
 
 describe('variant inline bootstrap', () => {
   it('detects every public variant host before the app bundle loads', () => {
+    assert.ok(variantBootstrapScript, 'index.html must include the inline variant bootstrap script');
     for (const variant of ['happy', 'tech', 'finance', 'commodity', 'energy']) {
-      assert.ok(
-        indexHtml.includes(`h.startsWith('${variant}.'))v='${variant}'`),
+      const dataset = {};
+      const win = {};
+      win.self = win;
+      win.top = win;
+      runInNewContext(variantBootstrapScript, {
+        window: win,
+        location: { hostname: `${variant}.worldmonitor.app`, search: '' },
+        document: {
+          documentElement: {
+            dataset,
+            classList: { add() {} },
+            removeAttribute(attr) {
+              if (attr === 'data-variant') delete dataset.variant;
+            },
+          },
+        },
+        localStorage: { getItem: () => null, removeItem() {} },
+      });
+      assert.equal(
+        dataset.variant,
+        variant,
         `index.html inline bootstrap must set data-variant for ${variant}.worldmonitor.app`,
       );
     }
@@ -34,11 +55,6 @@ describe('variant inline bootstrap', () => {
 
   it('allows the inline variant bootstrap through the CSP', () => {
     assert.ok(variantBootstrapScript, 'index.html must include the inline variant bootstrap script');
-    assert.ok(
-      variantBootstrapScript.includes('worldmonitor-variant') && variantBootstrapScript.includes('document.documentElement.dataset.variant'),
-      'the marked pre-paint script must retain variant bootstrapping',
-    );
-
     const hash = createHash('sha256').update(variantBootstrapScript).digest('base64');
     assert.ok(
       csp.includes(`'sha256-${hash}'`),

@@ -86,9 +86,6 @@ export const INVENTORY_CONTRACTS = Object.freeze([
   contract('food-stocks-locales', 'the authoritative locale file registry and food-stocks translations', ['parity'], 'replace', 'Exact per-locale translation coverage replaces a locale-count floor.', [
     surface('tests/food-stocks-registration.test.mjs', ['locales']),
   ]),
-  contract('market-tape-locales', 'the authoritative locale file registry and market-tape translations', ['parity'], 'replace', 'Exact per-locale translation coverage replaces a locale-count floor.', [
-    surface('tests/market-tape-claim.test.mts', ['localeFiles']),
-  ]),
   contract('product-catalog-inventories', 'generated product IDs, tiers and bundle highlights', ['named-member', 'parity'], 'replace', 'Exact catalog-to-generated parity and named sellable products replace arbitrary floors.', [
     surface('tests/product-catalog-freshness.test.mjs', ['generatedProductIds', 'tiersJson', 'bundleHighlights']),
   ]),

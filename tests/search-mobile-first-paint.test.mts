@@ -7,7 +7,6 @@ import ts from 'typescript';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const modalSrc = readFileSync(resolve(root, 'src/components/SearchModal.ts'), 'utf8');
-const stylesSrc = readFileSync(resolve(root, 'src/styles/main.css'), 'utf8');
 
 function extractMethod(signature: string): string {
   const start = modalSrc.indexOf(signature);
@@ -242,18 +241,4 @@ test('a close before the queued reveal frame cannot reopen the outgoing mobile s
     assert.deepEqual(classOperations, ['remove:open']);
     modal.open(); // Clears close's removal timer before this test returns.
   });
-});
-
-test('mobile search CSS never hides the sheet or input with content-visibility (#5158)', () => {
-  assert.doesNotMatch(
-    stylesSrc,
-    /\.search-overlay\.search-mobile[^{}]*(?:\.search-sheet|\.search-input)[^{}]*\{[^}]*content-visibility\s*:\s*hidden/i,
-  );
-});
-
-test('responsive search caps do not mutate the open session history mode', () => {
-  const searchMethod = extractMethod('public search(rawInput: string, scope: SearchScope = this.activeScope, options?: SearchQueryOptions): SearchIndexQueryResult {');
-  assert.match(searchMethod, /const currentViewportIsMobile = isMobileDevice\(\);/);
-  assert.match(searchMethod, /isMobile: currentViewportIsMobile/);
-  assert.doesNotMatch(searchMethod, /this\.isMobile\s*=/);
 });

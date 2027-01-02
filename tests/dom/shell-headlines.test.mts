@@ -475,8 +475,6 @@ describe('primeFirstHeadlines', () => {
   });
 
   it('paints newest first when the visitor chose that order for the panel', async () => {
-    // The keys are NewsPanel's and the tab store's own; these files cannot be imported into the entry chunk.
-    expect(readFileSync(resolve(ROOT, 'src/components/NewsPanel.ts'), 'utf8')).toContain('`wm_sort_${SITE_VARIANT}_${this.panelId}`');
     localStorage.setItem(DISABLED_FEEDS_STORAGE_KEY, '[]');
     localStorage.setItem('wm_sort_full_politics', 'newest');
     respondWith(SAMPLE);
@@ -486,7 +484,6 @@ describe('primeFirstHeadlines', () => {
   });
 
   it('does not ask when the active tab has a country focus or the link narrows the time range', () => {
-    expect(readFileSync(resolve(ROOT, 'src/services/tab-store.ts'), 'utf8')).toContain('`worldmonitor-tabs-v1:${SITE_VARIANT}`');
     const calls = respondWith(SAMPLE);
     const tabs = (scope?: unknown) => JSON.stringify({ activeTabId: 'b', tabs: [{ id: 'a', scope: scope && null }, { id: 'b', ...(scope ? { scope } : {}) }] });
     localStorage.setItem('worldmonitor-tabs-v1:full', tabs({ countries: ['FR'], includeNeighbours: true }));

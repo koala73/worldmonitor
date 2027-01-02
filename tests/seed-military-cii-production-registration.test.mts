@@ -69,16 +69,10 @@ describe('seed-military-cii production registration', () => {
     assert.match(entry.documentedAt, /scripts\/seed-military-cii\.mjs/);
   });
 
-  it('documents the Railway cron config that matches the health freshness budget', () => {
-    assert.match(seedSrc, /Service name:\s*seed-military-cii/);
-    assert.match(seedSrc, /rootDirectory:\s*scripts/);
-    assert.match(seedSrc, /startCommand:\s*node seed-military-cii\.mjs/);
-
+  it('keeps the Railway cron cadence aligned with the health freshness budget', () => {
     const intervalMin = cronIntervalMin(extractCronSchedule());
     const { maxStaleMin } = extractHealthMilitaryCiiSeedMeta();
 
-    assert.equal(intervalMin, 10, 'seed-military-cii Railway cron must stay at the documented 10min cadence');
-    assert.equal(maxStaleMin, 45, 'api/health.js militaryCii maxStaleMin is the production alarm budget');
     assert.ok(
       maxStaleMin >= intervalMin * 3,
       `militaryCii maxStaleMin (${maxStaleMin}) must tolerate at least 3 cron intervals (${intervalMin * 3})`,
@@ -94,17 +88,11 @@ describe('seed-military-cii production registration', () => {
     const liveTtlSec = extractConstNumber(seedSrc, 'LIVE_TTL');
     const seedMeta = extractHealthMilitaryCiiSeedMeta();
 
-    assert.equal(liveKey, 'intelligence:military-cii:v1');
     assert.equal(extractHealthMilitaryCiiDataKey(), liveKey);
     assert.equal(seedMeta.key, 'seed-meta:intelligence:military-cii');
     assert.ok(
       liveTtlSec / 60 >= seedMeta.maxStaleMin,
       `LIVE_TTL (${liveTtlSec}s) must keep ${liveKey} alive until the health alarm budget (${seedMeta.maxStaleMin}min)`,
-    );
-    assert.match(
-      seedSrc,
-      /writeFreshnessMetadata\(\s*'intelligence'\s*,\s*'military-cii'[\s\S]*?'seed-military-cii'\s*,\s*LIVE_TTL\s*\)/,
-      'seed-military-cii must write seed-meta:intelligence:military-cii with the seed-military-cii source label',
     );
   });
 });

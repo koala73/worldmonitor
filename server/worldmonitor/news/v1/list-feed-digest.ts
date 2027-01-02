@@ -5695,6 +5695,7 @@ export const __testing__ = {
   buildDigestFeedBatches,
   warmDepthFeeds,
   parseRssXml,
+  toProtoItem,
   isTrustedOriginAggregator,
   isLinkAggregatorFeed,
   decodeXmlEntities,

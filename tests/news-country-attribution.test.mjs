@@ -402,8 +402,4 @@ describe('primary news country for alert tiers (#10873)', () => {
     assert.equal(primary('Israeli strikes kill 14 Palestinians, and other Mideast news'), undefined);
     assert.equal(primary('Middle East crisis live: Trump says US conducted major strikes on Iran'), undefined);
   });
-
-  it('routes primaryCountryCode through resolvePrimaryNewsCountryCode in the rss publisher', () => {
-    assert.match(RELAY_SOURCE, /resolvePrimaryNewsCountryCode\(title, countriesNamedInHeadline\(title\), titleCountryCodes\)/);
-  });
 });

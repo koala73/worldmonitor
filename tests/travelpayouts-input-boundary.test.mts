@@ -81,6 +81,22 @@ describe('Travelpayouts input boundary', () => {
     assert.equal(providerCalls()[1]!.searchParams.get('limit'), '30');
   });
 
+  it('isolates cached Travelpayouts results across market, nonstopOnly, trip shape, and capped limit', async () => {
+    // Specific-date search: market, nonstopOnly, returnDate, and maxResults all vary upstream query
+    await searchPricesTravelpayouts({ ...base, market: 'us', nonstopOnly: false, maxResults: 5 });
+    await searchPricesTravelpayouts({ ...base, market: 'gb', nonstopOnly: false, maxResults: 5 });
+    await searchPricesTravelpayouts({ ...base, market: 'us', nonstopOnly: true, maxResults: 5 });
+    await searchPricesTravelpayouts({ ...base, market: 'us', nonstopOnly: false, maxResults: 10 });
+    await searchPricesTravelpayouts({ ...base, market: 'us', nonstopOnly: false, maxResults: 5, returnDate: '2028-03-07' });
+    assert.equal(providerCalls().length, 5, 'each distinct upstream-varying option must miss the shared cache');
+
+    // Latest search: trip shape (one-way vs roundtrip) and capped limit must not collide
+    await searchPricesTravelpayouts({ ...base, departureDate: '', returnDate: '', maxResults: 5 });
+    await searchPricesTravelpayouts({ ...base, departureDate: '', returnDate: '2028-03-07', maxResults: 5 });
+    await searchPricesTravelpayouts({ ...base, departureDate: '', returnDate: '', maxResults: 15 });
+    assert.equal(providerCalls().length, 8, 'latest search must isolate one-way vs roundtrip and differing limits');
+  });
+
   it('preserves inferred market, currency and cabin defaults and valid return months', async () => {
     await searchPricesTravelpayouts({ ...base, currency: '', market: '', cabin: '', returnDate: '2028-03' });
     await searchPricesTravelpayouts({ ...base, currency: 'usd', market: 'tr', returnDate: '2028-03' });

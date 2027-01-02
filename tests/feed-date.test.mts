@@ -17,8 +17,19 @@ import { describe, it } from 'node:test';
 import {
   parseFeedDate,
   parseFeedDateOrNow,
+  displayPubDateMs,
   effectivePubDateMs,
 } from '../src/services/feed-date.ts';
+
+describe('displayPubDateMs vs effectivePubDateMs', () => {
+  it('keeps missing-date display timestamps valid while ranking them as stale', () => {
+    const displayDate = new Date('2024-01-02T03:04:05.000Z');
+    const item = { pubDate: displayDate, pubDateMissing: true };
+
+    assert.equal(displayPubDateMs(item), displayDate.getTime());
+    assert.equal(effectivePubDateMs(item), 0);
+  });
+});
 
 describe('parseFeedDate', () => {
   it('parses a valid RFC 822 string', () => {

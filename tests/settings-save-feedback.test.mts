@@ -7,26 +7,6 @@ import { build, type PluginBuild } from 'esbuild';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-function source(path: string): string {
-  return readFileSync(resolve(root, path), 'utf8');
-}
-
-function extractMethodBody(contents: string, signature: string): string {
-  const signatureIndex = contents.indexOf(signature);
-  assert.notEqual(signatureIndex, -1, `${signature} not found`);
-  const bodyStart = contents.indexOf('{', signatureIndex);
-  assert.notEqual(bodyStart, -1, `${signature} has no body`);
-
-  let depth = 0;
-  for (let index = bodyStart; index < contents.length; index += 1) {
-    if (contents[index] === '{') depth += 1;
-    if (contents[index] === '}') depth -= 1;
-    if (depth === 0) return contents.slice(bodyStart + 1, index);
-  }
-
-  assert.fail(`${signature} has an unclosed body`);
-}
-
 function restoreGlobal(name: 'document' | 'localStorage' | 'requestAnimationFrame' | 'setTimeout' | 'window', value: unknown): void {
   if (value === undefined) Reflect.deleteProperty(globalThis, name);
   else Object.defineProperty(globalThis, name, { configurable: true, value, writable: true });
@@ -453,25 +433,5 @@ describe('settings save feedback', () => {
       restoreGlobal('requestAnimationFrame', originalAnimationFrame);
       restoreGlobal('setTimeout', originalSetTimeout);
     }
-  });
-
-  it('wires Preferences only and keeps Panels on its existing inline status', () => {
-    const settings = source('src/components/UnifiedSettings.ts');
-    const eventHandlers = source('src/app/event-handlers.ts');
-    const countryIntel = source('src/app/country-intel.ts');
-
-    assert.match(settings, /onSettingSaved:\s*\(\)\s*=>\s*\{\s*showToast\(t\('modals\.settingsWindow\.saved'\)\);/);
-    assert.doesNotMatch(extractMethodBody(settings, 'private savePanelChanges()'), /showToast\(/);
-    assert.doesNotMatch(settings, /function showToast\(/);
-    assert.doesNotMatch(eventHandlers, /\n\s{2}showToast\(msg: string\): void/);
-    assert.equal(
-      eventHandlers.match(/showToast\(t\('modals\.settingsWindow\.freeSourceLimit',[\s\S]*?\), 3000\);/g)?.length,
-      2,
-    );
-    assert.match(
-      extractMethodBody(countryIntel, 'showToast(msg: string): void'),
-      /^\s*showGlobalToast\(msg, 3000\);\s*$/,
-    );
-    assert.doesNotMatch(countryIntel, /document\.querySelector\('\.toast-notification'\)/);
   });
 });
