@@ -5951,15 +5951,16 @@ function normalizeHeadlineCountryText(text) {
 // "US strikes on Yemen, Iran says" → ['YE'] (Iran starts a new clause, not a target)
 // "Yemen says UK and US strikes hit Hodeidah" → [] (Hodeidah is not in NEWS_PLACES, skip)
 // "Russia invades Ukraine" → ['UA']
-const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/gi;
-const COORDINATED_TARGET_SEP_RE = /^(?:(\s*,\s*)(?:(and)\s+)?|\s+(and|&)\s+)(?:the\s+)?(?:(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+)?/i;
+const AFFECTED_PREFIX_RE = /\b(in|on|against|at|into|across|inside|targeting|toward[s]?|invad(?:es?|ed|ing)|attack(?:s|ed|ing)?|bomb(?:s|ed|ing)?|hitt?(?:ing|s)?|strik(?:es?|ing))\s+(?:the\s+)?/gi;
+const COORDINATED_TARGET_SEP_RE = /^(?:(\s*,\s*)(?:(and)\s+)?|\s+(and|&)\s+)(?:the\s+)?/i;
+const CARDINAL_MODIFIER_RE = /^(?:northern|southern|eastern|western|central|northeastern|northwestern|southeastern|southwestern)\s+/i;
 const HYPHENATED_ATTACKER_MODIFIER_RE = /^-(?:backed|led|linked|aligned|sponsored|funded|made|built|supplied|trained|armed|launched|fired|directed)\b/i;
 const ATTACKER_NOUN_AFTER_IN_RE = /^\s+(?:air\s*strikes?|strikes?|attacks?|raids?|bombings?|bombardments?|shelling|missiles?|drones?|rockets?|forces?|troops?|military|army|navy|offensive|campaign|operation|incursion|artillery|fire|retaliation)\b/i;
 const PUBLISHER_MASTHEAD_AFTER_PLACE_RE = /^\s+(?:times|post(?!-|\s+office\b)|journal|herald|tribune|globe|chronicle|inquirer|examiner|gazette|telegraph|guardian|observer|independent|news(?!\s+(?:agency|bureau|office|headquarters|hq|building|room|studio|station)\b))\b/i;
 const COORDINATED_TARGET_END_RE = /^(?:$|\s*[:;|)\]"?.!]|\s+[-–—]|[—–]|['’]s\s+(?:(?:military|nuclear|oil|energy)\s+)?(?:targets?|sites?|bases?|cities|ports?|airports?|facilities|infrastructure|positions|territory|airspace|border|capital|oil|energy|nuclear|houthis?|hezbollah|hamas|irgc|depots?|refineries)(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+[a-z]+ly(?=$|\s*[:;|)\]"?.!,]|\s+[-–—]|[—–]|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|overnight|today|tonight|again)\b)|\s+(?:in|on|at|after|amid|over|following|during|before|since|as|while|with|without|for|from|near|by|into|against|across|under|through|overnight|today|tonight|again|earlier|late|early|monday|tuesday|wednesday|thursday|friday|saturday|sunday|killing|injuring|wounding|leaving|sparking|triggering|causing|prompting|damaging|destroying|hitting|striking|targeting|targets?|sites?|bases?|cities|towns|villages|ports?|airports?|facilities|infrastructure|positions|forces|troops|soil|territory|airspace|border|capital|oil|energy|nuclear|military|missiles?|drones?|radars?|depots?|refineries|shipping|vessels?|tankers?|camps?|compounds?|kill|leave|wound|injure|damage|destroy|spark|trigger|prompt|rock|shake|draw|force|escalate|widen|deepen|raise|disrupt|halt|hit|strike|claim|cost)\b)/i;
-function matchTargetAtStart(text) {
+function matchDirectTargetAtStart(text) {
   // Check NEWS_PLACES (longest 1..NEWS_PLACE_MAX_WORDS phrase) first so multi-word
-  // places like "new mexico" resolve to US rather than MX, matching countriesNamedInText().
+  // places like "new mexico" and "northern ireland" resolve before shorter country names.
   const lead = text.match(/^[a-z]+(?:\s+[a-z]+){0,3}/);
   if (lead) {
     const words = lead[0].split(/\s+/);
@@ -5984,6 +5985,17 @@ function matchTargetAtStart(text) {
     }
   }
   return null;
+}
+function matchTargetAtStart(text) {
+  // Try the unmodified phrase first so "Northern Ireland" (GB) or "Central African Republic" (CF)
+  // stays intact before stripping directional modifiers like "southern Iran" (IR).
+  const direct = matchDirectTargetAtStart(text);
+  if (direct) return direct;
+  const mod = CARDINAL_MODIFIER_RE.exec(text);
+  if (!mod) return null;
+  const inner = matchDirectTargetAtStart(text.slice(mod[0].length));
+  if (!inner) return null;
+  return { name: text.slice(0, mod[0].length + inner.name.length), iso2: inner.iso2 };
 }
 function matchCountryNamesInText(text) {
   const lower = normalizeHeadlineCountryText(text);

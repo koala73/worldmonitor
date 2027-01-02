@@ -276,6 +276,18 @@ describe('relay threat summary attribution', () => {
       relay.matchCountryNamesInText('Fire in Iran news agency headquarters'),
       ['IR'],
     );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Bombing in Northern Ireland kills 2'),
+      ['GB'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('US warns after bombing in Northern Ireland'),
+      ['GB'],
+    );
+    assert.deepEqual(
+      relay.matchCountryNamesInText('Attacks reported in Dublin and Northern Ireland'),
+      ['IE', 'GB'],
+    );
   });
 
   it('credits cities and regions worldwide when no attack verb names a country', () => {
@@ -354,6 +366,8 @@ describe('primary news country for alert tiers (#10873)', () => {
     assert.equal(primary('US launches strikes on Iran missile sites'), 'IR');
     assert.equal(primary('US strikes on Iran news agency headquarters'), 'IR');
     assert.equal(primary('Russian strike on Ukraine post office'), 'UA');
+    assert.equal(primary('Bombing in Northern Ireland kills 2'), 'GB');
+    assert.equal(primary('US warns after bombing in Northern Ireland'), 'GB');
   });
 
   it('keeps multi-country non-targeted, dual-target, and roundup headlines unattributed (global bar)', () => {
