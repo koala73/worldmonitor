@@ -183,6 +183,9 @@ function eligibleReports(latest, sources, revoked, now) {
       authority,
       title: row.title, summary, url: row.canonicalUrl,
       publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
+      ...(Number.isFinite(row.firstPublishedAt) && row.firstPublishedAt < row.sourcePublishedAt
+        && row.sourcePublishedAt - row.firstPublishedAt <= 36 * 3_600_000
+        ? { firstPublishedAt: row.firstPublishedAt } : {}),
       expiresAt: row.sourceId === USGS ? row.sourcePublishedAt + DAY : expiresAt,
       ...(row.sourceId === USGS ? {
         occurredAt: row.sourcePublishedAt,

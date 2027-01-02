@@ -1898,3 +1898,130 @@ it('counts the same publishers sharing a French article and brief as one indepen
     assert.equal(result.confidence, 'single_source');
   }
 });
+
+it('clusters French same-event unknown, non-weapon security_threat, and cross-class reports without false merges', () => {
+  const mkFrLoc = (label: string, inseeCode: string, latitude: number, longitude: number, admin1 = '', admin2 = '') => ({
+    precision: 'locality' as const,
+    label,
+    countryCode: 'FR',
+    coordinates: { latitude, longitude },
+    adminCodes: { inseeCode, admin1, admin2 },
+    provenance: 'text_gazetteer' as const,
+    approximate: true,
+    eligibleForPreciseMapQuery: false,
+    redactedPersonalAddress: false,
+  });
+
+  const runCluster = (
+    loc: ReturnType<typeof mkFrLoc>,
+    items: ReadonlyArray<{ source: string; title: string; summary?: string; mins?: number; consensus?: 'unknown' | 'security_threat' | 'industrial_accident' | 'civil_unrest' | 'hazard_weather' | 'transport_disruption' }>,
+  ) => {
+    const reports = items.map((item, i) => makeReport({
+      reportId: `fr-cluster-${loc.adminCodes.inseeCode}-${i}`,
+      source: item.source,
+      authority: 'local_media',
+      language: 'fr',
+      title: item.title,
+      summary: item.summary ?? '',
+      publishedAt: BASE_TIME + (item.mins ?? i * 15) * 60_000,
+      ingestedAt: BASE_TIME + (item.mins ?? i * 15) * 60_000,
+    }));
+    const consensus = new Map(
+      items.flatMap((item, i) => (item.consensus ? [[reports[i]!.reportId, item.consensus] as const] : [])),
+    );
+    const tracker = new IncidentTracker(() => loc, consensus);
+    tracker.ingestBatch(reports);
+    return tracker.listAllIncidents().filter(inc => !inc.tombstone);
+  };
+
+  // Same-outlet BFMTV follow-ups on an unknown-class fatal accident collapse to 1 single_source incident.
+  const manege = runCluster(mkFrLoc('La Grande-Motte', '34344', 43.56, 4.085, 'Occitanie', 'Hérault'), [
+    { source: 'BFMTV Police-Justice', title: 'Hérault : une fillette tuée dans un accident de manège', consensus: 'unknown' },
+    { source: 'BFMTV Police-Justice', title: "Fillette tuée sur un manège à La Grande-Motte: ce que l'on sait", consensus: 'unknown' },
+    { source: 'BFMTV Police-Justice', title: 'Enfant décédé dans un manège à La Grande-Motte: le propriétaire du manège a été placé en garde à vue', consensus: 'unknown' },
+  ]);
+  assert.equal(manege.length, 1);
+  assert.equal(manege[0]!.sources.length, 3);
+  assert.equal(manege[0]!.confidence, 'single_source');
+
+  // Multi-outlet TGV breakdown merges unknown + transport_disruption reports into 1 corroborated incident.
+  const tgv = runCluster(mkFrLoc('Paris', '75056', 48.8566, 2.3522, 'Île-de-France', 'Paris'), [
+    { source: 'Nice-Matin', title: 'Les passagers d’un TGV Paris - Toulon bloqués toute la nuit dans le train, le trafic perturbé toute la journée' },
+    { source: 'La Dépêche du Midi', title: 'Le TGV part à 18 h de Paris, ses passagers arrivent à 6 h le lendemain à Toulon', consensus: 'unknown' },
+    { source: 'ICI (France Bleu)', title: 'Une galère interminable : des voyageurs bloqués toute la nuit dans un TGV Paris-Toulon', consensus: 'unknown' },
+  ]);
+  assert.equal(tgv.length, 1);
+  assert.equal(tgv[0]!.sources.length, 3);
+  assert.equal(tgv[0]!.confidence, 'corroborated');
+
+  // Non-weapon security_threat evacuation merges with a report mentioning a bomb alert at the same cathedral.
+  const strasbourg = runCluster(mkFrLoc('Strasbourg', '67482', 48.5734, 7.7521, 'Grand Est', 'Bas-Rhin'), [
+    { source: "Dernières Nouvelles d'Alsace", title: 'Strasbourg. Mouvement de foule autour de la cathédrale : un individu ayant crié « Allah akbar » interpellé, le périmètre évacué' },
+    { source: 'Le Progrès', title: 'Bas-Rhin. Une alerte à la bombe autour de la cathédrale de Strasbourg, un homme interpellé après avoir crié « Allah akbar »' },
+    { source: 'BFMTV Police-Justice', title: 'Strasbourg: un homme non-armé interpellé après avoir crié "Allah Akbar" dans la cathédrale, l’édifice évacué' },
+  ]);
+  assert.equal(strasbourg.length, 1);
+  assert.equal(strasbourg[0]!.sources.length, 3);
+  assert.equal(strasbourg[0]!.confidence, 'corroborated');
+
+  // Bonfire explosion + fire reports merge across unknown and industrial_accident.
+  const montataire = runCluster(mkFrLoc('Montataire', '60414', 49.255, 2.438, 'Hauts-de-France', 'Oise'), [
+    { source: 'Ouest-France', title: "L'explosion d'un feu de joie du Nouvel An fait 23 blessés dans l'Oise, une enquête ouverte" },
+    { source: 'BFMTV Police-Justice', title: 'Oise : un feu de joie du Nouvel An fait 23 blessés à Montataire', consensus: 'industrial_accident' },
+    { source: 'ICI (France Bleu)', title: 'Feu de joie du Nouvel An à Montataire : plusieurs personnes brûlées', consensus: 'industrial_accident' },
+  ]);
+  assert.equal(montataire.length, 1);
+  assert.equal(montataire[0]!.sources.length, 3);
+
+  // Cross-class FR pairs merge when reporting the same specific event:
+  // civil_unrest <-> industrial_accident (school arson) and hazard_weather <-> transport_disruption (fallen tree).
+  const wittenheim = runCluster(mkFrLoc('Wittenheim', '68376', 47.808, 7.337, 'Grand Est', 'Haut-Rhin'), [
+    { source: "Dernières Nouvelles d'Alsace", title: 'Wittenheim. L’école Louis-Pasteur partiellement incendiée et des affrontements avec les forces de l’ordre pendant la nuit du Nouvel An' },
+    { source: 'ICI (France Bleu)', title: 'Une école maternelle visée par une intrusion et un incendie en Alsace pendant la nuit du Nouvel An', consensus: 'industrial_accident' },
+  ]);
+  assert.equal(wittenheim.length, 1);
+  assert.equal(wittenheim[0]!.sources.length, 2);
+
+  const toulouseTree = runCluster(mkFrLoc('Toulouse', '31555', 43.6047, 1.4442, 'Occitanie', 'Haute-Garonne'), [
+    { source: 'La Dépêche du Midi', title: 'Tempête Eric : petit miracle à Toulouse après la chute d’un arbre sur deux voitures, j’ai failli me faire écraser', consensus: 'hazard_weather' },
+    { source: 'ICI (France Bleu)', title: 'Tempête Eric : un arbre chute sur une avenue de Toulouse et écrase deux voitures, par miracle aucun blessé', consensus: 'transport_disruption' },
+  ]);
+  assert.equal(toulouseTree.length, 1);
+  assert.equal(toulouseTree[0]!.sources.length, 2);
+
+  // Conflicting arrondissements stay separate for both shootings and fires.
+  const parisLoc = mkFrLoc('Paris', '75056', 48.8566, 2.3522, 'Île-de-France', 'Paris');
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Un homme tué par balles dans le 10e arrondissement de Paris' },
+    { source: 'Ouest-France', title: 'Un homme tué par balles dans le 18e arrondissement de Paris' },
+  ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Incendie dans un immeuble du 10e arrondissement de Paris : cinq habitants évacués' },
+    { source: 'Ouest-France', title: 'Incendie dans un immeuble du XVIIIe arrondissement de Paris : cinq habitants évacués' },
+  ]).length, 2);
+
+  // Ordinal separate-event markers stay separate.
+  assert.equal(runCluster(parisLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Fusillade à Paris : un homme gravement blessé' },
+    { source: 'Ouest-France', title: 'Deuxième fusillade à Paris : un homme blessé par balles' },
+  ]).length, 2);
+
+  // Distinct causes (crash vs shooting, gas leak vs bomb alert even with a neutral bridge) never merge.
+  const marseilleLoc = mkFrLoc('Marseille', '13055', 43.2965, 5.3698, "Provence-Alpes-Côte d'Azur", 'Bouches-du-Rhône');
+  assert.equal(runCluster(marseilleLoc, [
+    { source: 'BFMTV Police-Justice', title: 'Marseille : un adolescent de 15 ans tué par balles' },
+    { source: 'Ouest-France', title: 'Marseille : un adolescent de 15 ans meurt dans un accident de scooter', consensus: 'unknown' },
+  ]).length, 2);
+  assert.equal(runCluster(parisLoc, [
+    { source: 'Le Parisien', title: 'Évacuation d’une école à Paris : les élèves mis à l’abri', consensus: 'unknown' },
+    { source: 'Ouest-France', title: 'Évacuation d’une école à Paris suite à une alerte à la bombe' },
+    { source: 'BFMTV Police-Justice', title: 'Évacuation d’une école à Paris après une fuite de gaz', consensus: 'unknown' },
+  ]).length, 2);
+
+  // Unrelated cross-class storm impacts (closed parks vs cancelled trains) stay separate.
+  const leMansLoc = mkFrLoc('Le Mans', '72181', 48.0061, 0.1996, 'Pays de la Loire', 'Sarthe');
+  assert.equal(runCluster(leMansLoc, [
+    { source: 'Ouest-France', title: 'Tempête Éric : la Sarthe en vigilance orange vent, tous les parcs et jardins fermés au Mans', consensus: 'hazard_weather' },
+    { source: 'ICI (France Bleu)', title: 'Tempête Éric : plus aucun train ne circule au Mans ce vendredi, tous les TER et TGV supprimés', consensus: 'transport_disruption' },
+  ]).length, 2);
+});
