@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11T00:00:00Z",
+  "updatedAt": "2027-01-02T00:00:00Z",
   "note": "Product-managed curated list. Not user-configurable.",
   "channels": {
     "full": [
@@ -219,6 +219,15 @@
         "enabled": true,
         "region": "global",
         "maxMessages": 15
+      },
+      {
+        "handle": "marketfeed",
+        "label": "Market News Feed",
+        "topic": "geopolitics",
+        "tier": 3,
+        "enabled": true,
+        "region": "global",
+        "maxMessages": 20
       },
       {
         "handle": "war_monitor",

@@ -393,8 +393,15 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       assert.equal(r.source, 'keyword');
     });
 
-    it('current-event high: missile launch (no markers)', () => {
+    it('current-event compound critical: North Korea missile launch escalates without downgrade', () => {
       const r = classifyByKeyword('North Korea launches missile over Japan');
+      assert.equal(r.level, 'critical');
+      assert.equal(r.confidence, 0.85);
+      assert.equal(r.source, 'keyword');
+    });
+
+    it('current-event high: missile launch without escalation target stays high', () => {
+      const r = classifyByKeyword('Ballistic missile fired toward Red Sea shipping lane');
       assert.equal(r.level, 'high');
       assert.equal(r.source, 'keyword');
     });
@@ -403,6 +410,81 @@ describe('classifyByKeyword — historical downgrade integration', () => {
       const r = classifyByKeyword('Reactor meltdown at Fukushima continues');
       assert.equal(r.level, 'critical');
       assert.equal(r.source, 'keyword');
+    });
+
+    it('current attack on war anniversary or elapsed-time mention stays high/critical', () => {
+      const kyiv = classifyByKeyword('Russian missile strike kills 20 in Kyiv on war anniversary');
+      assert.equal(kyiv.level, 'high');
+      assert.equal(kyiv.category, 'conflict');
+      assert.equal(kyiv.source, 'keyword');
+
+      const kyivStrikes = classifyByKeyword('Russian missile strikes Kyiv on invasion anniversary');
+      assert.equal(kyivStrikes.level, 'critical');
+      assert.equal(kyivStrikes.source, 'keyword');
+
+      const russiaBombs = classifyByKeyword('Russia bombs Kyiv on invasion anniversary');
+      assert.equal(russiaBombs.level, 'critical');
+      assert.equal(russiaBombs.source, 'keyword');
+
+      const russiaAttacks = classifyByKeyword('Russia attacks Kyiv on war anniversary');
+      assert.equal(russiaAttacks.level, 'critical');
+      assert.equal(russiaAttacks.source, 'keyword');
+
+      const russianAirstrike = classifyByKeyword('Russian airstrike on Kyiv on invasion anniversary');
+      assert.equal(russianAirstrike.level, 'critical');
+      assert.equal(russianAirstrike.source, 'keyword');
+
+      const resumedShelling = classifyByKeyword('Russia resumes the shelling of Kyiv on invasion anniversary');
+      assert.equal(resumedShelling.level, 'critical');
+      assert.equal(resumedShelling.category, 'conflict');
+      assert.equal(resumedShelling.source, 'keyword');
+
+      const resumedItsShelling = classifyByKeyword('Russia resumes its shelling of Kyiv on invasion anniversary');
+      assert.equal(resumedItsShelling.level, 'critical');
+      assert.equal(resumedItsShelling.category, 'conflict');
+      assert.equal(resumedItsShelling.source, 'keyword');
+
+      const continuesThisShelling = classifyByKeyword('Russia continues this shelling of Kyiv on invasion anniversary');
+      assert.equal(continuesThisShelling.level, 'critical');
+      assert.equal(continuesThisShelling.category, 'conflict');
+      assert.equal(continuesThisShelling.source, 'keyword');
+
+      const gaza = classifyByKeyword('Israel strikes Gaza, 3 years after truce');
+      assert.equal(gaza.level, 'high');
+      assert.equal(gaza.category, 'conflict');
+      assert.equal(gaza.source, 'keyword');
+
+      const iran = classifyByKeyword('Iran launches missiles at regional base on war anniversary');
+      assert.equal(iran.level, 'critical');
+      assert.equal(iran.source, 'keyword');
+    });
+
+    it('explicit retrospective prefix or past full date still suppresses even with present-tense verbs', () => {
+      const flashback = classifyByKeyword('Flashback: Missile strike kills commander in 1991');
+      assert.equal(flashback.level, 'info');
+      assert.equal(flashback.source, 'keyword-historical-downgrade');
+
+      const pastDate = classifyByKeyword('Missile strike kills commander — April 26, 1986');
+      assert.equal(pastDate.level, 'info');
+      assert.equal(pastDate.source, 'keyword-historical-downgrade');
+
+      const retroSlot = classifyByKeyword('Iraq invasion retrospective: how the US begins the offensive');
+      assert.equal(retroSlot.level, 'info');
+      assert.equal(retroSlot.source, 'keyword-historical-downgrade');
+    });
+
+    it('past-tense and retrospective noun phrases stay suppressed', () => {
+      for (const title of [
+        'Remembering the victims killed in the 2005 London bombings',
+        'Remembering the killing of civilians during the Iraq invasion',
+        'Remembering the missile strikes Putin ordered in Ukraine',
+        'Anniversary of the killing of civilians in the Iraq invasion',
+        'The shelling of Kyiv remembered on invasion anniversary',
+      ]) {
+        const r = classifyByKeyword(title);
+        assert.equal(r.level, 'info', title);
+        assert.equal(r.source, 'keyword-historical-downgrade', title);
+      }
     });
   });
 

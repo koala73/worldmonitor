@@ -64,7 +64,7 @@ const rssCacheSrc = readFileSync(
   'utf8',
 );
 const classifierSrc = readFileSync(
-  resolve(repoRoot, 'server/worldmonitor/news/v1/_classifier.ts'),
+  resolve(repoRoot, 'shared/threat-keyword-classifier.ts'),
   'utf8',
 );
 const breakingAlertsSrc = readFileSync(

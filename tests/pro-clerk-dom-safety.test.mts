@@ -48,7 +48,12 @@ declare global {
 
 async function loadProDomErrorBoundary(): Promise<{
   ProDomErrorBoundary: {
-    new (props: { children: unknown }): {
+    new (props: {
+      children: unknown;
+      surface?: 'pro-marketing' | 'welcome-marketing';
+      description?: string;
+      reloadLabel?: string;
+    }): {
       state: { failed: boolean };
       componentDidCatch(error: Error, info: { componentStack: string }): void;
       render(): { type: string; props: Record<string, unknown> };
@@ -557,6 +562,34 @@ describe('Pro DOM error boundary behavior', () => {
     assert.equal(globalThis.__proDomBoundaryHarness.captures[0]?.error, detached);
   });
 
+  it('supports welcome-marketing surface tags and copy overrides', async () => {
+    globalThis.__proDomBoundaryHarness = { captures: [] };
+    const { ProDomErrorBoundary } = await loadProDomErrorBoundary();
+    const detached = new Error(
+      "Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.",
+    );
+    detached.name = 'NotFoundError';
+
+    const boundary = new ProDomErrorBoundary({
+      children: 'welcome',
+      surface: 'welcome-marketing',
+      description: 'Reload to continue.',
+      reloadLabel: 'Reload page',
+    });
+    boundary.state = { failed: true };
+    const fallback = boundary.render();
+    const children = fallback.props.children as Array<{ props: { children: unknown } }>;
+    assert.equal(children[1]?.props.children, 'Reload to continue.');
+    assert.equal(children[2]?.props.children, 'Reload page');
+
+    boundary.componentDidCatch(detached, { componentStack: 'at WelcomeApp' });
+    assert.equal(globalThis.__proDomBoundaryHarness.captures.length, 1);
+    assert.deepEqual(
+      (globalThis.__proDomBoundaryHarness.captures[0]?.context as { tags?: Record<string, string> })?.tags,
+      { surface: 'welcome-marketing', component: 'pro-dom-error-boundary' },
+    );
+  });
+
   it('rethrows unrelated descendant failures to the outer handler', async () => {
     globalThis.__proDomBoundaryHarness = { captures: [] };
     const { ProDomErrorBoundary } = await loadProDomErrorBoundary();
@@ -595,5 +628,10 @@ describe('/pro removeChild deployment contract', () => {
 
     const app = source('pro-test/src/App.tsx');
     assert.match(app, /ref=\{ref\} translate="no"/);
+
+    const welcomeMain = source('pro-test/src/welcome-main.tsx');
+    assert.match(welcomeMain, /protectReactRootFromTranslators/);
+    assert.match(welcomeMain, /<ProDomErrorBoundary[\s\S]*surface="welcome-marketing"/);
+    assert.match(welcomeMain, /<WelcomeApp \/>/);
   });
 });

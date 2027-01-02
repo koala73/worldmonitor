@@ -4951,6 +4951,13 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Market News Feed": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Anonymous Telegram market-headline aggregator; owner not identifiable."
+  },
   "Market Outlook": {
     "country": "INTL",
     "audience": "international",

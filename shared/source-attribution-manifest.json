@@ -9073,15 +9073,10 @@
       "host": "live-gbnews.simplestreamcdn.com",
       "provider": "live-gbnews.simplestreamcdn.com",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
       "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
-      "status": "excluded",
-      "references": [
-        {
-          "path": "src/config/live-video-sources.ts"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "live-hls-apps-aje-fa.getaj.net",

@@ -1019,21 +1019,21 @@ function upstashReleaseLockIfOwner(key, owner) {
   });
 }
 
-function upstashPublishXIfLockOwner({ lockKey, owner, snapshotKey, snapshot, pollStateKey, pollState, ttlSeconds, metaKey, meta, metaTtlSeconds }) {
+function upstashPublishXIfLockOwner({ lockKey, owner, snapshotKey, snapshot, pollStateKey, pollState, ttlSeconds, pollStateTtlSeconds, metaKey, meta, metaTtlSeconds }) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
     const script = [
       'if redis.call("get",KEYS[1]) ~= ARGV[1] then return 0 end',
       'redis.call("set",KEYS[2],ARGV[2],"EX",ARGV[4])',
-      'redis.call("set",KEYS[3],ARGV[3],"EX",ARGV[4])',
+      'redis.call("set",KEYS[3],ARGV[3],"EX",ARGV[8])',
       'if ARGV[5] == "1" then redis.call("set",KEYS[4],ARGV[6],"EX",ARGV[7]) end',
       'return 1',
     ].join(' ');
     const body = JSON.stringify([
       'EVAL', script, '4', lockKey, snapshotKey, pollStateKey, metaKey,
       owner, JSON.stringify(snapshot), JSON.stringify(pollState), String(ttlSeconds),
-      meta ? '1' : '0', JSON.stringify(meta || {}), String(metaTtlSeconds),
+      meta ? '1' : '0', JSON.stringify(meta || {}), String(metaTtlSeconds), String(pollStateTtlSeconds),
     ]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
       method: 'POST',
@@ -2745,7 +2745,10 @@ const X_FEED_META_KEY = 'seed-meta:intelligence:x-feed:v1';
 const X_FEED_POLL_STATE_KEY = 'intelligence:x-feed:poll-state:v1';
 const X_FEED_POLL_LOCK_KEY = 'intelligence:x-feed:poll-lock:v1';
 const X_FEED_TTL_SECONDS = 5400;
-const X_FEED_META_TTL_SECONDS = 3600;
+// The status record and the poll state outlive the feed. The daily readout can
+// then tell when a stopped relay last pulled, and a restarted relay keeps its
+// last success and its List finding.
+const X_FEED_META_TTL_SECONDS = 7 * 86400;
 // Two bounded 15-second X calls plus Redis work fit inside two minutes. A short
 // lease lets another replica recover at the next quarter-hour boundary after an
 // owner crash instead of losing two slots to the old cadence-sized lease.
@@ -2762,6 +2765,7 @@ const xPostBudget = createXPostBudget({
 const xState = {
   accounts: [],
   lastMembershipCheckAt: 0,
+  listMismatches: 0,
   items: [],
   lookupOffset: 0,
   // Persisted snapshot version, published to Redis and to /status. NOT the poll

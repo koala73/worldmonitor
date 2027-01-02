@@ -70,6 +70,7 @@ export function createSignUpResumeOverlay(overrides: Partial<SignUpResumeOverlay
   closeButton.textContent = '✕';
   const host = deps.document.createElement('div');
   host.className = 'signup-resume-host';
+  host.setAttribute('translate', 'no');
   card.append(closeButton, host);
   el.append(card);
 

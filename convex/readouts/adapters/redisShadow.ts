@@ -750,3 +750,80 @@ export async function fetchPageShadowSnapshot(params: {
     return errorAdapterResult("redis-shadow", toAdapterError(err, "redis-shadow"));
   }
 }
+
+export const X_FEED_META_KEY = "seed-meta:intelligence:x-feed:v1";
+export const X_JAPAN_META_KEY = "seed-meta:military:cross-strait-activity:japan-mod";
+export const X_POST_DAY_COUNT_PREFIX = "intelligence:x-post-budget:v1:day:";
+
+export interface XSourceState {
+  /** Last successful pull. Null when the source has never succeeded. */
+  lastSuccessAt: number | null;
+  errorCode: string | null;
+  /** Mismatches found by the last conclusive daily X List check. Always 0 for Japan. */
+  listMismatches: number;
+}
+
+export interface XSourceSnapshot {
+  /** Null when the relay's record is missing or unreadable. */
+  feed: XSourceState | null;
+  japan: XSourceState | null;
+  /** Posts read on the requested UTC day. Null when no count was stored. */
+  postsRead: number | null;
+}
+
+function parseXSourceState(raw: unknown): XSourceState | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const meta = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
+    const at = meta.fetchedAt;
+    const mismatches = meta.listMismatches;
+    return {
+      lastSuccessAt: typeof at === "number" && Number.isFinite(at) && at > 0 ? at : null,
+      errorCode: typeof meta.errorCode === "string" && /^[A-Z0-9_]{1,64}$/.test(meta.errorCode) ? meta.errorCode : null,
+      listMismatches: typeof mismatches === "number" && Number.isInteger(mismatches) && mismatches > 0 ? mismatches : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the status records of both X readers and the Post count for `day`. */
+export async function fetchXSourceSnapshot(params: {
+  day: string;
+  redisUrl?: string;
+  redisToken?: string;
+  fetchImpl?: FetchLike;
+  budgetMs?: number;
+}): Promise<AdapterResult<XSourceSnapshot>> {
+  const redisUrl = params.redisUrl ?? process.env.UPSTASH_REDIS_REST_URL;
+  const redisToken = params.redisToken ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!redisUrl || !redisToken) {
+    return errorAdapterResult("redis-shadow", {
+      code: "missing_credentials",
+      message: "redis credentials missing (UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)",
+      retryable: false,
+    });
+  }
+  try {
+    const [values] = await runRedisPipeline({
+      commands: [["MGET", X_FEED_META_KEY, X_JAPAN_META_KEY, `${X_POST_DAY_COUNT_PREFIX}${params.day}`]],
+      label: "redis x-source",
+      redisUrl,
+      redisToken,
+      fetchImpl: params.fetchImpl,
+      deadlineMs: Date.now() + (params.budgetMs ?? 60_000),
+    });
+    if (!Array.isArray(values) || values.length !== 3) {
+      throw new AdapterFetchError("unexpected_shape", "redis x-source returned an unexpected MGET reply", false);
+    }
+    const posts = values[2];
+    return okAdapterResult("redis-shadow", {
+      feed: parseXSourceState(values[0]),
+      japan: parseXSourceState(values[1]),
+      postsRead: typeof posts === "string" && /^\d+$/.test(posts) ? Number(posts) : null,
+    });
+  } catch (err) {
+    return errorAdapterResult("redis-shadow", toAdapterError(err, "redis-shadow"));
+  }
+}
