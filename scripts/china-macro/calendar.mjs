@@ -40,8 +40,22 @@ const HOLIDAYS_2026 = new Set([
   '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07',
 ]);
 const ADJUSTED_WORKDAYS_2026 = new Set(['2026-01-04', '2026-02-14', '2026-02-28', '2026-05-09', '2026-09-20', '2026-10-10']);
+// State Council General Office notice 国办发明电〔2026〕10号, 5 November 2026:
+// https://www.gov.cn/zhengce/content/202611/content_7085101.htm
+// The notice for the next year comes out each November. Without it this seeder fails from 1 January.
+const HOLIDAYS_2027 = new Set([
+  '2027-01-01', '2027-01-02', '2027-01-03',
+  '2027-02-05', '2027-02-06', '2027-02-07', '2027-02-08', '2027-02-09', '2027-02-10', '2027-02-11', '2027-02-12', '2027-02-13',
+  '2027-04-03', '2027-04-04', '2027-04-05',
+  '2027-05-01', '2027-05-02', '2027-05-03', '2027-05-04', '2027-05-05',
+  '2027-06-09',
+  '2027-09-15',
+  '2027-10-01', '2027-10-02', '2027-10-03', '2027-10-04', '2027-10-05', '2027-10-06', '2027-10-07',
+]);
+const ADJUSTED_WORKDAYS_2027 = new Set(['2027-01-31', '2027-02-14', '2027-05-08', '2027-09-26', '2027-10-09']);
 const CHINA_BUSINESS_CALENDARS = new Map([
   [2026, { holidays: HOLIDAYS_2026, adjustedWorkdays: ADJUSTED_WORKDAYS_2026 }],
+  [2027, { holidays: HOLIDAYS_2027, adjustedWorkdays: ADJUSTED_WORKDAYS_2027 }],
 ]);
 
 function isoDate(year, month, day) {

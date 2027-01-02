@@ -1,5 +1,7 @@
 import { isoDate, plainText } from '../food-prices.mjs';
 
+// ammancity.gov.jo stopped accepting Railway connections on 1 January 2027; the proxy reaches it.
+export const proxy = true;
 export const AMMAN_URL = 'https://ammancity.gov.jo/ar/market/prices.aspx';
 const MARKET = 'Amman Central Market';
 const UNITS = { 'كيلو': 'kg' };
