@@ -63,6 +63,8 @@ export interface FlightInstance {
   scheduledArrival: Date | null;
   estimatedDeparture: Date | null;
   estimatedArrival: Date | null;
+  actualDeparture?: Date | null;
+  actualArrival?: Date | null;
   status: FlightStatus;
   delayMinutes: number;
   cancelled: boolean;
@@ -251,6 +253,8 @@ function toDisplayFlight(p: ProtoFlight): FlightInstance {
     scheduledDeparture: msToDt(p.scheduledDeparture), scheduledArrival: msToDt(p.scheduledArrival),
     estimatedDeparture: msToDt(p.estimatedDeparture || p.scheduledDeparture),
     estimatedArrival: msToDt(p.estimatedArrival || p.scheduledArrival),
+    actualDeparture: msToDt(p.actualDeparture),
+    actualArrival: msToDt(p.actualArrival),
     status: FLIGHT_STATUS_MAP[p.status ?? ''] ?? 'unknown',
     delayMinutes: p.delayMinutes, cancelled: p.cancelled, diverted: p.diverted,
     gate: p.gate, terminal: p.terminal, aircraftType: p.aircraftType, source: p.source,

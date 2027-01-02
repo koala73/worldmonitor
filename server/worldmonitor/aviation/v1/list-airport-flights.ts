@@ -66,7 +66,7 @@ export interface AVSFlight {
     flight?: { iata?: string; icao?: string; codeshared?: { flight_iata?: string; airline_iata?: string; airline_icao?: string; airline_name?: string } | null };
     airline?: { iata?: string; icao?: string; name?: string };
     departure?: { iata?: string; icao?: string; airport?: string; timezone?: string; scheduled?: string; estimated?: string; actual?: string; gate?: string; terminal?: string; delay?: number };
-    arrival?: { iata?: string; icao?: string; airport?: string; timezone?: string; scheduled?: string; estimated?: string; actual?: string };
+    arrival?: { iata?: string; icao?: string; airport?: string; timezone?: string; scheduled?: string; estimated?: string; actual?: string; delay?: number };
     flight_status?: string;
     aircraft?: { icao24?: string; iata?: string };
 }
@@ -144,8 +144,46 @@ function normalizeFlight(f: AVSFlight, now: number): FlightInstance {
         name: f.arrival?.airport ?? '',
         timezone: airportZone(f.arrival?.timezone),
     };
-    const delayMs = (f.departure?.delay ?? 0) * 60 * 1000;
+    const delayMinutes = f.departure?.delay ?? 0;
+    const delayMs = delayMinutes > 0 ? delayMinutes * 60 * 1000 : 0;
     const schedDep = airportMs(f.departure?.scheduled, origin.timezone);
+    const rawEstDep = airportMs(f.departure?.estimated, origin.timezone);
+    const actualDep = airportMs(f.departure?.actual, origin.timezone);
+    // AviationStack often echoes `scheduled` into `estimated` even when
+    // `delay > 0`; derive estimated departure from `schedDep + delayMs` in
+    // that case so callers see the real delayed departure time.
+    const estDep = rawEstDep && (rawEstDep !== schedDep || delayMs === 0)
+        ? rawEstDep
+        : (schedDep ? schedDep + delayMs : 0);
+
+    const arrDelayMinutes = f.arrival?.delay ?? 0;
+    const arrDelayMs = arrDelayMinutes > 0 ? arrDelayMinutes * 60 * 1000 : 0;
+    const schedArr = airportMs(f.arrival?.scheduled, destination.timezone);
+    const rawEstArr = airportMs(f.arrival?.estimated, destination.timezone);
+    const actualArr = airportMs(f.arrival?.actual, destination.timezone);
+    const estArr = rawEstArr && (rawEstArr !== schedArr || arrDelayMs === 0)
+        ? rawEstArr
+        : (schedArr && arrDelayMs > 0 ? schedArr + arrDelayMs : rawEstArr);
+
+    let status = statusToProto(f.flight_status ?? '');
+    const effectiveDep = actualDep || estDep || schedDep;
+    const effectiveArr = actualArr || estArr || schedArr;
+    // Upgrade stale `scheduled` (or empty) status when the flight has departed
+    // and not yet landed, or already has an actual arrival timestamp. Never
+    // override explicit cancelled, diverted, landed, active, or incident rows.
+    const canInferStatus = status === 'FLIGHT_INSTANCE_STATUS_SCHEDULED'
+        || (!f.flight_status && status === 'FLIGHT_INSTANCE_STATUS_UNKNOWN');
+    if (canInferStatus) {
+        if (actualArr > 0 && actualArr <= now) {
+            status = 'FLIGHT_INSTANCE_STATUS_LANDED';
+        } else if (actualDep > 0 && actualDep <= now && (effectiveArr === 0 || now < effectiveArr + 6 * 3_600_000)) {
+            status = 'FLIGHT_INSTANCE_STATUS_AIRBORNE';
+        } else if (effectiveDep > 0 && effectiveArr > effectiveDep && now >= effectiveDep && now < effectiveArr) {
+            status = 'FLIGHT_INSTANCE_STATUS_AIRBORNE';
+        }
+    } else if (status === 'FLIGHT_INSTANCE_STATUS_AIRBORNE' && actualArr > 0 && actualArr <= now) {
+        status = 'FLIGHT_INSTANCE_STATUS_LANDED';
+    }
 
     return {
         flightNumber: operatingNumber(f),
@@ -154,13 +192,13 @@ function normalizeFlight(f: AVSFlight, now: number): FlightInstance {
         origin,
         destination,
         scheduledDeparture: schedDep,
-        estimatedDeparture: airportMs(f.departure?.estimated, origin.timezone) || (schedDep ? schedDep + delayMs : 0),
-        actualDeparture: airportMs(f.departure?.actual, origin.timezone),
-        scheduledArrival: airportMs(f.arrival?.scheduled, destination.timezone),
-        estimatedArrival: airportMs(f.arrival?.estimated, destination.timezone),
-        actualArrival: airportMs(f.arrival?.actual, destination.timezone),
-        status: statusToProto(f.flight_status ?? ''),
-        delayMinutes: f.departure?.delay ?? 0,
+        estimatedDeparture: estDep,
+        actualDeparture: actualDep,
+        scheduledArrival: schedArr,
+        estimatedArrival: estArr,
+        actualArrival: actualArr,
+        status,
+        delayMinutes,
         cancelled: f.flight_status === 'cancelled',
         diverted: f.flight_status === 'diverted',
         gate: f.departure?.gate ?? '',

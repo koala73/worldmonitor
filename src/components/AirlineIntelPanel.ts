@@ -18,6 +18,14 @@ import {
 } from '@/services/aviation';
 import { aviationWatchlist } from '@/services/aviation/watchlist';
 import { formatFlightBoardTime } from '@/services/aviation/board-time';
+import {
+    effectiveArrival,
+    effectiveDeparture,
+    formatDelayMinutes,
+    formatFlightClock,
+    formatFlightStatusLabel,
+    resolveFlightStatus,
+} from '@/services/aviation/flight-display';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
 import { getLocale, t } from '@/services/i18n';
 import { Panel } from './Panel';
@@ -48,10 +56,6 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 function fmt(n: number | null | undefined): string { return n == null ? '—' : String(Math.round(n)); }
-function fmtTime(dt: Date | null | undefined): string {
-    if (!dt) return '—';
-    return dt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
-}
 function fmtMin(m: number): string {
     if (!m) return '—';
     return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
@@ -455,7 +459,7 @@ export class AirlineIntelPanel extends Panel {
         <div class="ops-iata">${escapeHtml(s.iata)}</div>
         <div class="ops-name">${escapeHtml(s.name || s.iata)}${scopeTagHtml(row)}</div>
         <div class="ops-severity" style="color:${semanticText(SEVERITY_COLOR[s.severity] ?? 'var(--text-dim)')}">${s.severity.toUpperCase()}</div>
-        <div class="ops-delay">${s.avgDelayMinutes > 0 ? `+${s.avgDelayMinutes}m` : '—'}</div>
+        <div class="ops-delay">${formatDelayMinutes(s.avgDelayMinutes) || '—'}</div>
         <div class="ops-cancel">${s.cancellationRate > 0 ? `${s.cancellationRate.toFixed(1)}% cxl` : ''}</div>
         ${s.closureStatus ? '<div class="ops-closed">CLOSED</div>' : ''}
         ${s.notamFlags.length ? `<div class="ops-notam">⚠️ NOTAM</div>` : ''}
@@ -476,15 +480,18 @@ export class AirlineIntelPanel extends Panel {
             this.setTrustedContent(trustedHtml(focusedEmptyHtml(t('focus.filter.emptyFlights')), 'focus empty state: escaped by focusedEmptyHtml'));
             return;
         }
+        const nowMs = Date.now();
         const rows = view.rows.map(({ item: f, ...row }) => {
-            const color = STATUS_BADGE[f.status] ?? 'var(--text-muted)';
+            const status = resolveFlightStatus(f, nowMs);
+            const color = STATUS_BADGE[status] ?? 'var(--text-muted)';
+            const delayLabel = formatDelayMinutes(f.delayMinutes);
             return `
         <div class="flight-row">
           <div class="flight-num">${escapeHtml(f.flightNumber)}</div>
           <div class="flight-route">${escapeHtml(f.origin.iata)} → ${escapeHtml(f.destination.iata)}${scopeTagHtml(row)}</div>
           <div class="flight-time">${escapeHtml(formatFlightBoardTime(f, this.flightsAirport))}</div>
-          <div class="flight-delay" style="color:${semanticText(f.delayMinutes > 0 ? 'var(--semantic-high)' : 'var(--text-dim)')}">${f.delayMinutes > 0 ? `+${f.delayMinutes}m` : ''}</div>
-          <div class="flight-status" style="color:${semanticText(color)}">${escapeHtml(f.status)}</div>
+          <div class="flight-delay" style="color:${semanticText(delayLabel ? 'var(--semantic-high)' : 'var(--text-dim)')}">${escapeHtml(delayLabel)}</div>
+          <div class="flight-status" style="color:${semanticText(color)}">${escapeHtml(formatFlightStatusLabel(status))}</div>
           ${f.codeshares.length ? `<div class="flight-codeshares">${escapeHtml(f.codeshares.join(' · '))}</div>` : ''}
         </div>`;
         }).join('');
@@ -525,25 +532,24 @@ export class AirlineIntelPanel extends Panel {
 
         // Flight status results (searched by IATA flight number)
         if (this.trackingFlightData.length) {
+            const now = new Date();
+            const locale = getLocale();
             const rows = this.trackingFlightData.map(f => {
-                const depStr = f.estimatedDeparture
-                    ? `Dep ${fmtTime(f.estimatedDeparture)}`
-                    : '';
-                const arrStr = f.estimatedArrival
-                    ? ` · Arr ${fmtTime(f.estimatedArrival)}`
-                    : '';
-                const color = STATUS_BADGE[f.status] ?? 'var(--text-muted)';
+                const status = resolveFlightStatus(f, now.getTime());
+                const { depStr, arrStr } = formatFlightClock(effectiveDeparture(f), effectiveArrival(f), locale, now);
+                const delayLabel = formatDelayMinutes(f.delayMinutes);
+                const color = STATUS_BADGE[status] ?? 'var(--text-muted)';
                 return `
           <div class="track-flight-card" style="padding:8px 0;border-bottom:1px solid var(--border)">
             <div style="display:flex;gap:8px;align-items:baseline">
               <strong>${escapeHtml(f.flightNumber)}</strong>
               <span style="color:var(--text-dim);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">${escapeHtml(f.carrier.name || f.carrier.iata)}</span>
-              <span style="color:${semanticText(color)};font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));margin-left:auto">${escapeHtml(f.status)}</span>
+              <span style="color:${semanticText(color)};font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));margin-left:auto">${escapeHtml(formatFlightStatusLabel(status))}</span>
             </div>
-            <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(f.origin.iata)} → ${escapeHtml(f.destination.iata)}${depStr ? ` · ${depStr}` : ''}${arrStr}</div>
+            <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(f.origin.iata)} → ${escapeHtml(f.destination.iata)}${depStr ? ` · ${escapeHtml(depStr)}` : ''}${arrStr ? ` · ${escapeHtml(arrStr)}` : ''}</div>
             ${f.aircraftType ? `<div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-muted)">${escapeHtml(f.aircraftType)}</div>` : ''}
             ${(f.gate || f.terminal) ? `<div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-muted)">${f.gate ? `Gate ${escapeHtml(f.gate)}` : ''}${f.terminal ? `${f.gate ? ' · ' : ''}T${escapeHtml(f.terminal)}` : ''}</div>` : ''}
-            ${f.delayMinutes > 0 ? `<div style="color:var(--semantic-high-text, var(--semantic-high));font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">+${f.delayMinutes}m delay</div>` : ''}
+            ${delayLabel ? `<div style="color:var(--semantic-high-text, var(--semantic-high));font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">${escapeHtml(delayLabel)} delay</div>` : ''}
           </div>`;
             }).join('');
             setTrustedHtml(this.content, trustedHtml(`${searchBar}<div>${rows}</div>`, "legacy direct innerHTML migration"));

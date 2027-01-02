@@ -118,6 +118,61 @@ describe('flight answers in the search palette', () => {
     expect(container.textContent).toContain('+25m delay');
   });
 
+  it('shows in flight, hours+minutes delay, and tomorrow arrival for a delayed overnight flight in the air', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = new Date(2027, 0, 2, 22, 36, 0);
+      vi.setSystemTime(now);
+      premium.value = true;
+      fetchFlightStatus.mockResolvedValue([{
+        flightNumber: 'EY63',
+        carrier: { iata: 'EY', name: 'etihad airways' },
+        origin: { iata: 'AUH' },
+        destination: { iata: 'LHR' },
+        status: 'scheduled',
+        scheduledDeparture: new Date(2027, 0, 2, 8, 20, 0),
+        estimatedDeparture: new Date(2027, 0, 2, 8, 20, 0),
+        estimatedArrival: new Date(2027, 0, 3, 0, 4, 0),
+        gate: 'B11',
+        terminal: 'PIER',
+        aircraftType: '',
+        delayMinutes: 491,
+      }]);
+
+      mountFlightAnswer(container, { kind: 'status', flightNumber: 'EY63' });
+
+      await vi.waitFor(() => expect(container.textContent).toContain('AUH → LHR'));
+      expect(container.querySelector('.flight-answer-status--airborne')?.textContent).toBe('in flight');
+      expect(container.textContent).toContain('Dep 16:31');
+      expect(container.textContent).toContain('Arr 00:04 tomorrow');
+      expect(container.textContent).toContain('+8h 11m delay');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('marks next-day fare arrivals with +1d and formats airport delays over 60m in hours and minutes', async () => {
+    fetchGoogleFlights.mockResolvedValue({
+      flights: [{
+        price: 1427,
+        stops: 0,
+        durationMinutes: 190,
+        legs: [{ airlineCode: 'FZ', flightNumber: '160', departureDatetime: '2027-01-03T21:40:00', arrivalDatetime: '2027-01-04T02:50:00' }],
+      }],
+      degraded: false,
+    });
+
+    mountFlightAnswer(container, { kind: 'route', origin: 'BEY', destination: 'DXB', date: '2027-01-03' });
+    await vi.waitFor(() => expect(container.querySelectorAll('.flight-answer-fare')).toHaveLength(1));
+    expect(container.textContent).toContain('21:40–02:50 +1d');
+
+    fetchAirportOpsSummary.mockResolvedValue([
+      { iata: 'AUH', severity: 'major', avgDelayMinutes: 95, source: 'aviationstack', closureStatus: false },
+    ]);
+    mountFlightAnswer(container, { kind: 'airport', airports: ['AUH'] });
+    await vi.waitFor(() => expect(container.textContent).toContain('+1h 35m delay'));
+  });
+
   it('lists fares for a free user, nonstop first, and reruns on a date chip', async () => {
     fetchGoogleFlights.mockResolvedValue({ flights: [fare(480, 1, 'TK'), fare(520, 0, 'EK')], degraded: false });
 

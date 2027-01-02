@@ -14807,6 +14807,9 @@ button.popup-link {
 .flight-answer-error { color: var(--semantic-critical-text, var(--semantic-critical)); }
 .flight-answer-sev--unknown { color: var(--text-muted); }
 .flight-answer-delay { color: var(--semantic-high-text, var(--semantic-high)); }
+.flight-answer-status--airborne { color: var(--semantic-positive-text, var(--semantic-positive)); }
+.flight-answer-status--cancelled { color: var(--semantic-critical-text, var(--semantic-critical)); }
+.flight-answer-status--diverted { color: var(--semantic-high-text, var(--semantic-high)); }
 .flight-answer-warning { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
 .flight-answer-loading,
 .flight-answer-empty { padding: 8px 0; color: var(--text-dim); }
