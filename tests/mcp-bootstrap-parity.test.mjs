@@ -295,7 +295,7 @@ const EXCLUDED_FROM_MCP = new Map([
   ['economic:food-prices:twmoa:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10112).'],
   ['economic:food-prices:geostat:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10112).'],
   ['economic:food-prices:pricecatcher:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10146).'],
-  ['economic:food-prices:mcba:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10146).'],
+  // economic:food-prices:mcba:v1 parked: the publisher removed its price files (#13312).
   ['economic:food-prices:cso:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10146).'],
   ['economic:food-prices:statec:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10146).'],
   ['economic:food-prices:foagfruit:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10146).'],

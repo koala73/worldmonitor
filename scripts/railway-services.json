@@ -1263,7 +1263,6 @@
       "scripts/seed-food-prices-twmoa.mjs",
       "scripts/seed-food-prices-geostat.mjs",
       "scripts/seed-food-prices-pricecatcher.mjs",
-      "scripts/seed-food-prices-mcba.mjs",
       "scripts/seed-food-prices-cso.mjs",
       "scripts/seed-food-prices-statec.mjs",
       "scripts/seed-food-prices-foagfruit.mjs",
