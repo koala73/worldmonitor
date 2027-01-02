@@ -1046,7 +1046,10 @@ describe('dashboard Clerk translator isolation and modal switch safety', () => {
     });
     fake.openSignIn.mockImplementationOnce(() => {
       events.push('openSignIn');
-      mountForm();
+      setTimeout(() => {
+        events.push('signInMounted');
+        mountForm();
+      }, 1000);
     });
     const clerk = await import('@/services/clerk');
     await clerk.initClerk();
@@ -1060,7 +1063,19 @@ describe('dashboard Clerk translator isolation and modal switch safety', () => {
       await vi.advanceTimersByTimeAsync(150);
       await switchPromise;
       expect(events).toEqual(['openSignUp', 'closeSignUp', 'signUpUnmounted', 'openSignIn']);
+      // Old modal left, new sign-in form has not mounted yet (> 750ms MCP grace).
+      await vi.advanceTimersByTimeAsync(800);
+      expect(document.querySelectorAll('.cl-modal')).toHaveLength(0);
+      expect(clerk.isClerkSignInOpen()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(250);
+      expect(events).toEqual(['openSignUp', 'closeSignUp', 'signUpUnmounted', 'openSignIn', 'signInMounted']);
       expect(document.querySelectorAll('.cl-modal')).toHaveLength(1);
+      expect(clerk.isClerkSignInOpen()).toBe(true);
+
+      // Once the mounted sign-in modal is dismissed, isClerkSignInOpen clears.
+      document.querySelector('.cl-modal')!.remove();
+      expect(clerk.isClerkSignInOpen()).toBe(false);
     } finally {
       signUpBackdrop.remove();
       vi.useRealTimers();

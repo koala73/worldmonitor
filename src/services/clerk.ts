@@ -825,6 +825,7 @@ function openClerkSurface(
   };
   const endRetry = () => {
     if (pendingRetry === signal) pendingRetry = undefined;
+    if (pendingSwitch === signal) pendingSwitch = undefined;
   };
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
@@ -1005,12 +1006,9 @@ function openClerkSurface(
     closeClerkModal(signingIn ? 'sign-up' : 'sign-in');
     if (route !== 'in-app-retry' && typeof document !== 'undefined' && document.querySelector(CLERK_AUTH_SURFACE_SELECTOR)) {
       if (signingIn) pendingSwitch = signal;
-      try {
-        await waitForClerkModalUnmount(signal);
-      } finally {
-        if (pendingSwitch === signal) pendingSwitch = undefined;
-      }
+      await waitForClerkModalUnmount(signal);
       if (signal.aborted) {
+        endRetry();
         stopObserving();
         return;
       }
@@ -1277,23 +1275,23 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
   // WebMCP takes over the surface, including any pending dashboard notices.
   currentSurfaceAttempt?.abort();
   closeClerkModal('sign-up');
-  if (typeof document !== 'undefined' && document.querySelector(CLERK_AUTH_SURFACE_SELECTOR)) {
-    const switchAbort = new AbortController();
-    const switchSignal = signal ?? switchAbort.signal;
-    pendingSwitch = switchSignal;
-    try {
+  const needsUnmountWait = typeof document !== 'undefined' && Boolean(document.querySelector(CLERK_AUTH_SURFACE_SELECTOR));
+  const switchSignal = needsUnmountWait ? (signal ?? new AbortController().signal) : undefined;
+  if (switchSignal) pendingSwitch = switchSignal;
+  try {
+    if (needsUnmountWait) {
       await waitForClerkModalUnmount(signal);
-    } finally {
-      if (pendingSwitch === switchSignal) pendingSwitch = undefined;
+      signal?.throwIfAborted();
     }
-    signal?.throwIfAborted();
+    return await waitForClerkSurfaceOpen(
+      openLoadedClerkSignIn,
+      CLERK_SIGN_IN_OPEN_WAIT_MS,
+      scheduleClerkSurfaceRetry,
+      { isOpen: isClerkModalOpen, signal },
+    );
+  } finally {
+    if (switchSignal && pendingSwitch === switchSignal) pendingSwitch = undefined;
   }
-  return waitForClerkSurfaceOpen(
-    openLoadedClerkSignIn,
-    CLERK_SIGN_IN_OPEN_WAIT_MS,
-    scheduleClerkSurfaceRetry,
-    { isOpen: isClerkSignInOpen, signal },
-  );
 }
 
 /**

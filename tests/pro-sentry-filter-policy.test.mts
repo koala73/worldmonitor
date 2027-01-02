@@ -49,7 +49,7 @@ function marketingFirstPartySources(): { rel: string; code: string }[] {
   while (queue.length > 0) {
     const from = queue.shift()!;
     for (const m of seen.get(from)!.matchAll(/from '(\.\.?\/[\w./-]+)'/g)) {
-      const stem = resolve(root, dirname(from), m[1]!).slice(root.length + 1).replace(/\.js$/, '');
+      const stem = resolve(root, dirname(from), m[1]!).slice(root.length + 1).replace(/\.(?:js|ts)$/, '');
       if (!stem.startsWith('shared/') && !stem.startsWith('scripts/shared/')) continue;
       const rel = [`${stem}.ts`, `${stem}.js`].find((candidate) => existsSync(resolve(root, candidate)));
       if (!rel || seen.has(rel)) continue;
@@ -1694,7 +1694,7 @@ describe('marketing ignoreErrors — injected-script classes (2026-09-02 triage)
       const code = readFileSync(resolve(root, 'pro-test/src', f), 'utf-8');
       for (const m of code.matchAll(/from '((?:\.\.\/)+shared\/[\w./-]+)'/g)) {
         const target = resolve(root, 'pro-test/src', dirname(f), m[1]!).slice(root.length + 1);
-        const stem = target.replace(/\.js$/, '');
+        const stem = target.replace(/\.(?:js|ts)$/, '');
         if (![`${stem}.ts`, `${stem}.js`].some((rel) => inventory.has(rel))) missing.push(`${f} -> ${m[1]}`);
       }
     }
