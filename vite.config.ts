@@ -1566,8 +1566,9 @@ export default defineConfig(({ mode, command }) => {
             if (id.endsWith('/src/config/tech-geo.ts')) {
               return 'tech-geo-data';
             }
-            // airports table (~14KB) — only consumer is the lazy AviationCommandBar
-            // (imports directly); kept off the eager @/config barrel above. (#4404)
+            // airports table (~14KB) — its consumers (the lazy search palette's
+            // flight lookups, scope attribution) import it directly; kept off
+            // the eager @/config barrel above. (#4404)
             if (id.endsWith('/src/config/airports.ts')) {
               return 'airports-data';
             }

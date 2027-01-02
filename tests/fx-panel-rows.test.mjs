@@ -27,9 +27,8 @@ import {
 
 // ─── economic:fx:yoy:v1 ────────────────────────────────────────────────────────
 //
-// Shape per scripts/seed-fx-yoy.mjs:136-147. `currentRate` is the close of the
-// Yahoo symbol `{CCY}USD=X`, i.e. the price of one unit of CCY in USD, so a
-// FALLING series is depreciation and both yoyChange and drawdown24m are
+// Shape per the header of scripts/seed-fx-yoy.mjs. `currentRate` is the price of
+// one unit of CCY in USD, so a FALLING series is depreciation and both yoyChange and drawdown24m are
 // negative for a currency under stress.
 
 function yoyRecord(overrides = {}) {
@@ -276,10 +275,9 @@ test('reports every empty source, not just the first', () => {
 // ─── freshness span ────────────────────────────────────────────────────────────
 
 test('stress rows can disagree on asOf — the mapper preserves each row date', () => {
-  // The seeder fetches per currency and skips a failed one rather than failing
-  // the run, so a frozen currency keeps an older `asOf` while its neighbours
-  // advance. The panel needs both ends to show a span instead of presenting the
-  // freshest row's date as the whole table's freshness.
+  // Payloads written before #13342 dated each currency by its own newest bar.
+  // The panel needs both ends to show a span instead of presenting the freshest
+  // row's date as the whole table's freshness.
   const rows = toFxStressRows(yoyPayload([
     yoyRecord({ currency: 'ARS', drawdown24m: -41, asOf: '2026-08-01' }),
     yoyRecord({ currency: 'TRY', drawdown24m: -30, asOf: '2026-07-24' }),

@@ -176,6 +176,7 @@ import {
 import { createSettingsButton } from '@/components/settings-button';
 import { prefetchOnIntent } from '@/bootstrap/prefetch-on-intent';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
+import type { SearchScope } from '@/components/search-scope';
 import { MobilePrimaryNav } from '@/app/mobile-primary-nav';
 import {
   SPLIT_LAYOUT_MIN_WIDTH,
@@ -351,7 +352,7 @@ class LazyUnifiedSettings implements UnifiedSettingsController {
 
 
 export interface EventHandlerCallbacks {
-  openSearch: (options?: { toggle?: boolean; replaceOverlayId?: OverlayId; historyPending?: boolean }) => void;
+  openSearch: (options?: { toggle?: boolean; replaceOverlayId?: OverlayId; historyPending?: boolean; scope?: SearchScope }) => void;
   updateSearchIndex: () => void;
   updateFlightSource?: (adsb: PositionSample[], military: MilitaryFlight[]) => void;
   loadAllData: () => Promise<void>;
@@ -905,6 +906,23 @@ export class EventHandlerManager implements AppModule {
           // replaces it instead of pushing a second history entry.
           this.callbacks.openSearch({
             toggle: true,
+            historyPending: overlayHistory.top() === 'search-pending',
+          });
+          return;
+        }
+        // Cmd/Ctrl+J: search, on the Flights tab. Like Cmd+K it is a modifier
+        // chord, so it works with focus in a text field.
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') {
+          e.preventDefault();
+          const modal = this.ctx.searchModal;
+          if (modal?.isOpen()) {
+            if (modal.getScope() === 'flights') modal.close();
+            else modal.setScope('flights');
+            return;
+          }
+          track('search-open', { source: 'keyboard-flights' });
+          this.callbacks.openSearch({
+            scope: 'flights',
             historyPending: overlayHistory.top() === 'search-pending',
           });
         }

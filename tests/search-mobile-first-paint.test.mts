@@ -48,6 +48,11 @@ const harnessSource = `
       this.lastSearchedQuery = '';
       this.isMobile = true;
       this.scopes = ['all'];
+      this.activeScope = 'all';
+      this.flightLookups = [];
+      this.flightAnswerEl = null;
+      this.flightAnswer = null;
+      this.flightAnswerGeneration = 0;
       this.humanInteractionCalls = 0;
       this.onHumanInteraction = () => { this.humanInteractionCalls++; };
       this.createModalCalls = 0;
@@ -78,6 +83,9 @@ const harnessSource = `
     ${extractMethod('private scheduleMobileReveal(overlay: HTMLElement): void {')}
     ${extractMethod('private scheduleMobileInitialPopulation(): void {')}
     ${extractMethod('private handleSearch(): void {')}
+    ${extractMethod('private readFlightLookups(rawInput: string): FlightLookup[] {')}
+    ${extractMethod('private dropFlightAnswer(): void {')}
+    ${extractMethod('private closeFlightAnswer(restoreList = true): void {')}
   }
 
   return SearchModalHarness;

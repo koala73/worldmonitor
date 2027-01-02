@@ -5238,10 +5238,9 @@
         },
         "related": {
           "0": "panel Inteligencia Aeroportuaria",
-          "1": "Barra de comandos de aviación",
-          "2": "Señales de aviación del informe de inteligencia",
-          "3": "Emergencias de aeronaves",
-          "4": "Interferencia de navegación"
+          "1": "Señales de aviación del informe de inteligencia",
+          "2": "Emergencias de aeronaves",
+          "3": "Interferencia de navegación"
         }
       },
       "ucdpEvents": {

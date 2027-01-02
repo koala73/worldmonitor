@@ -43,7 +43,6 @@ import type { ClusteredEvent, MapLayers, NewsItem, PanelConfig } from '@/types';
 import type { RelatedAsset } from '@/types';
 import type { TheaterPostureSummary } from '@/services/military-surge';
 import type { NewsPanel } from '@/components/NewsPanel';
-import type { AviationCommandBar } from '@/components/AviationCommandBar';
 import { MobilePanelNav } from '@/components/MobilePanelNav';
 import type { AnalystFloatingHud, AnalystPanelHandle } from '@/components/AnalystFloatingHud';
 import { debounce, loadFromStorage, saveToStorage } from '@/utils';
@@ -617,7 +616,6 @@ export class PanelLayoutManager implements AppModule {
   private focusMapSync: FocusMapSync | null = null;
   private unregisterExportFlush: (() => void) | null = null;
   private boundTabsStorageHandler: ((event: StorageEvent) => void) | null = null;
-  private aviationCommandBar: AviationCommandBar | null = null;
   private readonly applyTimeRangeFilterDebounced: (() => void) & { cancel(): void };
   private unsubscribeRuntimeConfig: (() => void) | null = null;
   private unsubscribeAuth: (() => void) | null = null;
@@ -1690,8 +1688,6 @@ export class PanelLayoutManager implements AppModule {
     this.ctx.renewablePanel = null;
 
     // Clean up aviation components
-    destroyOnce(this.aviationCommandBar);
-    this.aviationCommandBar = null;
 
     // Destroy every registered panel exactly once, including lazy-created
     // and self-fetching panels that own subscriptions, intervals, or aborts.
@@ -5218,17 +5214,7 @@ export class PanelLayoutManager implements AppModule {
 
     this.lazyDefaultPanel('world-clock', () => import('@/components/WorldClockPanel'), 'WorldClockPanel');
 
-    this.lazyImportedPanel('airline-intel', () => import('@/components/AirlineIntelPanel'), 'AirlineIntelPanel', (AirlineIntelPanel) => {
-      const panel = new AirlineIntelPanel();
-      void import('@/components/AviationCommandBar')
-        .then(({ AviationCommandBar }) => {
-          if (!this.ctx.isDestroyed) this.aviationCommandBar = new AviationCommandBar();
-        })
-        .catch((err) => {
-          console.error('[panel] failed to lazy-load "airline-intel" command bar', err);
-        });
-      return panel;
-    });
+    this.lazyImportedPanel('airline-intel', () => import('@/components/AirlineIntelPanel'), 'AirlineIntelPanel', (AirlineIntelPanel) => new AirlineIntelPanel());
 
     this.lazyPanel('gulf-economies', () =>
       this.importPanel('gulf-economies', () => import('@/components/GulfEconomiesPanel'), 'GulfEconomiesPanel', (GulfEconomiesPanel) => new GulfEconomiesPanel()),

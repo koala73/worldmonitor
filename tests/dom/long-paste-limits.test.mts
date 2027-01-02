@@ -12,7 +12,6 @@ vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn(async () => Res
 vi.mock('@/utils/user-location', () => ({ resolveUserCountryCode: async () => null }));
 
 import { AirlineIntelPanel } from '@/components/AirlineIntelPanel';
-import { AviationCommandBar } from '@/components/AviationCommandBar';
 import { ChatAnalystPanel } from '@/components/ChatAnalystPanel';
 import { DeductionPanel } from '@/components/DeductionPanel';
 import { closeMcpConnectModal, openMcpConnectModal } from '@/components/McpConnectModal';
@@ -45,7 +44,6 @@ async function openChannels(): Promise<void> {
 
 describe('free-text fields refuse a pasted article', () => {
   it.each<[string, string, number, () => void | Promise<void>]>([
-    ['aviation command', '#aviation-cmd-input', 200, () => { new AviationCommandBar().open(); }],
     ['flight tracker', '#trackQueryInput', 20, async () => {
       const panel = new AirlineIntelPanel();
       mount(panel);

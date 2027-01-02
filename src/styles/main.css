@@ -14586,7 +14586,7 @@ button.popup-link {
 
 .search-scope-rail {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1px;
   padding: 1px;
   background: var(--border-subtle);
@@ -14743,6 +14743,76 @@ button.popup-link {
 .search-launch-grid .search-result-item.selected::after { display: none; }
 
 .search-empty { padding: 32px 18px; color: var(--text-dim); text-align: center; }
+
+/* A flight lookup's answer, drawn in the palette in place of the result list. */
+.search-flight-answer { max-height: min(480px, 52vh); overflow-y: auto; color: var(--text); }
+.search-results[hidden],
+.search-flight-answer[hidden] { display: none; }
+/* In an answer Esc goes back and the arrows do nothing: the Back button says so. */
+.search-flight-answer:not([hidden]) ~ .search-footer { display: none; }
+.search-flight-answer-back kbd { margin-left: 6px; padding: 2px 4px; color: var(--text-dim); border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); }
+.search-flight-answer-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 0 18px;
+  background: color-mix(in srgb, var(--search-accent) 8%, var(--surface));
+  border-bottom: 1px solid var(--border-subtle);
+}
+.search-flight-answer-back {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+}
+.search-flight-answer-back:hover,
+.search-flight-answer-back:focus-visible { color: var(--search-accent); border-color: var(--search-accent); outline: none; }
+.search-flight-answer-title { overflow: hidden; font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); text-overflow: ellipsis; white-space: nowrap; }
+.search-flight-answer-body { padding: 12px 18px 16px; font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); line-height: 1.5; }
+.flight-answer-section { display: flex; flex-direction: column; gap: 4px; }
+.flight-answer-row { display: flex; align-items: center; gap: 10px; min-height: 32px; color: var(--text); text-decoration: none; }
+.flight-answer-fare { padding: 4px 0; border-bottom: 1px solid var(--border-subtle); }
+.flight-answer-fare:hover,
+.flight-answer-fare:focus-visible { color: var(--search-accent); outline: none; }
+.flight-answer-fare-carrier { flex: 1; min-width: 0; }
+.flight-answer-stops { margin-left: 8px; color: var(--text-dim); font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
+.flight-answer-stops--nonstop,
+.flight-answer-price { color: var(--semantic-positive-text, var(--semantic-positive)); }
+.flight-answer-price { font-weight: var(--fw-strong); }
+.flight-answer-meta { color: var(--text-dim); font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
+.flight-answer-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.flight-answer-chip {
+  padding: 3px 8px;
+  color: var(--text-dim);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+}
+.flight-answer-chip:hover,
+.flight-answer-chip:focus-visible,
+.flight-answer-chip.active { color: var(--search-accent); border-color: var(--search-accent); outline: none; }
+.flight-answer-sev--normal { color: var(--semantic-normal-text, var(--semantic-normal)); }
+.flight-answer-sev--minor,
+.flight-answer-warning { color: var(--semantic-elevated-text, var(--semantic-elevated)); }
+.flight-answer-sev--major,
+.flight-answer-error { color: var(--semantic-critical-text, var(--semantic-critical)); }
+.flight-answer-sev--unknown { color: var(--text-muted); }
+.flight-answer-delay { color: var(--semantic-high-text, var(--semantic-high)); }
+.flight-answer-warning { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
+.flight-answer-loading,
+.flight-answer-empty { padding: 8px 0; color: var(--text-dim); }
+.flight-answer-empty a { color: var(--search-accent); }
+.flight-answer-demo { margin-bottom: 6px; padding: 6px 10px; color: var(--semantic-elevated-text, var(--semantic-elevated)); background: color-mix(in srgb, var(--semantic-elevated) 15%, transparent); border: 1px solid var(--semantic-elevated); border-radius: var(--radius-sm); font-weight: var(--fw-strong); }
+.flight-answer-gate .panel-locked-desc { max-width: 46ch; }
 .search-empty-icon { margin-bottom: 12px; color: var(--search-accent); font-size: calc(28px * var(--wm-panel-effective-scale, 1)); opacity: 0.65; }
 .search-empty-hint { margin-top: 8px; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); opacity: 0.7; }
 .search-empty-examples { margin-top: 12px; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); opacity: 0.5; }
@@ -14864,6 +14934,13 @@ button.popup-link {
   .search-overlay.search-mobile .search-scope-rail { display: flex; overflow-x: auto; scrollbar-width: none; }
   .search-overlay.search-mobile .search-scope { flex: 1 0 auto; min-width: 78px; min-height: 36px; padding: 0 8px; font-size: calc(8px * var(--wm-panel-effective-scale, 1)); }
   .search-overlay.search-mobile .search-results { flex: 1; min-height: 0; max-height: none; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .search-overlay.search-mobile .search-flight-answer { flex: 1; min-height: 0; max-height: none; -webkit-overflow-scrolling: touch; }
+  .search-overlay.search-mobile .search-flight-answer-header,
+  .search-overlay.search-mobile .search-flight-answer-body { padding-right: 14px; padding-left: 14px; }
+  .search-overlay.search-mobile .search-flight-answer-back { min-height: 32px; }
+  .search-overlay.search-mobile .search-flight-answer-back kbd { display: none; }
+  /* A flight row's second line says what the lookup returns, so it stays on a phone. */
+  .search-overlay.search-mobile .search-result-flight-lookup .search-result-subtitle { display: block; }
   .search-overlay.search-mobile .search-result-item { min-height: 50px; padding: 11px 14px; }
   .search-overlay.search-mobile .search-result-title { font-size: calc(13px * var(--wm-panel-effective-scale, 1)); }
   .search-overlay.search-mobile .search-section-header { min-height: 32px; padding: 0 14px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); }

@@ -5238,10 +5238,9 @@
         },
         "related": {
           "0": "painel Inteligência de Companhias Aéreas",
-          "1": "Barra de comando de aviação",
-          "2": "Sinais de aviação do Resumo de Inteligência",
-          "3": "Emergências de aeronaves",
-          "4": "Interferência de navegação"
+          "1": "Sinais de aviação do Resumo de Inteligência",
+          "2": "Emergências de aeronaves",
+          "3": "Interferência de navegação"
         }
       },
       "ucdpEvents": {

@@ -81,13 +81,11 @@ describe('overlay reload-contract gate', () => {
     assert.deepEqual(scan.loneCompanions, []);
   });
 
-  it('sees the non-ARIA idioms: a role with no aria-modal, and an id with no class', () => {
-    // KeyboardHelp sets role="dialog" and never aria-modal; AviationCommandBar
-    // has no class at all, only an id. Both are real overlays the selector
-    // matches, and both must be counted rather than assumed.
+  it('sees the non-ARIA idiom: a role with no aria-modal', () => {
+    // KeyboardHelp sets role="dialog" and never aria-modal. It is a real
+    // overlay the selector matches, and must be counted rather than assumed.
     const at = (file: string) => scan.sites.filter((s) => s.file === file).map((s) => s.receiver);
     assert.deepEqual(at('src/components/RouteExplorer/KeyboardHelp.ts'), ['this.element']);
-    assert.deepEqual(at('src/components/AviationCommandBar.ts'), ['this.overlay']);
   });
 
   it('role plus className on one element is one site', () => {

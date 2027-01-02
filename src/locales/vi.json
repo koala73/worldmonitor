@@ -5172,10 +5172,9 @@
         },
         "related": {
           "0": "Bảng Thông tin Hàng không",
-          "1": "Thanh lệnh hàng không",
-          "2": "Tín hiệu hàng không trong tổng quan quốc gia",
-          "3": "Tình huống khẩn cấp máy bay",
-          "4": "Gây nhiễu dẫn hướng"
+          "1": "Tín hiệu hàng không trong tổng quan quốc gia",
+          "2": "Tình huống khẩn cấp máy bay",
+          "3": "Gây nhiễu dẫn hướng"
         }
       },
       "ucdpEvents": {
