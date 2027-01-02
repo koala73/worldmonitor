@@ -35,7 +35,7 @@ test('every currency is compared over the same 365 days', async () => {
   assert.equal(data.rates.length, 4);
   assert.equal(row('SEK').yoyChange, -13.6);
   assert.equal(row('PLN').yoyChange, -14.8);
-  // The central bank fixed the dollar at 42.1701 on 2 January 2026 and 45.2258 on 31 December 2026: -6.8%.
+  // Close to the central bank: 42.1701 per dollar on 2 January 2026 and 45.2258 on 31 December 2026, -6.8%. Yahoo gave -3.8%.
   assert.equal(row('UAH').yoyChange, -6.7);
   // The riyal is pegged. Yahoo's closes showed +3.9%.
   assert.equal(row('QAR').yoyChange, 0);
