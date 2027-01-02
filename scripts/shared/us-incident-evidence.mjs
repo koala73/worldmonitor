@@ -103,7 +103,7 @@ const OREGON_QUALIFIER_BEFORE_END = /, OR(?=[.!?]?$| (?:on (?:Monday|Tuesday|Wed
 const MUNICIPAL_AGENCY_RE = /([\p{Lu}][\p{L}.' -]{1,40}?)\s+(?:(?:[Mm]etro(?:politan)?\s+)?(?:[Ff]ire(?:fighters|\s+(?:[Dd]epartment|[Dd]ept\.?|crews?|fighters))?|[Pp]olice(?:\s+(?:[Dd]epartment|[Dd]ept\.?))?)|FD|PD)\b/gu;
 const AGENCY_PERSONNEL_AFTER_RE = /^\.?\s+(?:officers?|deput(?:y|ies)|detectives?|sergeants?|captains?|chiefs?|lieutenants?|firefighters?|paramedics?|employees?|workers?|veterans?)\b/i;
 const RESPONDING_AGENCY_ACTION_RE = /^\s+(?:respond(?:s|ed|ing)?|investigat(?:e|es|ed|ing)|battl(?:e|es|ed|ing)|fight(?:s|ing)?|contain(?:s|ed|ing)?|extinguish(?:es|ed|ing)?|search(?:es|ed|ing)?|confirm(?:s|ed|ing)?|probe|report(?:s|ed|ing)?|say|said|rush(?:es|ed|ing)?|descend(?:s|ed|ing)?|swarm(?:s|ed|ing)?)\b/i;
-const MUTUAL_AID_RE = /\b(?:mutual aid|assist(?:s|ed|ing)?|sent\s+to\s+help|helping\s+(?:battle|fight|contain))\b/i;
+const MUTUAL_AID_RE = /\b(?:(?:provid(?:e|es|ed|ing)|giv(?:e|es|ing)|send(?:s|ing)?|sent|offer(?:s|ed|ing)?|render(?:s|ed|ing)?|lend(?:s|ing)?)\s+mutual\s+aid|assist(?:s|ed|ing)?|sent\s+to\s+help|helping\s+(?:battle|fight|contain))\b/i;
 const MAX_MUNICIPAL_MUTUAL_AID_KM = 25;
 
 function distanceKm(lat1, lon1, lat2, lon2) {

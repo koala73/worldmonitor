@@ -1362,6 +1362,12 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
       'Strasbourg', '67482',
     ],
     [
+      'heading-route-trailing-headline-site-wins',
+      'Ostheim. Trafic interrompu sur la route entre Sélestat et Colmar après un accident à Strasbourg',
+      '',
+      'Strasbourg', '67482',
+    ],
+    [
       'hospitalise-apres-explosion-keeps-paris',
       'Un homme hospitalisé après une explosion d’usine à Paris',
       '',
@@ -1472,6 +1478,11 @@ test('French geolocation fixes non-site mentions, corridor headings, ligatures, 
     [
       'crans-montana-not-isere',
       'Incendie de Crans-Montana : on avait dit plus jamais ça',
+      'Les flammes de Crans Montana ont ravivé le drame du Cinq-Sept à Saint-Laurent-du-Pont en Isère.',
+    ],
+    [
+      'crans-montana-testimony-not-isere',
+      'Après l’incendie de Crans-Montana, trois blessés témoignent',
       'Les flammes de Crans Montana ont ravivé le drame du Cinq-Sept à Saint-Laurent-du-Pont en Isère.',
     ],
     [
