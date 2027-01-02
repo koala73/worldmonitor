@@ -326,10 +326,17 @@ describe("headline decisions daily readout", () => {
     const truncated = await evaluate({ fields: full });
     expect(truncated.needsAction).toBe(true);
     expect(truncated.cause).toContain("the day reached its row limit");
+    expect(truncated.nextAction).toBe("Raise DECISION_AUDIT_MAX_FIELDS in both files that pin it");
 
-    const broken = await evaluate({ fields: { ...fields, "cap:bad": "not json", "cap:worse": row("cap", "x", { a: "apocalyptic" }) } });
+    // Unreadable rows below the limit: raising the limit would not help.
+    const unreadable = { "cap:bad": "not json", "cap:worse": row("cap", "x", { a: "apocalyptic" }) };
+    const broken = await evaluate({ fields: { ...fields, ...unreadable } });
     expect(broken.cause).toContain("2 unreadable rows");
+    expect(broken.nextAction).toMatch(/^Find what wrote the unreadable rows in news:decision-audit:v1:full:\d{4}-\d{2}-\d{2}$/);
     expect(day(broken).cap).toBe(3);
+
+    const both = await evaluate({ fields: { ...full, ...unreadable } });
+    expect(both.nextAction).toMatch(/^Raise DECISION_AUDIT_MAX_FIELDS in both files that pin it, and find what wrote the unreadable rows in news:decision-audit:v1:full:/);
   });
 
   test("is broken when the audit itself cannot be read, and keeps the earlier days", async () => {

@@ -47,7 +47,7 @@ A row is often written before its headline ranks high enough to be served. A `se
 
 A day holds at most 8,000 fields. A day in January 2027 has about 2,000 headlines in scope. Each build sends at most 400 new fields. An instance reads the day's field names once before its first write and skips the ones already stored, so a new instance adds the fields the others have not reached instead of sending the same first 400 again. If that read fails, the next build tries it again.
 
-A build whose response deadline has passed writes nothing. Otherwise its counters are sent ahead of its rows and not atomically with them. If the row write fails, the counters can still be stored, and a later build sends the rows again. A day on which every row write fails has builds and no headline, which the readout reports as red.
+A build whose response deadline has passed writes nothing. Otherwise its counters are sent ahead of its rows and not atomically with them. If the row write fails, the counters can still be stored. The failed build's rows are not kept for a retry: a later build sends a missing row only when it sees the same headline under the same rule again on that UTC day. A headline that has left the feed by then stays unrecorded, without a warning. A day on which every row write fails has builds and no headline, which the readout reports as red.
 
 ## What the daily readout shows
 

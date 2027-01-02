@@ -387,8 +387,11 @@ export function evaluateHeadlineDecisions(
     cause: triggered.map((g) => `${g.label}: ${g.summary}`).join(" · ") || undefined,
     nextAction: triggered.some((g) => g.severity === "red")
       ? "Check the digest function logs on Vercel for \"[redis] runRedisPipeline\" and \"decision audit write failed\""
-      : triggered.some((g) => g.id === TRUNCATED.id)
-        ? "Raise DECISION_AUDIT_MAX_FIELDS in both files that pin it"
+      : incomplete
+        ? [
+            audit.truncated ? "Raise DECISION_AUDIT_MAX_FIELDS in both files that pin it" : "",
+            audit.malformedRows > 0 ? `${audit.truncated ? "find" : "Find"} what wrote the unreadable rows in news:decision-audit:v1:full:${opts.day}` : "",
+          ].filter(Boolean).join(", and ")
         : triggered.length > 0
           ? !alertLog || !trialLog
             ? "Check why the Redis read named above failed"
