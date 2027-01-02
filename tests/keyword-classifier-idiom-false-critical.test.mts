@@ -322,3 +322,41 @@ describe('keyword classifier: plural "explosions" reaches high in both digest an
     assert.equal(result.source, 'keyword-historical-downgrade');
   });
 });
+
+// Regression list from #13305: six headlines the keyword rules got wrong on
+// main after #13285. Kept as behaviour assertions, not new keyword rules.
+describe('keyword classifier: #13305 six-headline regression list', () => {
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    it(`${name}: live strikes on an invasion anniversary stay critical, not historical`, () => {
+      const result = classify('Russia strikes power plants across Ukraine on invasion anniversary');
+      assert.equal(result.level, 'critical');
+      assert.equal(result.category, 'conflict');
+    });
+
+    it(`${name}: military port strikes with fleeing passengers stay high or critical conflict`, () => {
+      const result = classify('Russia steps up port strikes in Ukraine as passengers flee');
+      assert.ok(['high', 'critical'].includes(result.level), result.level);
+      assert.equal(result.category, 'conflict');
+    });
+
+    it(`${name}: "declared warmest year" is environmental, not a declared war`, () => {
+      const result = classify('2026 declared warmest year on record');
+      assert.ok(['info', 'low'].includes(result.level), result.level);
+      assert.equal(result.category, 'environmental');
+    });
+
+    it(`${name}: retrospective artillery-fire anniversary downgrades to info`, () => {
+      assert.equal(classify('Ukraine marks anniversary of Russian invasion with artillery fire').level, 'info');
+    });
+
+    it(`${name}: a cyber attack on Iran is cyber, not kinetic military`, () => {
+      const result = classify('China launches cyber attack on Iran');
+      assert.equal(result.category, 'cyber');
+    });
+
+    it(`${name}: casualties in an earthquake are disaster, not conflict`, () => {
+      const result = classify('Three killed in earthquake in China');
+      assert.equal(result.category, 'disaster');
+    });
+  }
+});

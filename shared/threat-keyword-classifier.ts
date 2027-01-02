@@ -128,6 +128,10 @@ const HIGH_KEYWORDS: KeywordMap = {
   'bombing': 'conflict',
   'bombardment': 'conflict',
   'shelling': 'conflict',
+  'earthquake': 'disaster',
+  'tsunami': 'disaster',
+  'hurricane': 'disaster',
+  'typhoon': 'disaster',
   'casualties': 'conflict',
   'killed in': 'conflict',
   'hostage': 'terrorism',
@@ -139,10 +143,6 @@ const HIGH_KEYWORDS: KeywordMap = {
   'data breach': 'cyber',
   'sanctions': 'economic',
   'embargo': 'economic',
-  'earthquake': 'disaster',
-  'tsunami': 'disaster',
-  'hurricane': 'disaster',
-  'typhoon': 'disaster',
   'strike on': 'conflict',
   'strikes on': 'conflict',
   'attack on': 'conflict',
@@ -219,6 +219,7 @@ const LOW_KEYWORDS: KeywordMap = {
   'humanitarian aid': 'diplomatic',
   'peace treaty': 'diplomatic',
   'climate change': 'environmental',
+  'warmest year': 'environmental',
   'emissions': 'environmental',
   'pollution': 'environmental',
   'deforestation': 'environmental',
@@ -328,6 +329,11 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
 // apply to the same clause (or remain outside stripped occupational phrases)
 // and no combat context is present in that clause.
 const AMBIGUOUS_FACILITY_STRIKES_RE = /\b(?:port|dock|rail|railway|hospital|factory|auto)\s+strikes\b/g;
+// Only labor cues carry across a clause boundary ("... as workers demand
+// higher wages"); a travel cue in another clause ("... as passengers flee")
+// describes the military strike's consequence, not a labor dispute.
+const LABOR_STRIKE_CONTEXT_RE =
+  /\b(?:unions?|walkouts?|pickets?|wages?|pay|contracts?|bargaining|labor|labour|syndicates?)\b/;
 const LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE =
   /\b(?:unions?|walkouts?|pickets?|wages?|pay|contracts?|bargaining|labor|labour|syndicates?|travel|commuters?|passengers?)\b/;
 const MILITARY_COMBAT_CONTEXT_RE =
@@ -342,6 +348,11 @@ const STRIKE_CLAUSE_SPLIT_RE = /(\b(?:as|while)\b|[;:])/;
 const NON_CONFLICT_HAZARD_STRIKES_RE =
   /\b(earthquake|quake|tsunami|hurricane|typhoon|cyclone|tornado|storm|blizzard|lightning|flood|flooding|wildfire|ransomware|cyber\s*attack|cyberattack|malware)\s+strikes\b/g;
 
+// "artillery fire" is a weapon noun, not a breaking verb; it must not clear
+// the historical-phrase live-event gate ("Ukraine marks anniversary ... with
+// artillery fire").
+const NON_BREAKING_FIRE_NOUN_RE = /\b(?:artillery|mortar|rocket|shell)\s+fire\b/g;
+
 /**
  * Lowercased title with metaphorical coups and the non-threat idioms above
  * blanked, for keyword matching.
@@ -353,7 +364,7 @@ export function withoutNonThreatIdioms(titleLower: string): string {
 
   if (AMBIGUOUS_FACILITY_STRIKES_RE.test(afterIdioms)) {
     AMBIGUOUS_FACILITY_STRIKES_RE.lastIndex = 0;
-    const hasGlobalResidualLaborContext = LABOR_OR_TRAVEL_STRIKE_CONTEXT_RE.test(afterIdioms);
+    const hasGlobalResidualLaborContext = LABOR_STRIKE_CONTEXT_RE.test(afterIdioms);
     const parts = text.split(STRIKE_CLAUSE_SPLIT_RE);
     for (let i = 0; i < parts.length; i += 2) {
       const rawClause = parts[i] ?? '';
@@ -403,6 +414,7 @@ const TRAILING_BOUNDARY_KEYWORDS = new Set([
   'bombing iran', 'bombed iran', 'strikes iran', 'attacks iran',
   'bombs iran', 'war on iran', 'war with iran', 'war against iran',
   'iran retaliates', 'iran strikes', 'iran attacks',
+  'declares war', 'declared war',
 ]);
 
 const keywordRegexCache = new Map<string, RegExp>([
@@ -410,6 +422,13 @@ const keywordRegexCache = new Map<string, RegExp>([
   ['iran launches', /\biran launches\s+(?:[\w,-]+\s+){0,5}(?:missiles?|drones?|rockets?|attacks?|strikes?|airstrikes?|offensive|assault|barrage|salvo)\b/],
   // Ignore accident casualties without masking separate attack keywords.
   ['killed in', /\bkilled in\b(?!\s+(?:(?:a|an|the|fatal|deadly|road|traffic|car|bus|truck|train|plane|helicopter|multi-vehicle)\s+){0,4}(?:crash|accident|collision)\b)/],
+  // A cyber attack on Iran is not a kinetic attack on Iran.
+  ['attack on iran', /(?<!cyber)(?<!cyber[\s-])attack on iran(?![\w-])/],
+  ['attacks on iran', /(?<!cyber)(?<!cyber[\s-])attacks on iran(?![\w-])/],
+  ['attack iran', /(?<!cyber)(?<!cyber[\s-])attack iran(?![\w-])/],
+  ['attacks iran', /(?<!cyber)(?<!cyber[\s-])attacks iran(?![\w-])/],
+  ['attacked iran', /(?<!cyber)(?<!cyber[\s-])attacked iran(?![\w-])/],
+  ['attack against iran', /(?<!cyber)(?<!cyber[\s-])attack against iran(?![\w-])/],
 ]);
 
 function getKeywordRegex(kw: string): RegExp {
@@ -504,7 +523,12 @@ const LIVE_EVENT_VERB_RE =
 // Kyiv on invasion anniversary", "Russia attacks Kyiv on war anniversary",
 // "Russian airstrike on Kyiv on invasion anniversary").
 const LIVE_ATTACK_TARGET_RE =
-  /\b(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+(?!(?:on|in|of|remembered|commemorated)\b)([a-z])/gi;
+  /\b(?:([A-Z][\w'’-]*)\s+)?(?:strikes|bombs|attacks|airstrikes?\s+on|drone\s+strikes?\s+on|missile\s+strikes?\s+on)\s+(?!(?:on|in|of|remembered|commemorated|that|which|who|whom|whose|killing|wounding|injuring)\b)([a-z])/gi;
+// A capitalized actor directly before the verb ("Russia strikes power
+// plants...") marks an active attack even when its object is lowercase; a
+// noun compound ("missile strikes Putin ordered") does not.
+const NON_ACTOR_BEFORE_ATTACK_RE =
+  /^(?:The|A|An|This|That|These|Those|His|Her|Its|Their|Of|In|On|At|For|With|Amid|After|Before|During|Remembering|Commemorating|Anniversary|Retrospective|Flashback|Throwback|\d+(?:st|nd|rd|th))$/;
 
 function isPastRetrospectiveYear(year: number, nowMs: number): boolean {
   const currentYear = new Date(nowMs).getUTCFullYear();
@@ -546,10 +570,13 @@ export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): 
   if (LIVE_RESUMPTION_RE.test(title)) return false;
   const liveCheckTitle = title
     .replace(GERUND_NOUN_RE, ' ')
+    .replace(NON_BREAKING_FIRE_NOUN_RE, ' ')
     .replace(/\b(?:old|past|deep|open|unhealed|war)\s+wounds\b/gi, ' ');
   if (LIVE_EVENT_VERB_RE.test(liveCheckTitle)) return false;
   for (const match of liveCheckTitle.matchAll(LIVE_ATTACK_TARGET_RE)) {
-    if (/[A-Z]/.test(match[1]!)) return false;
+    if (/[A-Z]/.test(match[2]!)) return false;
+    const actor = match[1];
+    if (actor && /^[A-Z]/.test(actor) && !NON_ACTOR_BEFORE_ATTACK_RE.test(actor)) return false;
   }
   return true;
 }
