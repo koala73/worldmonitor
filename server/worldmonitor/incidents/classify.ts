@@ -517,7 +517,7 @@ const DISRUPTION_CONTEXT_RE =
 // ("cette ferme", "ferme expérimentale") and idioms ("prison ferme", "terre ferme").
 // Do not strip bare "la ferme", where "la" can be an object pronoun ("la mairie la ferme").
 const FRENCH_NON_CLOSURE_FERME_RE =
-  /\b(?:(?:une|cette|sa|ma|ta|notre|votre|leur|de la|a la|en|dans (?:une|la|cette|sa)) ferme(?! (?:ses portes|le |la |les |l'|des |un |une |pour |jusqu|suite|apres|en raison|demain|ce |toute))|fermes? (?:experimentales?|agricoles?|laitieres?|pedagogiques?|biologiques?|bio|familiales?|avicoles?|porcines?|bovines?|urbaines?|solaires?|eoliennes?|photovoltaiques?|aquacoles?|equestres?|marines?|d'elevage)|prison ferme|main ferme|terre ferme|pied ferme)\b/g;
+  /\b(?:(?:une|cette|sa|ma|ta|notre|votre|leur|de la|a la|dans (?:une|la|cette|sa)) ferme(?! (?:ses portes|le |la |les |l'|des |un |une |pour |jusqu|suite|apres|en raison|demain|ce |toute))|fermes? (?:experimentales?|agricoles?|laitieres?|pedagogiques?|biologiques?|bio|familiales?|avicoles?|porcines?|bovines?|urbaines?|solaires?|eoliennes?|photovoltaiques?|aquacoles?|equestres?|marines?|d'elevage)|prison ferme|main ferme|terre ferme|pied ferme)\b/g;
 
 function extractObservableImpact(report: RawIncidentReport, normText: string, transport: boolean): ObservableImpact {
   const disruptionText = normText.replace(/\bfrole la fermeture\b/g, '').replace(FRENCH_NON_CLOSURE_FERME_RE, ' ');
@@ -763,12 +763,25 @@ export function classifyReport(
     /\b(?:sera|seront|devrait|devraient|pourrait|pourraient|va|vont|risque|risquent|attendue?s?|annoncee?s?|envisagee?s?|prevue?s?|pour demain|demain|semaine prochaine)\b/;
   const observedOutageRe =
     /\b(?:privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant)|panne (?:d'electricite|de courant|electrique|de reseau|de chauffage|d'eau))\b/;
-  const hasObservedTitleOutage = beforeRecovery.split(/[:,;!?]+/).some(
+  const negatedImpactRe =
+    /\b(?:(?:aucune?|pas de|sans|zero|0|ni(?: de)?)\s+(?:morts?|deces|blesses?|victimes?|evacuee?s?|sinistres?|pannes?|coupures?|fermetures?)|(?:n'|ne )(?:a|ont|est|sont|reste|restent|y a)\s+(?:pas|plus|jamais)\s+(?:ete\s+)?(?:morts?|blesses?|evacuee?s?|inondee?s?|sinistres?|privee?s?\s+(?:de courant|d'electricite)|fermee?s?|coupee?s?|interrompue?s?|en panne))\b/g;
+  const clauseSplitRe =
+    /(?<!\b(?:demain|apres-demain|semaine prochaine|ce week-end)),|[.!?;:]+|\b(?:mais|tandis que|alors que)\b/;
+  const titleClauses = beforeRecovery.split(clauseSplitRe).map(c => c.replace(negatedImpactRe, ' '));
+  const hasObservedTitleHuman = titleClauses.some(
+    clause => /\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?)\b/.test(clause) && !forecastClauseRe.test(clause),
+  );
+  const hasObservedTitleOutage = titleClauses.some(
     clause => observedOutageRe.test(clause) && !forecastClauseRe.test(clause),
   );
+  const hasObservedTitleClosure = impact.disruptedServices.length > 0 && titleClauses.some(
+    clause => /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(clause) &&
+      !FRENCH_WEATHER_BACKGROUND_RE.test(clause) &&
+      !forecastClauseRe.test(clause),
+  );
   const normSummary = normalizeIncidentText(report.summary ?? '');
-  const hasObservedSummaryImpact = normSummary.length > 0 && normSummary.split(/[.!?;]+/).some(sentence => {
-    const clean = sentence.replace(FORECAST_RECOVERY_RE, ' ');
+  const hasObservedSummaryImpact = normSummary.length > 0 && normSummary.split(clauseSplitRe).some(rawClause => {
+    const clean = rawClause.replace(FORECAST_RECOVERY_RE, ' ').replace(negatedImpactRe, ' ');
     if (!clean.trim() || forecastClauseRe.test(clean) || isFrenchRetrospective(clean, nowMs)) return false;
     return /\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?)\b/.test(clean) ||
       observedOutageRe.test(clean) ||
@@ -776,13 +789,7 @@ export function classifyReport(
       FRENCH_TRANSPORT_RE.test(clean);
   });
   const observedWeatherImpact = incidentClass === 'hazard_weather' && !metaphoricalWeather &&
-    (/\b(?:morts?|deces|blesses?|evacuee?s?|inondee?s?|sinistres?)\b/.test(title) ||
-      hasObservedTitleOutage ||
-      hasObservedSummaryImpact ||
-      (impact.disruptedServices.length > 0 &&
-        !FRENCH_WEATHER_BACKGROUND_RE.test(beforeRecovery) &&
-        !forecastClauseRe.test(beforeRecovery) &&
-        /\b(?:fermeture|fermee?s?|coupee?s?|interrompue?s?)\b/.test(beforeRecovery)));
+    (hasObservedTitleHuman || hasObservedTitleOutage || hasObservedTitleClosure || hasObservedSummaryImpact);
   // A proposed opening can mention a venue and a district without disrupting either.
   // Keep impacts extracted from the summary, even when the headline only mentions reopening.
   const proposalWithoutImpact = proposedOpening && !hasHumanImpact(impact) &&
