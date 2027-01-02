@@ -366,7 +366,8 @@ function locateReport(report) {
   if (titleAreaResult?.tooBroad) {
     return { ...base, countryCode: 'FR', label: 'Unspecified location in FR' };
   }
-  const titleExplicitFrance = /\ben France\b/u.test(sanitizedTitle);
+  const titleExplicitFrance =
+    /\b(?:en France|toute la France|traverse la France|sur (?:toute )?la France|à travers la France|a travers la France|dans l['’]Hexagone|en Hexagone)\b/iu.test(sanitizedTitle);
   if (!titleForeign && !titleExplicitFrance && !nationwideAlert) {
     const summaryAreaResult = frenchAreaLocation(sanitizedSummary, evidence);
     if (summaryAreaResult && !summaryAreaResult.tooBroad) {

@@ -1554,6 +1554,7 @@ test('French department and region fallback resolves regional alerts while quara
     ['nord-department', 'Incendie dans un entrepôt dans le Nord : 20 habitants évacués', '', 'Nord', 'Hauts-de-France', 'Nord'],
     ['nord-department-explicit-with-belgium', 'Tempête dans le département du Nord et en Belgique : des routes coupées', '', 'Nord', 'Hauts-de-France', 'Nord'],
     ['aube-department', 'Tempête Éric : 2 000 foyers sans électricité dans l’Aube', '', 'Aube', 'Grand Est', 'Aube'],
+    ['manche-station-passengers', 'Incendie dans une gare dans la Manche : 20 passagers évacués', '', 'Manche', 'Normandie', 'Manche'],
     ['la-reunion-vigilance', 'La Réunion en vigilance orange', '', 'La Réunion', 'La Réunion', 'La Réunion'],
   ]) {
     const loc = await locate(id, title, summary);
@@ -1589,6 +1590,7 @@ test('French department and region fallback resolves regional alerts while quara
     ['four-dept-space-vigilance', 'Tempête : le Var, les Alpes Maritimes, la Gironde et le Lot en vigilance orange', ''],
     ['four-dept-no-summary-narrowing', 'Tempête : inondations en Gironde, dans les Landes, en Dordogne et dans le Lot', 'De nombreux habitants sont évacués en Gironde.'],
     ['france-summary-comparison', 'Incendie en France : 20 habitants évacués', 'Un incendie similaire avait fait dix morts en Espagne en 2024.'],
+    ['toute-la-france-summary-belgium', 'Tempête sur toute la France : des routes coupées', 'Des routes sont aussi coupées en Belgique.'],
     ['france-shipment-turkey', 'Incendie dans un entrepôt en France : des véhicules destinés à la Turquie détruits', ''],
     ['france-born-1980-belgium', 'Un homme né en 1980 en Belgique poignardé en France', ''],
     ['france-born-leading-belgium', 'Né en Belgique, un homme poignardé en France', ''],
@@ -1656,66 +1658,95 @@ test('French department and region fallback resolves regional alerts while quara
     assert.equal(loc.countryCode, expectedCountry, id);
   }
 
-  // Distinct incidents that only share a French department (region precision) must stay separate,
-  // while two outlets describing the same distinctive department event still corroborate.
+  // Distinct incidents that only share a French department (region or regional multi_area) must stay
+  // separate, while two distinct outlets describing the same distinctive department event still corroborate.
   const { store: varSeparate } = await produceIncidents(reader([
     {
       ...report,
       reportId: 'fr-var-shooting',
-      source: 'Var-Matin',
+      sourceId: 'Var-Matin',
       canonicalUrl: 'https://www.varmatin.com/var-shooting',
       title: 'Un homme tué par balle dans le Var',
-      publishedAt: now - 30 * 60_000,
+      sourcePublishedAt: now - 30 * 60_000,
+      ingestedAt: now - 30 * 60_000,
     },
     {
       ...report,
       reportId: 'fr-var-stabbing',
-      source: 'France 3 PACA',
-      canonicalUrl: 'https://france3-regions.francetvinfo.fr/var-stabbing',
+      sourceId: 'ICI Provence',
+      canonicalUrl: 'https://www.francebleu.fr/var-stabbing',
       title: 'Une femme poignardée dans le Var',
-      publishedAt: now - 20 * 60_000,
+      sourcePublishedAt: now - 20 * 60_000,
+      ingestedAt: now - 20 * 60_000,
     },
-  ]), now);
+  ], null, [], { sources: ['Var-Matin', 'ICI Provence'] }), now);
   assert.equal(varSeparate.incidents.length, 2, 'distinct attacks in the Var must stay separate');
 
   const { store: girondeSeparate } = await produceIncidents(reader([
     {
       ...report,
       reportId: 'fr-gironde-warehouse-fire',
-      source: 'Sud Ouest',
+      sourceId: 'Sud Ouest',
       canonicalUrl: 'https://www.sudouest.fr/gironde-warehouse',
       title: 'Incendie dans un entrepôt en Gironde : 20 personnes évacuées',
-      publishedAt: now - 30 * 60_000,
+      sourcePublishedAt: now - 30 * 60_000,
+      ingestedAt: now - 30 * 60_000,
     },
     {
       ...report,
       reportId: 'fr-gironde-school-fire',
-      source: 'France Bleu Gironde',
+      sourceId: 'ICI Gironde',
       canonicalUrl: 'https://www.francebleu.fr/gironde-school',
       title: 'Incendie dans une école en Gironde : 40 élèves évacués',
-      publishedAt: now - 20 * 60_000,
+      sourcePublishedAt: now - 20 * 60_000,
+      ingestedAt: now - 20 * 60_000,
     },
-  ]), now);
+  ], null, [], { sources: ['Sud Ouest', 'ICI Gironde'] }), now);
   assert.equal(girondeSeparate.incidents.length, 2, 'distinct fires in Gironde must stay separate');
+
+  const { store: multiAreaSeparate } = await produceIncidents(reader([
+    {
+      ...report,
+      reportId: 'fr-gl-a63',
+      sourceId: 'Sud Ouest',
+      canonicalUrl: 'https://www.sudouest.fr/a63-crash',
+      title: 'Carambolage sur l’A63 en Gironde et dans les Landes : l’autoroute coupée',
+      sourcePublishedAt: now - 30 * 60_000,
+      ingestedAt: now - 30 * 60_000,
+    },
+    {
+      ...report,
+      reportId: 'fr-gl-a65',
+      sourceId: 'ICI Gironde',
+      canonicalUrl: 'https://www.francebleu.fr/a65-crash',
+      title: 'Carambolage sur l’A65 en Gironde et dans les Landes : l’autoroute coupée',
+      sourcePublishedAt: now - 29 * 60_000,
+      ingestedAt: now - 29 * 60_000,
+    },
+  ], null, [], { sources: ['Sud Ouest', 'ICI Gironde'] }), now);
+  assert.equal(multiAreaSeparate.incidents.length, 2, 'distinct highway crashes across same multi_area departments stay separate');
 
   const { store: a64Corroborated } = await produceIncidents(reader([
     {
       ...report,
       reportId: 'fr-pa-a64-1',
-      source: 'Sud Ouest',
+      sourceId: 'Sud Ouest',
       canonicalUrl: 'https://www.sudouest.fr/pa-a64',
       title: "Double carambolage sur l'A64 dans les Pyrénées-Atlantiques : l'autoroute coupée",
-      publishedAt: now - 30 * 60_000,
+      sourcePublishedAt: now - 30 * 60_000,
+      ingestedAt: now - 30 * 60_000,
     },
     {
       ...report,
       reportId: 'fr-pa-a64-2',
-      source: 'France Bleu Béarn',
+      sourceId: 'ICI Béarn Bigorre',
       canonicalUrl: 'https://www.francebleu.fr/pa-a64',
       title: "Carambolage sur l'A64 dans les Pyrénées-Atlantiques : quatre blessés graves, l'autoroute coupée",
-      publishedAt: now - 20 * 60_000,
+      sourcePublishedAt: now - 20 * 60_000,
+      ingestedAt: now - 20 * 60_000,
     },
-  ]), now);
+  ], null, [], { sources: ['Sud Ouest', 'ICI Béarn Bigorre'] }), now);
   assert.equal(a64Corroborated.incidents.length, 1, 'same A64 crash in Pyrénées-Atlantiques corroborates');
-  assert.equal(a64Corroborated.incidents[0].sources.length, 2);
+  assert.deepEqual(a64Corroborated.incidents[0].sources.map(s => s.source).sort(), ['ICI Béarn Bigorre', 'Sud Ouest']);
+  assert.equal(a64Corroborated.incidents[0].corroboration.independentFamilyCount, 2);
 });

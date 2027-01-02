@@ -507,7 +507,7 @@ const WATER_BODY_AREA_KEYS = new Set([
 const WATER_ENTRY_BEFORE_RE =
   /\b(?:plonge(?:e|nt|r)?|tombe(?:e|s|nt|r)?|chute(?:nt|r)?|fin(?:it|issent)|coule(?:nt|r)?|sombre(?:nt|r)?|echoue(?:e|s|r)?|derive(?:nt|r)?|repeche(?:e|s|r)?|noye(?:e|s|r)?|flotte(?:nt|r)?|navigue(?:nt|r)?|s'enfonce(?:nt|r)?)\s+dans\s+(?:la|le|l')\s*$/;
 const MARITIME_MANCHE_CONTEXT_RE =
-  /\b(?:bateau|navire|ferry|cargo|chalutier|voilier|embarcation|paquebot|peniche|migrants?|en\s+mer|au\s+large|naufrage|sauvetage\s+en\s+mer|cross|passagers?|marins?|pecheurs?)\b/;
+  /\b(?:bateau|navire|ferry|cargo|chalutier|voilier|embarcation|paquebot|peniche|migrants?|en\s+mer|au\s+large|naufrage|sauvetage\s+en\s+mer|cross|marins?|pecheurs?)\b/;
 const EXPLICIT_MANCHE_DEPT_RE = /\b(?:departement|prefet|prefete|prefecture)\s+de\s+la\s+manche\b|\ben\s+manche\b|\bnormandie\b/;
 const FOREIGN_ADJECTIVE_AFTER_RE =
   /^\s+(?:suisses?|belges?|allemand(?:e|es|s)?|italien(?:ne|nes|s)?|espagnol(?:e|es|s)?|luxembourgeois(?:e|es)?|britanniques?|anglais(?:e|es)?|americain(?:e|es|s)?|canadien(?:ne|nes|s)?|autrichien(?:ne|nes|s)?)\b/;

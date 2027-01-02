@@ -503,6 +503,7 @@ it('rejects French sports demonstration, farm ferme collisions, editorials, roun
     ['Grève pour le cessez-le-feu à Paris : trafic ferroviaire interrompu', ''],
     ['Alerte à la bombe à Lyon lors d’une conférence sur les frappes israéliennes', ''],
     ['Les grands procès interrompus par une alerte à la bombe au palais de justice de Paris', ''],
+    ['Une évacuation pour une alerte à la bombe au tribunal de Paris interrompt le procès : un homme bientôt jugé', ''],
     ['Guerre des gangs à Marseille : un homme blessé par balle', ''],
     ['Guerre dans les quartiers nord de Marseille : un homme blessé par balle', ''],
     ['Opération de police contre des narcotrafiquants à Marseille : des coups de feu échangés', ''],

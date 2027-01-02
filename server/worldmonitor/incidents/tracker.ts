@@ -640,9 +640,18 @@ function frCausesConflict(a: Set<FrPrimaryCause>, b: Set<FrPrimaryCause>): boole
 }
 
 function frEventDetails(text: string, location: IncidentLocation): Set<string> {
-  const { admin1 = '', admin2 = '' } =
-    location.precision === 'locality' || location.precision === 'region' ? location.adminCodes : {};
-  const place = new Set(frTokens(normalizeIncidentText(`${location.label} ${admin1} ${admin2}`)));
+  const placeParts = [location.label];
+  if (location.precision === 'locality' || location.precision === 'region') {
+    if (location.adminCodes.admin1) placeParts.push(location.adminCodes.admin1);
+    if (location.adminCodes.admin2) placeParts.push(location.adminCodes.admin2);
+  } else if (location.precision === 'multi_area') {
+    for (const area of location.areas) {
+      placeParts.push(area.name);
+      if (area.adminCodes?.admin1) placeParts.push(area.adminCodes.admin1);
+      if (area.adminCodes?.admin2) placeParts.push(area.adminCodes.admin2);
+    }
+  }
+  const place = new Set(frTokens(normalizeIncidentText(placeParts.join(' '))));
   const details = new Set(frTokens(text).filter(word => !GENERIC_FR_EVENT_WORDS.has(word) && !place.has(word)));
   for (const road of text.match(/\b(?:[adn]|rn|rd)\d{1,4}\b/g) ?? []) details.add(road);
   return details;
@@ -1499,10 +1508,16 @@ export class IncidentTracker {
           if (supportingPriors.some(prior =>
             frEventOrdinal(normalizeIncidentText(prior.title)) !== incomingOrdinal)) continue;
 
+          const isFrRegionalPair =
+            location.precision === 'region' ||
+            inc.location.precision === 'region' ||
+            (location.precision === 'multi_area' && location.areas.some(area => area.precision === 'region')) ||
+            (inc.location.precision === 'multi_area' && inc.location.areas.some(area => area.precision === 'region'));
+
           if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown' ||
               classified.incidentClass === 'security_threat' || inc.incidentClass === 'security_threat' ||
               isCrossClass ||
-              location.precision === 'region') {
+              isFrRegionalPair) {
             // Time and overlapping places alone cannot establish corroboration. A supporting
             // report can connect subjects omitted from the canonical headline.
             const incoming = reportSubjects(title, report.summary);
@@ -1518,7 +1533,7 @@ export class IncidentTracker {
               if (priorTitle === title) return true;
               const existing = reportSubjects(priorTitle, prior.summary);
               if (incoming.length && existing.length) {
-                if ((isCrossClass || location.precision === 'region') && !frEventsCorroborateByDetails(report, prior, location)) return false;
+                if ((isCrossClass || isFrRegionalPair) && !frEventsCorroborateByDetails(report, prior, location)) return false;
                 const shared = existing.filter(subject => incoming.includes(subject));
                 return shared.some(subject => subject !== 'assault') ||
                   (shared.length > 0 && sharesAssaultDetail(report, prior, location));
