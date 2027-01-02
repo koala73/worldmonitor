@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { BEATS } from '../src/recap/beats.ts';
-import { buildExplorerHash, buildExplorerUrl, getExplorerConfig } from '../src/recap/links.ts';
+import { buildExplorerHash, buildExplorerUrl, getExplorerConfig, joinExplorerBaseAndHash } from '../src/recap/links.ts';
 
 describe('WorldMonitor Recap 2026 explorer override URL validation', () => {
   it('disables explorer links by default when no override or env URL is set', () => {
@@ -26,6 +26,14 @@ describe('WorldMonitor Recap 2026 explorer override URL validation', () => {
     assert.equal(
       buildExplorerUrl('#tab=Timeline', '?explorer=%2Fexplorer%3Fmode%3Dfull%23tab%3DOverview'),
       '/explorer?mode=full#tab=Timeline',
+    );
+    assert.equal(
+      joinExplorerBaseAndHash('/view.html?mode=full#tab=Overview', '#tab=Timeline'),
+      '/view.html?mode=full#tab=Timeline',
+    );
+    assert.equal(
+      joinExplorerBaseAndHash('/view.html?mode=full#tab=Overview', 'tab=Signals&month=3'),
+      '/view.html?mode=full#tab=Signals&month=3',
     );
   });
 

@@ -118,7 +118,9 @@ test('Each country answers up to five questions with its own measured figures', 
   assert.match(questionOf('KW', 'economy').note, /IMF estimate for 2026 \(published October\): economy shrank 16\.7%/);
   assert.deepEqual(questionOf('KW', 'economy').spark.a, [218, 212, 72, 4, 1, 23, 49, 10, 8, 16, 7, 7]);
   assert.equal(questionOf('KW', 'depend').big, '~100%');
-  assert.match(questionOf('KW', 'depend').label, /wheat, corn, rice, soy, barley and palm oil.*imported/);
+  assert.match(questionOf('KW', 'depend').label, /gap between recorded staple crops grown and used/);
+  assert.ok(!/imported/.test(questionOf('KW', 'depend').label), 'Food shortfall must not be labeled as measured imports');
+  assert.equal(core.lenses.strips.food.lo, 'grows less');
   assert.equal(questionOf('KW', 'depend').big2, '3.2×');
   assert.equal(questionOf('AE', 'depend').big, '~100%');
   assert.equal(questionOf('AE', 'depend').big2, '2.4×');
@@ -384,7 +386,23 @@ test('Country headlines say what happened: stories, spike reasons, death-toll wo
       assert.match(text, /31 Dec 2025 to 31 Dec 2026/, `${w.code} prints a different currency window`);
     }
   }
-  assert.match(JSON.stringify(questionOf('SE', 'economy').lines), /Its currency \(SEK\): −13\.1% against the US dollar, 31 Dec 2025 to 31 Dec 2026/);
+  assert.equal(questionOf('SE', 'economy').big, '−13.1%');
+  assert.match(questionOf('SE', 'economy').label, /its currency \(SEK\) against the US dollar/);
+  assert.match(questionOf('SE', 'economy').rank, /of 38 floating currencies/);
+  assert.match(questionOf('SE', 'economy').lines[0], /31 Dec 2025 to 31 Dec 2026\. The typical floating currency moved −5\.0%/);
+
+  // Explicit region overrides fix countries where bounding-box center rules fail.
+  assert.equal(core.windows.IS.region, 'Europe & Black Sea');
+  assert.equal(core.windows.RU.region, 'Europe & Black Sea');
+  assert.equal(core.windows.SD.region, 'Africa');
+  assert.equal(core.windows.ER.region, 'Africa');
+
+  // Revised death tolls preserve tollAsOf so Chronicle rows disambiguate updated counts.
+  const chronicle = JSON.parse(readFileSync(CHRONICLE_PATH, 'utf8'));
+  const ceuta = chronicle.events.find((ev) => ev.id === 'ceuta-deaths');
+  const sarov = chronicle.events.find((ev) => ev.id === 'russia-nuclear-incident');
+  assert.equal(ceuta?.tollAsOf, '2026-08-21');
+  assert.equal(sarov?.tollAsOf, '2026-12-10');
 });
 
 test('Built to cope scatter: dated ranking against the 2026 estimate, outliers only where earned', () => {

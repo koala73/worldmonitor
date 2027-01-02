@@ -1157,7 +1157,13 @@ function buildBeat09CountryPoster(ctx: InstrumentContext): HTMLElement {
           el('div', { className: 'chronicle-meta' },
             el('span', { className: 'chronicle-date' }, formatShortDate(ev.date)),
             el('span', { className: 'chronicle-tag' }, ev.tag),
-            ev.toll ? el('span', { className: 'chronicle-toll' }, ev.toll.split(';')[0]!.trim()) : null,
+            ev.toll
+              ? el(
+                'span',
+                { className: 'chronicle-toll' },
+                `${ev.toll.split(';')[0]!.trim()}${ev.tollAsOf ? ` (as of ${formatShortDate(ev.tollAsOf)})` : ''}`,
+              )
+              : null,
             ev.source ? el('span', { className: 'chronicle-source' }, ev.source) : null,
           ),
           el('p', { className: 'chronicle-headline' }, ev.headline),

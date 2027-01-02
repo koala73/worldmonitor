@@ -219,12 +219,12 @@ def oil_table(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def fx_table(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    # Currencies held to the dollar barely move (and Yahoo's monthly prints carry noise on pegs like QAR/SAR);
-    # leave pegs out of the floating-currency ranking.
+    # Currencies held to the dollar barely move; leave pegs out of the floating-currency
+    # comparison population, while keeping quiet floating currencies in the ranks and median.
     table = {
         iso2: dict(row)
         for iso2, row in snapshot["fx"].items()
-        if abs(row["pct"]) >= 1 and row.get("currency") not in PEGGED_CURRENCIES
+        if row.get("currency") not in PEGGED_CURRENCIES
     }
     ranked = sorted(table.items(), key=lambda kv: kv[1]["pct"])
     median = ranked[len(ranked) // 2][1]["pct"]
@@ -273,7 +273,7 @@ def economy_question(iso2: str, name: str, ctx: dict[str, Any], direct_cp: dict[
             "strip": "oil", "value": oil["pct"],
             "spark": {"a": oil["m26"], "b": oil["m25"], "aLabel": "2026", "bLabel": "2025", "caption": "Oil output by month"},
         })
-    if fx:
+    if fx and abs(fx["pct"]) >= 1:
         fell = fx["pct"] < 0
         rank = fx["fallRank"] if fell else fx["riseRank"]
         period = f"{short_date(fx['from'])} to {short_date(fx['to'])}"
@@ -506,13 +506,13 @@ def depend_question(iso2: str, ctx: dict[str, Any]) -> dict[str, Any] | None:
             import_pct = round((1 - r) * 100)
             big = "~100%" if r < 0.005 else f"{import_pct}%"
             if key == "food":
-                label = f"of its staple grains & oils ({STAPLES}) imported ({entry['year']})"
+                label = f"gap between recorded staple crops grown and used ({entry['year']})"
             else:
                 label = f"of the energy it uses is imported ({entry['year']})"
         else:
             big = ratio_text(r)
             if key == "food":
-                label = f"as much staple grain & oil grown as it uses ({entry['year']})"
+                label = f"as much recorded staple crop grown as it uses ({entry['year']})"
             else:
                 label = f"as much energy produced at home as it uses ({entry['year']})"
         parts.append({
@@ -1002,7 +1002,7 @@ def apply_lenses(
             "growth": strip(list(growth.values()), "linear", "shrank", "grew"),
             "inflation": strip(list(inflation.values()), "linear", "lower", "higher"),
             "surge": strip(list(surges.values()), "linear", "steady", "spiked"),
-            "food": strip([max(v, 0.02) for v in supply_values["food"].values()], "log", "imports it", "grows a surplus"),
+            "food": strip([max(v, 0.02) for v in supply_values["food"].values()], "log", "grows less", "grows a surplus"),
             "energy": strip([max(v, 0.02) for v in supply_values["energy"].values()], "log", "imports it", "produces a surplus"),
             "attention": strip([w["totalMentions"] for c, w in windows.items() if c != "GLOBAL" and w["totalMentions"] > 0], "log", "less coverage", "more coverage"),
         },

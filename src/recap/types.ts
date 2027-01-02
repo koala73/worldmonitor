@@ -126,6 +126,7 @@ export interface CountryTopEvent {
   tag: string;
   headline: string;
   toll: string;
+  tollAsOf?: string;
   source?: string;
   tier?: string;
 }

@@ -498,6 +498,10 @@ def region_for_coords(lon: float, lat: float, name: str) -> str:
         return "Americas"
     if -90 <= lon <= -30 and lat < 14:
         return "Americas"
+    if name in ("Iceland", "Russia", "Cyprus", "Armenia", "Azerbaijan"):
+        return "Europe & Black Sea"
+    if name in ("Sudan", "Eritrea"):
+        return "Africa"
     if name in (
         "Iran", "Israel", "Palestine", "Lebanon", "Syria", "Iraq", "Yemen",
         "Saudi Arabia", "United Arab Emirates", "Oman", "Qatar", "Bahrain",
@@ -1037,7 +1041,7 @@ def build() -> None:
         events_by_region[place_to_region.get(e["place"], "Global")].append(e)
 
     def event_row(ev: dict[str, str]) -> dict[str, Any]:
-        return {
+        row: dict[str, Any] = {
             "id": ev["id"],
             "date": ev["event_date"],
             "month": int(ev["event_date"][5:7]),
@@ -1047,6 +1051,10 @@ def build() -> None:
             "source": PLAIN_SOURCE_CREDITS.get(ev["source_primary"], ev["source_primary"]),
             "tier": ev["tier"],
         }
+        toll_as_of = (ev.get("toll_as_of") or "").strip()
+        if row["toll"] and toll_as_of and toll_as_of != ev["event_date"]:
+            row["tollAsOf"] = toll_as_of
+        return row
 
     def pick_top_events(ev_list: list[dict[str, str]], limit: int = 5) -> list[dict[str, Any]]:
         ranked = sorted(ev_list, key=event_rank, reverse=True)

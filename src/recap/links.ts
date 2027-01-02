@@ -113,12 +113,16 @@ export function buildExplorerHash(opts: ExplorerHashOptions): string {
   return `#${params.toString()}`;
 }
 
+export function joinExplorerBaseAndHash(baseUrl: string, hash: string): string {
+  const cleanHash = hash.startsWith('#') ? hash : `#${hash}`;
+  const baseNoHash = baseUrl.split('#')[0] ?? baseUrl;
+  return `${baseNoHash}${cleanHash}`;
+}
+
 export function buildExplorerUrl(hash: string, search?: string): string | null {
   const cfg = getExplorerConfig(search);
   if (!cfg.enabled || !cfg.baseUrl) return null;
-  const cleanHash = hash.startsWith('#') ? hash : `#${hash}`;
-  const baseNoHash = cfg.baseUrl.split('#')[0] ?? cfg.baseUrl;
-  return `${baseNoHash}${cleanHash}`;
+  return joinExplorerBaseAndHash(cfg.baseUrl, hash);
 }
 
 export function buildWorldMonitorLiveUrl(
