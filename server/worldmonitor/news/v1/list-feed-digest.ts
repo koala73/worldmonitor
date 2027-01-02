@@ -765,9 +765,13 @@ const SEVERITY_SCORES: Record<ThreatLevel, number> = {
  * path; capping at info+2=medium blocks it. Cap behavior by keyword:
  *   info(0)+2=medium    — blocks info→high (the contamination class);
  *                         an LLM critical on info is kept (#13303), because
- *                         the alert was already pushed from that label and
- *                         the page-judged sample calls info+critical right
- *                         110 to 11, against info+high wrong 122 to 18
+ *                         push alerts are sent from that label and the two
+ *                         blind labellers of tests/fixtures/critical-page-
+ *                         practice.json judged info+critical worth a
+ *                         critical page 110 to 11. info→high stays capped
+ *                         as before. Those page votes say nothing for or
+ *                         against it: they ask whether a headline should
+ *                         page as critical, not whether it deserves `high`
  *   low(1)+2=high       — preserves low→{medium,high}; caps low→critical at high
  *   medium(2)+2=critical — preserves medium→{high,critical} (e.g. "Markets crash" → critical)
  *   high(3)+2=critical  — passes through (existing 0.9-confidence guard at
