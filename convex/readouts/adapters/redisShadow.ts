@@ -759,6 +759,8 @@ export interface XSourceState {
   /** Last successful pull. Null when the source has never succeeded. */
   lastSuccessAt: number | null;
   errorCode: string | null;
+  /** Mismatches found by the last conclusive daily X List check. Always 0 for Japan. */
+  listMismatches: number;
 }
 
 export interface XSourceSnapshot {
@@ -775,9 +777,11 @@ function parseXSourceState(raw: unknown): XSourceState | null {
     const meta = JSON.parse(raw) as Record<string, unknown> | null;
     if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
     const at = meta.fetchedAt;
+    const mismatches = meta.listMismatches;
     return {
       lastSuccessAt: typeof at === "number" && Number.isFinite(at) && at > 0 ? at : null,
       errorCode: typeof meta.errorCode === "string" && /^[A-Z0-9_]{1,64}$/.test(meta.errorCode) ? meta.errorCode : null,
+      listMismatches: typeof mismatches === "number" && Number.isInteger(mismatches) && mismatches > 0 ? mismatches : 0,
     };
   } catch {
     return null;

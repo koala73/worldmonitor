@@ -83,6 +83,42 @@ describe("X posts daily readout", () => {
     expect(day2[0]!.eventKey).toBe(day1[0]!.eventKey);
   });
 
+  test("keeps one alert per outage after the relay's record expires, and a new one after recovery", async () => {
+    const DAY = 24 * 60 * MIN;
+    const onDay = (n: number, feed: unknown, previousSnapshot?: unknown) => {
+      const date = new Date(NOW + n * DAY).toISOString().slice(0, 10);
+      return spec.evaluate({
+        ...context(feed),
+        now: NOW + n * DAY,
+        date,
+        period: date,
+        previousSnapshot,
+        fetchImpl: async () => Response.json([{ result: [feed && JSON.stringify(feed), JSON.stringify(japanOk), "488"] }]),
+      });
+    };
+    const key = (ev: Awaited<ReturnType<typeof onDay>>) => ev.immediateAlerts[0]?.eventKey;
+
+    const first = await onDay(0, creditsOut);
+    const expired = await onDay(1, null, first.snapshot);
+    const stillGone = await onDay(2, null, expired.snapshot);
+    expect([key(expired), key(stillGone)]).toEqual([key(first), key(first)]);
+
+    const noRecord = await onDay(0, null);
+    const noRecordNextDay = await onDay(1, null, noRecord.snapshot);
+    expect(key(noRecordNextDay)).toBe(key(noRecord));
+    // The same outage, now with a record that predates it.
+    expect(key(await onDay(1, creditsOut, noRecord.snapshot))).toBe(key(noRecord));
+
+    const recovered = await onDay(3, { ...healthy, fetchedAt: NOW + 3 * DAY - MIN }, stillGone.snapshot);
+    expect(recovered.immediateAlerts).toEqual([]);
+    const second = key(await onDay(4, null, recovered.snapshot));
+    expect(second).toBeDefined();
+    expect([key(first), key(noRecord)]).not.toContain(second);
+    // Recovered and failed again between two daily runs: a new outage.
+    const between = { ...creditsOut, fetchedAt: NOW + 6 * 60 * MIN };
+    expect(key(await onDay(1, between, first.snapshot))).not.toBe(key(first));
+  });
+
   test("stays quiet when X is healthy", async () => {
     const ev = await evaluate(healthy);
     expect(ev).toMatchObject({
@@ -103,6 +139,29 @@ describe("X posts daily readout", () => {
     expect(ev.immediateAlerts).toHaveLength(1);
   });
 
+  test("reports a List mismatch in red while posts still arrive, without claiming they stopped", async () => {
+    const out = await digest(context({ ...healthy, listMismatches: 3 }));
+    expect(out.subject).toMatch(/^\[WM\] \[ALERT\]/);
+    expect(out.renderedData.needsYou[0]).toMatchObject({
+      severity: "red",
+      label: "X List does not match the approved accounts",
+      cause: expect.stringContaining("3 mismatches"),
+      nextAction: expect.stringContaining("verify-x-accounts.mjs"),
+    });
+    expect(out.text).not.toContain("stopped");
+    expect((await evaluate({ ...healthy, listMismatches: 3 })).immediateAlerts).toEqual([]);
+    expect((await evaluate({ ...healthy, listMismatches: 0 })).verdict).toBe("PASS");
+  });
+
+  test("does not deny an earlier success when a stalled relay recorded no error", async () => {
+    const stalled = await evaluate({ ...healthy, fetchedAt: NOW - 3 * 60 * MIN });
+    expect(stalled.verdict).toBe("KILL");
+    expect(stalled.cause).toContain("no recent pull has succeeded");
+    expect(stalled.cause).toContain("Last successful pull: 2027-01-01 23:00 UTC");
+    const never = await evaluate({ ...healthy, fetchedAt: 0 });
+    expect(never.cause).toContain("No successful pull on record");
+  });
+
   test("gives a failure X can clear two hours before calling it an outage", async () => {
     expect((await evaluate(failing("X_RATE_LIMITED", 45))).verdict).toBe("PASS");
     const delayed = await evaluate(failing("X_RATE_LIMITED", 120));
@@ -121,7 +180,7 @@ describe("X posts daily readout", () => {
       const ev = await evaluate(feed);
       expect(ev).toMatchObject({ verdict: "KILL", needsAction: true });
       expect(ev.nextAction).toContain("ais-relay");
-      expect(ev.immediateAlerts[0]).toMatchObject({ dedupeScope: "period" });
+      expect(ev.immediateAlerts[0]).toMatchObject({ dedupeScope: "event" });
     },
   );
 

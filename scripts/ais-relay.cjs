@@ -2762,6 +2762,7 @@ const xPostBudget = createXPostBudget({
 const xState = {
   accounts: [],
   lastMembershipCheckAt: 0,
+  listMismatches: 0,
   items: [],
   lookupOffset: 0,
   // Persisted snapshot version, published to Redis and to /status. NOT the poll

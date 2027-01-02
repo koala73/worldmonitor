@@ -620,6 +620,7 @@ function buildXPollState(state, { expectedAccounts = 0 } = {}) {
     generation: Math.max(0, Math.floor(Number(state?.generation) || 0)),
     lastDeletionAuditAt: Math.max(0, Number(state?.lastDeletionAuditAt) || 0),
     lastMembershipCheckAt: Math.max(0, Number(state?.lastMembershipCheckAt) || 0),
+    listMismatches: toCount(state?.listMismatches),
     lastCycleUsage: normalizeLastCycleUsage(state?.lastCycleUsage),
     postBudget: normalizePostBudget(state?.postBudget),
     lookupOffset: Math.max(0, Math.floor(Number(state?.lookupOffset) || 0)),
@@ -672,6 +673,7 @@ function hydrateXFeedSnapshot(snapshot, { maxItems = DEFAULT_MAX_FEED_ITEMS, pol
     generation: Math.max(0, Math.floor(Number(validSnapshot ? snapshot.generation : pollState.generation) || 0)),
     lastDeletionAuditAt: Math.max(0, Number(pollState.lastDeletionAuditAt) || 0),
     lastMembershipCheckAt: Math.max(0, Number(pollState.lastMembershipCheckAt) || 0),
+    listMismatches: toCount(pollState.listMismatches),
     lastCycleUsage: normalizeLastCycleUsage(pollState.lastCycleUsage),
     postBudget: normalizePostBudget(pollState.postBudget),
     items: validSnapshot ? snapshot.items.filter((item) => item && typeof item === 'object').slice(0, itemLimit) : [],
@@ -715,6 +717,7 @@ function mergeRefreshedPollState(current, refreshed) {
     return {
       lastDeletionAuditAt: toMs(current?.lastDeletionAuditAt),
       lastMembershipCheckAt: toMs(current?.lastMembershipCheckAt),
+      listMismatches: toCount(current?.listMismatches),
       lastCycleUsage: normalizeLastCycleUsage(current?.lastCycleUsage),
       postBudget: normalizePostBudget(current?.postBudget),
       lookupOffset: toCount(current?.lookupOffset),
@@ -749,6 +752,12 @@ function mergeRefreshedPollState(current, refreshed) {
   return {
     lastDeletionAuditAt: Math.max(toMs(current?.lastDeletionAuditAt), toMs(refreshed.lastDeletionAuditAt)),
     lastMembershipCheckAt: Math.max(toMs(current?.lastMembershipCheckAt), toMs(refreshed.lastMembershipCheckAt)),
+    // The finding belongs to whichever check ran last.
+    listMismatches: toCount(
+      toMs(refreshed.lastMembershipCheckAt) >= toMs(current?.lastMembershipCheckAt)
+        ? refreshed.listMismatches
+        : current?.listMismatches,
+    ),
     lastCycleUsage: normalizeLastCycleUsage(refreshed.lastCycleUsage ?? current?.lastCycleUsage),
     postBudget: normalizePostBudget(refreshed.postBudget ?? current?.postBudget),
     lookupOffset: toCount(refreshed.lookupOffset),
@@ -1095,6 +1104,7 @@ async function pollXListFeed({
     lookupOffset: Number(state?.lookupOffset) || 0,
     lastDeletionAuditAt: Math.max(0, Number(state?.lastDeletionAuditAt) || 0),
     lastMembershipCheckAt: Math.max(0, Number(state?.lastMembershipCheckAt) || 0),
+    listMismatches: toCount(state?.listMismatches),
     postBudget: normalizePostBudget(state?.postBudget),
     lastError: null,
     errorCode: null,
@@ -1317,10 +1327,15 @@ async function pollXListFeed({
           // Publish the page anyway -- the Posts it carried are real. Only the
           // coverage claim is wrong, so degrade that and let sourceState follow.
           const unaccounted = verdict.missingIds.length || drift.length;
+          // The next poll reports full coverage again, so keep the finding until
+          // a later daily check comes back clean.
+          nextState.listMismatches = unaccounted;
           nextState.accountsFailed = unaccounted;
           nextState.accountsPolled = Math.max(0, configuredAccounts.length - unaccounted);
           nextState.cycleComplete = false;
           nextState.lastError = `X List membership drift: ${drift[0].message}`;
+        } else {
+          nextState.listMismatches = 0;
         }
       }
     } catch (error) {

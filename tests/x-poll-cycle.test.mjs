@@ -200,6 +200,35 @@ describe('fixed X poll slots', () => {
     });
   });
 
+  it('keeps publishing a List mismatch after later clean polls and a relay restart', async () => {
+    const metaOf = (harness) => harness.calls.publish.at(-1).meta;
+    const first = createHarness({
+      pollXFeed: async () => pollResult({
+        cycleComplete: false, accountsPolled: 0, accountsFailed: 1, listMismatches: 1, lastMembershipCheckAt: NOW,
+      }),
+    });
+    await first.cycle.pollOnce({ generation: 1 });
+    assert.equal(metaOf(first).listMismatches, 1);
+
+    const carryOver = async ({ state }) => pollResult({
+      listMismatches: state.listMismatches, lastMembershipCheckAt: state.lastMembershipCheckAt,
+    });
+    const restarted = createHarness({ redis: first.redis, now: () => NOW + 15 * 60_000, pollXFeed: carryOver });
+    assert.equal(await restarted.cycle.hydrate(), true);
+    await restarted.cycle.pollOnce({ generation: 1 });
+    assert.equal(metaOf(restarted).coverage.complete, true);
+    assert.equal(metaOf(restarted).listMismatches, 1);
+
+    const repaired = createHarness({
+      redis: restarted.redis,
+      now: () => NOW + 30 * 60_000,
+      pollXFeed: async () => pollResult({ listMismatches: 0, lastMembershipCheckAt: NOW + 30 * 60_000 }),
+    });
+    assert.equal(await repaired.cycle.hydrate(), true);
+    await repaired.cycle.pollOnce({ generation: 1 });
+    assert.equal('listMismatches' in metaOf(repaired), false);
+  });
+
   it('does not admit work twice in a slot, including after hydration', async () => {
     const first = createHarness();
     await first.cycle.pollOnce({ generation: 1 });
