@@ -91,12 +91,27 @@ const rowsOf = (observations: AuditObservation[]) =>
 describe('enrichWithAiCache records what it did with the label', () => {
   const labelAt = NOW - 5 * MIN;
 
-  it('cap: an info keyword level holds an LLM critical at medium', async () => {
+  it('keeps an LLM critical on an info keyword level, with no override', async () => {
     const got = await enrich(item(), { level: 'critical', category: 'conflict', timestamp: labelAt });
+    assert.equal(got.level, 'critical');
+    assert.equal(got.isAlert, true);
+    assert.deepEqual(got.decision, {
+      keywordLevel: 'info', keywordConfidence: 0.3, llmLevel: 'critical', labelAt, override: null,
+    });
+  });
+
+  it('cap: an info keyword level still holds an LLM high at medium', async () => {
+    const got = await enrich(item(), { level: 'high', category: 'conflict', timestamp: labelAt });
     assert.equal(got.level, 'medium');
     assert.deepEqual(got.decision, {
-      keywordLevel: 'info', keywordConfidence: 0.3, llmLevel: 'critical', labelAt, override: 'cap',
+      keywordLevel: 'info', keywordConfidence: 0.3, llmLevel: 'high', labelAt, override: 'cap',
     });
+  });
+
+  it('cap: a low keyword level still holds an LLM critical at high', async () => {
+    const got = await enrich(item({ level: 'low', confidence: 0.5 }), { level: 'critical', category: 'conflict', timestamp: labelAt });
+    assert.equal(got.level, 'high');
+    assert.equal(got.decision?.override, 'cap');
   });
 
   it('no override when the cap leaves the LLM level alone', async () => {
@@ -146,11 +161,11 @@ describe('buildDecisionAudit', () => {
     ({ keywordLevel, keywordConfidence: 0.3, llmLevel, labelAt: NOW - MIN, override }) as DigestItem['decision'];
 
   it('writes one row per headline a rule changed, and marks the build that served it', () => {
-    const capped = item({ level: 'medium', classSource: 'llm', decision: decided('critical', 'cap') });
+    const capped = item({ level: 'medium', classSource: 'llm', decision: decided('high', 'cap') });
     const rows = rowsOf([{ item: capped, served: true, servedAtLlmLevel: true }]);
     assert.deepEqual(rows.get('cap:hash-a'), {
       k: 'cap', t: capped.title, s: 'Reuters World', p: capped.publishedAt, at: NOW,
-      kw: 'info', kc: 0.3, l: 'critical', lt: NOW - MIN, a: 'medium', sv: 1, cf: 1,
+      kw: 'info', kc: 0.3, l: 'high', lt: NOW - MIN, a: 'medium', sv: 1, cf: 1,
     });
     assert.equal(rows.get('served:cap:hash-a'), 'medium');
   });
@@ -196,10 +211,10 @@ describe('buildDecisionAudit', () => {
   });
 
   it('skips a headline with no title hash and cuts long titles at 160 characters', () => {
-    const long = item({ title: 'x'.repeat(300), level: 'medium', classSource: 'llm', decision: decided('critical', 'cap') });
+    const long = item({ title: 'x'.repeat(300), level: 'medium', classSource: 'llm', decision: decided('high', 'cap') });
     const rows = rowsOf([
       { item: long, served: false, servedAtLlmLevel: false },
-      { item: item({ titleHash: undefined, decision: decided('critical', 'cap') }), served: false, servedAtLlmLevel: false },
+      { item: item({ titleHash: undefined, decision: decided('high', 'cap') }), served: false, servedAtLlmLevel: false },
     ]);
     assert.equal(rows.size, 1);
     assert.equal((rows.get('cap:hash-a') as DecisionAuditRow).t.length, 160);
@@ -379,7 +394,7 @@ describe('observeDecisions', () => {
   // Scores fall with rank; the 21st headline is the first one outside the cap.
   const ranked = (count: number) => Array.from({ length: count }, (_, i) =>
     item({ titleHash: `r${i}`, importanceScore: 90 - i, publishedAt: Date.now() - 10 * MIN, classSource: 'llm', level: 'high' }));
-  const capDecision = { keywordLevel: 'info', keywordConfidence: 0.3, llmLevel: 'critical', labelAt: null, override: 'cap' } as DigestItem['decision'];
+  const capDecision = { keywordLevel: 'low', keywordConfidence: 0.5, llmLevel: 'critical', labelAt: null, override: 'cap' } as DigestItem['decision'];
 
   it('marks the first 20 of a category as served', () => {
     const out: AuditObservation[] = [];

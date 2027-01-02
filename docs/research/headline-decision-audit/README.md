@@ -19,7 +19,7 @@ All three run in `enrichWithAiCache` in `server/worldmonitor/news/v1/list-feed-d
 
 | Rule | What it does | Row kind |
 |---|---|---|
-| Keyword cap | The LLM may raise a headline at most two levels above its keyword level | `cap` |
+| Keyword cap | The LLM may raise a headline at most two levels above its keyword level. An LLM `critical` on a keyword `info` headline is kept (#13303): the alert went out on that label, and the page-judged sample calls it right far more often than `info` + LLM `high` | `cap` |
 | Keyword 0.9 lock | A keyword match with confidence 0.9 or more keeps its level and ignores the LLM | `lock` |
 | Retrospective regex | A headline the text marks as a look back is forced to info | `hist` |
 
