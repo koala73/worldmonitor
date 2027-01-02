@@ -45,7 +45,8 @@ describe('panel filter touch-target accessibility', () => {
       (r) => r.selector === '.panel-filter' && r.media === '@media (pointer: coarse)',
     );
     assert.equal(found.length, 1, 'panels.css needs a coarse-pointer touch target rule for .panel-filter');
-    const minHeight = Number.parseFloat(decls(found[0].body)['min-height'] ?? '');
-    assert.ok(minHeight >= 44, `expected min-height >= 44px for coarse pointers, got ${minHeight}`);
+    const rawMinHeight = decls(found[0].body)['min-height'] ?? '';
+    const match = /^(\d+(?:\.\d+)?)px$/.exec(rawMinHeight);
+    assert.ok(match && Number(match[1]) >= 44, `expected min-height >= 44px for coarse pointers, got "${rawMinHeight}"`);
   });
 });

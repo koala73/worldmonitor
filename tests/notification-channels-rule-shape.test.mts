@@ -183,5 +183,26 @@ describe('/api/notification-channels enabledIntent (#10976)', () => {
       assert.equal((await res.json() as { error: string }).error, 'ENABLED_INTENT_INVALID');
       assert.deepEqual(relayBodies, []);
     });
+
+    it(`${action}: forwards countries to the relay and preserves relay 400/402 error status and body`, async () => {
+      const relayErr = { error: 'COUNTRIES_INVALID', message: 'Invalid ISO-2 country code' };
+      const { mod, relayBodies } = await installDeps({ status: 400, body: relayErr });
+      const res = await mod.default(makeRequest({
+        action, variant: 'full', enabled: true, eventTypes: [], channels: ['email'], countries: ['US', 'DE'],
+      }), ctx);
+      assert.equal(res.status, 400);
+      assert.deepEqual(await res.json(), relayErr);
+      assert.deepEqual(relayBodies[0]!.countries, ['US', 'DE']);
+    });
   }
+
+  it('set-notification-config: non-array countries returns 400 COUNTRIES_MUST_BE_ARRAY without a relay call', async () => {
+    const { mod, relayBodies } = await installDeps();
+    const res = await mod.default(makeRequest({
+      action: 'set-notification-config', variant: 'full', enabled: true, eventTypes: [], channels: ['email'], countries: 'US',
+    }), ctx);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'COUNTRIES_MUST_BE_ARRAY' });
+    assert.deepEqual(relayBodies, []);
+  });
 });

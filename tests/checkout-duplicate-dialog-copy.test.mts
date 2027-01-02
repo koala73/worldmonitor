@@ -27,6 +27,9 @@ describe('buildDuplicateSubscriptionBody', () => {
   });
 
   it('gives paused-subscription guidance precedence over isProBusinessUpgrade', () => {
+    const genericActive = buildDuplicateSubscriptionBody({
+      planDisplayName: 'Pro Annual',
+    });
     const pausedOnly = buildDuplicateSubscriptionBody({
       planDisplayName: 'Pro Annual',
       paused: true,
@@ -42,6 +45,7 @@ describe('buildDuplicateSubscriptionBody', () => {
       isProBusinessUpgrade: true,
     });
     assert.equal(pausedWithUpgrade, pausedOnly);
+    assert.notEqual(pausedWithUpgrade, genericActive);
     assert.notEqual(pausedWithUpgrade, activeUpgrade);
   });
 });
