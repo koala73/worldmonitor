@@ -279,7 +279,7 @@ export function main(argv = process.argv.slice(2)) {
   const greenRun = runAs('green', commands);
   // Against HEAD (the base commit), the uncommitted patch is the change set test:related selects from.
   const relatedRun = greenRun.code === 0
-    ? runAs('related', [['node', 'scripts/select-related-tests.mjs', '--base', 'HEAD']])
+    ? runAs('related', [['node', 'scripts/select-related-tests.mjs', '--base', 'HEAD', '--all']])
     : { code: 1, output: 'skipped: the new tests did not pass\n' };
   if (greenRun.code !== 0) writeFileSync(join(values.out, 'verify-related.log'), relatedRun.output);
   const verdict = judge({ red: redRun, green: greenRun, related: relatedRun });

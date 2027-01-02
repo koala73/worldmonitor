@@ -6,12 +6,13 @@
 //   npm run test:related                    # run the selected files
 //   npm run test:related -- --list          # print them instead
 //   npm run test:related -- --base <ref>    # compare against another base
+//   npm run test:related -- --all           # run every reachable test
 //
 // A test is selected when it changed, when its source names a changed path, or
 // when its static, dynamic, template-literal or tsconfig-aliased (`@/…`) imports
 // reach a changed file. A file under tests/helpers/ that names a changed path
 // is treated as changed, so the tests that import it are selected.
-// Changes to the install, TypeScript config or the runner select every file. A
+// Changes to the install, TypeScript config or the runner can affect every file. A
 // package.json edit that only touches npm scripts (other than the data-test
 // ones) or the version installs nothing, so it selects the tests that name
 // package.json or a changed script instead: 71% of main's package.json commits from 2026-10-15 to
@@ -19,6 +20,11 @@
 // The 2026-11-09 audit checked this against two sets of reverted fixes: both
 // times the selection failed exactly the files the full suite failed, in 22-60 s
 // instead of about 350 s.
+//
+// Shared modules reach hundreds of tests through long import chains: one
+// Telegram channel's rating (#13293) reached 493 files, some 14 imports away.
+// When the reachable tests do not fit BUDGET_MS, the run takes the nearest ones
+// and leaves the rest to CI.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve } from 'node:path';
@@ -33,6 +39,13 @@ const IMPORT_SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\
 const RESOLVE_SUFFIXES = ['', '.ts', '.mts', '.mjs', '.js', '.cjs', '.tsx', '.json', '/index.ts', '/index.mjs', '/index.js'];
 // A bare name shorter than this (index, types, utils) matches too many files.
 const MIN_BASENAME = 8;
+// Test time summed over files, from CI's measurements: 30 s at the runner's
+// default concurrency of 4. A busy laptop took 3 times its estimate (#13293 replay).
+const BUDGET_MS = 120_000;
+// Always run tests this many imports away. In 111 fix commits up to 2027-01-02,
+// all 179 changed tests this script could select were within 2. The audit's
+// template-literal case is at 3: past the budget, CI is what catches such a test.
+const MIN_HOPS = 2;
 
 // The file patterns `npm run test:data` passes, so both commands draw on one inventory.
 export function testDataPatterns(root = ROOT) {
@@ -48,8 +61,8 @@ export function listInventory(root = ROOT) {
 // tsconfig.json `paths` with a trailing `/*`, as tsx applies them: `@/*` -> `./src/*`.
 // Returns null when the aliases cannot be known for certain: a config that does
 // not parse once whole-line comments are dropped, or one that `extends` another
-// file (which may hold the paths). The caller then selects every test, because
-// a missed alias would silently skip tests rather than run extra ones.
+// file (which may hold the paths). Unreached tests then land at Infinity so `--all`
+// runs every test and default runs leave them to CI with a warning on stderr.
 export function readPathAliases(root = ROOT) {
   let text;
   try {
@@ -148,9 +161,15 @@ export function installFreeManifestScripts(before, after) {
 // `manifestScripts` is installFreeManifestScripts' answer for package.json: an
 // array lets a package.json change select the tests that name the file or
 // any changed script (`npm run product:facts`) instead of every test.
-export function selectRelatedTests({ root = ROOT, changed, inventory, manifestScripts = null, readSource = (file) => readFileSync(join(root, file), 'utf8') }) {
+export function selectRelatedTests(options) {
+  return [...relatedTestHops(options).keys()];
+}
+
+// Maps each selected test to its distance from the change: 0 for a changed
+// test, 1 for a test that names a changed path, else the shortest import path.
+// A change that can affect every test leaves the ones it does not reach at Infinity.
+export function relatedTestHops({ root = ROOT, changed, inventory, manifestScripts = null, aliases = readPathAliases(root), readSource = (file) => readFileSync(join(root, file), 'utf8') }) {
   const selectsAll = (file) => SELECT_ALL.test(file) && !(Array.isArray(manifestScripts) && file === 'package.json');
-  if (changed.some(selectsAll)) return [...inventory];
   const changedSet = new Set(changed);
   const needles = new Set(changed.includes('package.json') ? manifestScripts ?? [] : []);
   for (const file of changed) {
@@ -159,8 +178,7 @@ export function selectRelatedTests({ root = ROOT, changed, inventory, manifestSc
     needles.add(stem);
     if (basename(stem).length >= MIN_BASENAME) needles.add(basename(stem));
   }
-  const aliases = readPathAliases(root);
-  if (aliases === null) return [...inventory];
+  const reachesAll = aliases === null || changed.some(selectsAll);
   const read = (file) => {
     try { return readSource(file); } catch { return ''; }
   };
@@ -176,39 +194,55 @@ export function selectRelatedTests({ root = ROOT, changed, inventory, manifestSc
     seen.add(file);
     if (!SOURCE_FILE.test(file) || changedSet.has(file) && !existsSync(join(root, file))) continue;
     for (const match of read(file).matchAll(IMPORT_SPEC)) {
-      const target = resolveImport(root, file, match[1], changedSet, aliases);
+      const target = resolveImport(root, file, match[1], changedSet, aliases ?? []);
       if (!target) continue;
       if (!importers.has(target)) importers.set(target, new Set());
       importers.get(target).add(file);
       pending.push(target);
     }
   }
-  const affected = new Set(changed);
+  const affected = new Map(changed.map((file) => [file, 0]));
   for (const file of seen) {
     if (!file.startsWith('tests/helpers/')) continue;
     const text = read(file);
     for (const needle of needles) {
       if (namesPath(text, needle)) {
-        affected.add(file);
+        affected.set(file, 0);
         break;
       }
     }
   }
-  const frontier = [...affected];
-  while (frontier.length) {
-    for (const importer of importers.get(frontier.pop()) ?? []) {
-      if (!affected.has(importer)) {
-        affected.add(importer);
-        frontier.push(importer);
-      }
+  // A Map iterates over entries added during the loop, so this is a
+  // breadth-first walk and the first distance recorded is the shortest.
+  for (const [file, hops] of affected) {
+    for (const importer of importers.get(file) ?? []) {
+      if (!affected.has(importer)) affected.set(importer, hops + 1);
     }
   }
-  return inventory.filter((test) => {
-    if (affected.has(test)) return true;
+  const selected = new Map();
+  for (const test of inventory) {
+    const hops = affected.get(test);
+    if (hops <= 1) {
+      selected.set(test, hops);
+      continue;
+    }
     const text = read(test);
-    for (const needle of needles) if (namesPath(text, needle)) return true;
-    return false;
-  });
+    if ([...needles].some((needle) => namesPath(text, needle))) selected.set(test, 1);
+    else if (hops !== undefined || reachesAll) selected.set(test, hops ?? Infinity);
+  }
+  return selected;
+}
+
+// Takes whole distances, nearest first, until the next one would not fit.
+export function nearestWithinBudget(hops, durations, budgetMs = BUDGET_MS) {
+  let limit = MIN_HOPS;
+  let spent = 0;
+  for (const distance of [...new Set(hops.values())].sort((a, b) => a - b)) {
+    for (const [test, at] of hops) if (at === distance) spent += durations[test] ?? 1000;
+    if (distance > MIN_HOPS && spent > budgetMs) break;
+    limit = Math.max(limit, distance);
+  }
+  return [...hops.keys()].filter((test) => hops.get(test) <= limit);
 }
 
 function git(root, args) {
@@ -249,40 +283,49 @@ export function packageJsonInstallFreeScripts(root = ROOT, base = 'origin/main')
   return installFreeManifestScripts(before, after);
 }
 
-// --base <ref> and --list belong to this script; every other argument
+// --base <ref>, --list and --all belong to this script; every other argument
 // (--concurrency, --test-name-pattern, …) goes to scripts/run-data-tests.mjs.
 export function parseCli(args) {
   let base = 'origin/main';
   let list = false;
+  let all = false;
   const runnerArgs = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === '--list') list = true;
+    else if (arg === '--all') all = true;
     else if (arg === '--base' || arg.startsWith('--base=')) {
       const value = arg === '--base' ? args[++index] : arg.slice('--base='.length);
       if (!value) throw new Error('--base requires a ref');
       base = value;
     } else runnerArgs.push(arg);
   }
-  return { base, list, runnerArgs };
+  return { all, base, list, runnerArgs };
 }
 
-function main(args) {
-  const { base, list, runnerArgs } = parseCli(args);
-  const changed = changedFiles(ROOT, base);
-  const inventory = listInventory(ROOT);
-  const manifestScripts = changed.includes('package.json') ? packageJsonInstallFreeScripts(ROOT, base) : null;
-  const selected = selectRelatedTests({ root: ROOT, changed, inventory, manifestScripts });
+export function main(args, { root = ROOT, budgetMs = BUDGET_MS, log = console.log, warn = console.error } = {}) {
+  const { all, base, list, runnerArgs } = parseCli(args);
+  const changed = changedFiles(root, base);
+  const inventory = listInventory(root);
+  const manifestScripts = changed.includes('package.json') ? packageJsonInstallFreeScripts(root, base) : null;
+  const aliases = readPathAliases(root);
+  const hops = relatedTestHops({ root, changed, inventory, manifestScripts, aliases });
+  const durations = all ? null : JSON.parse(readFileSync(join(root, 'scripts/shared/data-test-durations.json'), 'utf8'));
+  const selected = all ? [...hops.keys()] : nearestWithinBudget(hops, durations, budgetMs);
+  if (aliases === null && !all && selected.length < hops.size) {
+    warn('Warning: could not read tsconfig.json path aliases; tests reached only via path aliases are left to CI. Pass --all to run every test.');
+  }
   if (list) {
-    if (selected.length) console.log(selected.join('\n'));
+    if (selected.length) log(selected.join('\n'));
     return 0;
   }
-  console.log(`Related tests: ${selected.length}/${inventory.length} files for ${changed.length} changed path(s) since ${base}`);
+  log(`Related tests: ${selected.length}/${inventory.length} files for ${changed.length} changed path(s) since ${base}`);
+  if (selected.length < hops.size) log(`Left to CI: ${hops.size - selected.length} tests further away. Run them with: npm run test:related -- --all`);
   if (!selected.length) return 0;
   // The preparation `npm run test:data` gets from pretest:data. --list stays read-only.
-  const dates = spawnSync(process.execPath, [join(ROOT, 'scripts/generate-docs-page-dates.mjs')], { cwd: ROOT, stdio: 'inherit' });
+  const dates = spawnSync(process.execPath, [join(root, 'scripts/generate-docs-page-dates.mjs')], { cwd: root, stdio: 'inherit' });
   if (dates.status !== 0) return dates.status ?? 1;
-  const result = spawnSync(process.execPath, [join(ROOT, 'scripts/run-data-tests.mjs'), ...runnerArgs, ...selected], { cwd: ROOT, stdio: 'inherit' });
+  const result = spawnSync(process.execPath, [join(root, 'scripts/run-data-tests.mjs'), ...runnerArgs, ...selected], { cwd: root, stdio: 'inherit' });
   return result.status ?? 1;
 }
 
