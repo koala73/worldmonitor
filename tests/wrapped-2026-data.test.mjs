@@ -70,6 +70,10 @@ test('Verified Pass 1 archive totals, monthly headlines, and flagship metrics ma
   assert.equal(core.beat05.unhcrSnapshotDate, '2026-06-30');
   assert.equal(core.beat05.unhcr.length, 5);
 
+  // Global peak day reports distinct publishers active on that day, not the full-year publisher total.
+  assert.deepEqual(core.windows.GLOBAL.peakDay, { date: '2026-03-05', articles: 139_210, outlets: 7_379 });
+  assert.ok(core.windows.GLOBAL.peakDay.outlets < core.windows.GLOBAL.outlets);
+
   // Beat 6 attention bias
   assert.equal(core.beat06.heroPair.over.sites, 1227);
   assert.equal(core.beat06.heroPair.under.headlines7d, 25);

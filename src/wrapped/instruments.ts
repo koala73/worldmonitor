@@ -29,7 +29,11 @@ function isolateInteractive<T extends HTMLElement>(node: T, onInteract: () => vo
     e.stopPropagation();
     onInteract();
   });
-  node.addEventListener('click', (e) => e.stopPropagation());
+  node.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onInteract();
+  });
+  node.addEventListener('focusin', () => onInteract());
   return node;
 }
 

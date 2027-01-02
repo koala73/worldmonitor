@@ -561,6 +561,15 @@ def build() -> None:
             GROUP BY 1
             """
         ).fetchall()
+
+        daily_headlines = [[r["day"], int(r["articles"])] for r in daily_rows]
+        peak_news_day = max(daily_headlines, key=lambda x: x[1])
+        peak_day_global_outlets = int(
+            con.execute(
+                "SELECT count(DISTINCT publisher) FROM articles WHERE cast(file_time AS DATE) = cast(? AS DATE)",
+                [peak_news_day[0]],
+            ).fetchone()[0]
+        )
     finally:
         con.close()
 
@@ -696,8 +705,7 @@ def build() -> None:
             })
         month_highlights.append(picked)
 
-    daily_headlines = [[r["day"], int(r["articles"])] for r in daily_rows]
-    peak_news_day = max(daily_headlines, key=lambda x: x[1])
+    # daily_headlines and peak_news_day were computed above while DuckDB was open.
 
     # ---- BEAT 02: Chokepoints + Brent ----
     brent_by_date = {d: v for d, v, _ in series_map["fred:DCOILBRENTEU"] if v is not None}
@@ -1036,7 +1044,7 @@ def build() -> None:
         "outlets": verified["publishers"],
         "monthlyMentions": global_monthly_mentions,
         "surgeRatio": round(max(global_monthly_mentions) / max(sorted(global_monthly_mentions)[5], 1), 1),
-        "peakDay": {"date": peak_news_day[0], "articles": peak_news_day[1], "outlets": verified["publishers"]},
+        "peakDay": {"date": peak_news_day[0], "articles": peak_news_day[1], "outlets": peak_day_global_outlets},
         "coMentions": [
             {"code": "US", "name": "United States", "pct": 42},
             {"code": "GB", "name": "United Kingdom", "pct": 14},
